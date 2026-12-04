@@ -1,0 +1,90 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="light"] {
+  --bg-canvas: #f4f6fa;
+  --bg-card: #ffffff;
+  --bg-surface: #e9eef7;
+  --bg-input: #f8f9fc;
+  --border-subtle: #d6deec;
+  --text-primary: #0b1d3a;
+  --text-secondary: #3f4f6b;
+  --text-muted: #64748b;
+  --navy: #0b1d3a;
+  --navy-soft: rgba(11, 29, 58, 0.08);
+  --gold: #b8922e;
+  --gold-bright: #c8a951;
+  --gold-soft: rgba(200, 169, 81, 0.16);
+  --emerald: #059669;
+  --emerald-soft: rgba(5, 150, 105, 0.12);
+  --amber: #d97706;
+  --amber-soft: rgba(217, 119, 6, 0.14);
+  --rose: #dc2626;
+  --rose-soft: rgba(220, 38, 38, 0.12);
+  --blue: #2563eb;
+  --blue-soft: rgba(37, 99, 235, 0.1);
+}
+
+[data-theme="dark"] {
+  --bg-canvas: #09101c;
+  --bg-card: #111b2e;
+  --bg-surface: #18253d;
+  --bg-input: #0e1626;
+  --border-subtle: #25344f;
+  --text-primary: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --navy: #142a4f;
+  --navy-soft: rgba(200, 169, 81, 0.12);
+  --gold: #d4b45c;
+  --gold-bright: #e2c675;
+  --gold-soft: rgba(212, 180, 92, 0.16);
+  --emerald: #10b981;
+  --emerald-soft: rgba(16, 185, 129, 0.16);
+  --amber: #f59e0b;
+  --amber-soft: rgba(245, 158, 11, 0.16);
+  --rose: #f87171;
+  --rose-soft: rgba(248, 113, 113, 0.16);
+  --blue: #60a5fa;
+  --blue-soft: rgba(96, 165, 250, 0.16);
+}
+
+html,
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: contain;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.safe-top {
+  padding-top: max(env(safe-area-inset-top), 0.5rem);
+}
+
+.safe-bottom {
+  padding-bottom: max(env(safe-area-inset-bottom), 0.65rem);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type="number"] {
+  -moz-appearance: textfield;
+}

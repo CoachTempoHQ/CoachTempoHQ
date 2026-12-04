@@ -1,0 +1,269 @@
+export type TrainingGroup = 'Blue' | 'Red' | 'Gold' | 'Green' | 'Orange';
+export type PostseasonGroup = 'Varsity' | 'JV' | 'Alt';
+export type AnyTrainingGroup = TrainingGroup | PostseasonGroup;
+
+export type SeasonSport = 'XC' | 'Track';
+export type SeasonPhase = 'Pre-Season' | 'In Season' | 'Competition' | 'Postseason';
+
+export type WorkoutCategory =
+  | 'Easy / Base Run'
+  | 'Long Run'
+  | 'Tempo'
+  | 'Progression'
+  | 'PPM'
+  | 'Intervals'
+  | 'Premeet'
+  | 'Race / Meet'
+  | 'Recovery / XT'
+  | 'Off';
+
+export type PaceZone =
+  | 'Easy'
+  | 'Tempo_Low'
+  | 'Tempo_25'
+  | 'Tempo_30'
+  | 'Tempo_45'
+  | 'Tempo_High'
+  | '5K_Mile'
+  | '5K_1K'
+  | 'vVO2_Mile'
+  | 'vVO2_1K'
+  | '3200m'
+  | '1600m'
+  | '800m';
+
+export type CompletionStatus =
+  | 'Completed'
+  | 'OYO Completed'
+  | 'Modified'
+  | 'Cross-Train'
+  | 'Rest/Injured'
+  | 'Missed';
+
+export type InjuryFlag = 'None' | 'Tightness' | 'Pain - Need Trainer';
+export type VdotPreferenceMode = 'recent' | 'season_best' | 'custom';
+export type UserRole = 'athlete' | 'coach' | 'admin';
+export type ThemeMode = 'light' | 'dark';
+
+export interface Season {
+  id: string;
+  name: string;
+  sport: SeasonSport;
+  startDate: string;
+  endDate: string;
+  stateMeetDate: string | null;
+  preseasonStart: string | null;
+  inSeasonStart: string | null;
+  compStartDate: string | null;
+  postseasonStart: string | null;
+  finishDate: string | null;
+  isActive: boolean;
+}
+
+export interface Coach {
+  id: string;
+  firstName: string;
+  lastName: string;
+  displayName: string;
+  email?: string;
+  roleTitle: string;
+  isActive: boolean;
+}
+
+export interface Athlete {
+  id: string;
+  firstName: string;
+  lastName: string;
+  displayName: string;
+  aliases: string[];
+  gradYear: number | null;
+  gender: 'F' | 'M' | 'X';
+  trainingGroup: TrainingGroup;
+  postseasonGroup: PostseasonGroup | null;
+  manualVdot: number | null;
+  isActive: boolean;
+}
+
+export interface UserProfile {
+  userId: string;
+  email: string;
+  role: UserRole;
+  athleteId: string | null;
+  coachId: string | null;
+  displayName: string;
+  theme: ThemeMode;
+  preferredVdotMode: VdotPreferenceMode;
+  customVdot: number | null;
+}
+
+export interface VdotEntry {
+  vdot: number;
+  easyLowSec: number;
+  easyHighSec: number;
+  tempoLowSec: number;
+  tempo25Sec: number;
+  tempo30Sec: number;
+  tempo45Sec: number;
+  tempoHighSec: number;
+  pace5kMileSec: number;
+  pace5k1kSec: number;
+  vvo2MileSec: number;
+  vvo21kSec: number;
+  pace3200mSec: number;
+  pace1600mSec: number;
+  pace800mSec: number;
+  race5kSec: number;
+  race3200mSec: number;
+  race1600mSec: number;
+  race800mSec: number;
+}
+
+export interface RoutineExercise {
+  id: string;
+  order: number;
+  name: string;
+  reps: string;
+  prescription: string;
+}
+
+export interface Routine {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  exercises: RoutineExercise[];
+  sortOrder: number;
+}
+
+export interface GroupPrescription {
+  title: string;
+  details: string;
+  rawText?: string;
+}
+
+export interface StructuredStepNode {
+  id: string;
+  kind: 'step' | 'repeat';
+  phase?: 'Warmup' | 'Active' | 'Recovery' | 'Rest' | 'Cooldown';
+  durationType?: 'time' | 'distance' | 'open';
+  durationValue?: number;
+  paceZone?: PaceZone;
+  repeatCount?: number;
+  children?: StructuredStepNode[];
+}
+
+export interface Workout {
+  id: string;
+  workoutDate: string; // YYYY-MM-DD
+  seasonId: string;
+  weekNum: number;
+  phase: SeasonPhase | string;
+  practiceTime: string;
+  location: string;
+  isOyo: boolean;
+  workoutCategory: WorkoutCategory;
+  primaryPaceZone: PaceZone;
+  repDistanceM: number | null;
+  groupPrescriptions: Partial<Record<AnyTrainingGroup, GroupPrescription>>;
+  structuredSteps: StructuredStepNode[];
+  stridesRx: string;
+  routines: string[];
+  customAthletePaces: Record<string, string>;
+  coachNotes: string;
+}
+
+export interface RaceResult {
+  id: string;
+  raceDate: string;
+  seasonId: string;
+  meetName: string;
+  distance: string;
+  athleteId: string;
+  formattedTime: string;
+  timeSeconds: number;
+  calculatedVdot: number;
+  teamPlace: number | null;
+  isPr: boolean;
+  isSb: boolean;
+  countForVdot: boolean;
+  notes: string;
+}
+
+export interface WorkoutLog {
+  id: string;
+  logDate: string; // YYYY-MM-DD
+  seasonId: string;
+  workoutId: string | null;
+  athleteId: string;
+  trainingGroup: string;
+  completionStatus: CompletionStatus;
+  actualMinutes: number | null;
+  actualMiles: number | null;
+  rpe: number | null;
+  feelRating: number | null;
+  splitsHit: string;
+  routinesCompleted: string[];
+  injuryFlag: InjuryFlag;
+  injuryBodyParts: string[];
+  injuryAcknowledgedAt: string | null;
+  injuryAcknowledgedBy: string | null;
+  notes: string;
+  source: 'manual' | 'strava' | 'garmin' | 'intervals';
+  externalActivityId: string | null;
+  checkInPending: boolean;
+  updatedAt: string;
+}
+
+export interface TeamEvent {
+  id: string;
+  seasonId: string;
+  eventDate: string;
+  eventType: 'Meet' | 'Team Event';
+  title: string;
+  location: string;
+  busTime: string;
+  raceSchedule: string;
+  isIndoor: boolean;
+  eventsOffered: string[];
+  notes: string;
+}
+
+export interface EventRsvp {
+  id: string;
+  eventId: string;
+  athleteId: string;
+  rsvpStatus: string;
+  transportMode: string;
+  registeredEvents: string[];
+  guestCount: number;
+  notes: string;
+  updatedAt: string;
+}
+
+export interface WeatherForecastDay {
+  date: string; // YYYY-MM-DD
+  tempF: number;
+  precipProb: number;
+  weatherCode: number;
+  summary: string;
+}
+
+export interface ReleaseEntry {
+  version: string;
+  date: string;
+  title: string;
+  highlights: string[];
+}
+
+export interface AppDataset {
+  seasons: Season[];
+  coaches: Coach[];
+  athletes: Athlete[];
+  vdotTable: VdotEntry[];
+  routines: Routine[];
+  workouts: Workout[];
+  results: RaceResult[];
+  workoutLogs: WorkoutLog[];
+  events: TeamEvent[];
+  eventRsvps: EventRsvp[];
+}
