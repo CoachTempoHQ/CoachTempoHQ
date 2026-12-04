@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest';
+import { VDOT_TABLE } from '../data/vdotTable';
+import {
+  estimatePrescribedMinutesAndMiles,
+  getAutoStridesForWeek,
+  resolveGroupPrescription,
+  sanitizeWorkoutOnCategoryChange,
+} from './schedule';
+import { getVdotEntry } from './vdot';
+import type { Workout } from '../types/domain';
+
+const SAMPLE_WORKOUT: Workout = {
+  id: 'W-TEST-1',
+  workoutDate: '2026-11-25',
+  seasonId: 'S1',
+  weekNum: 4,
+  phase: 'Pre-Season',
+  practiceTime: 'On Your Own',
+  location: 'OYO',
+  isOyo: true,
+  workoutCategory: 'Tempo',
+  primaryPaceZone: 'Tempo_30',
+  repDistanceM: null,
+  groupPrescriptions: {
+    Blue: { title: '35 min Tempo', details: 'WU: 10 min • 15 min Tempo • CD: 10 min' },
+  },
+  structuredSteps: [],
+  stridesRx: '',
+  routines: ['Alpha Easy'],
+  customAthletePaces: {},
+  coachNotes: '',
+};
+
+describe('Schedule engine', () => {
+  it('applies Easy (-3 min) and Long (-5 min) group step-down across Blue -> Orange', () => {
+    const easyWorkout: Workout = {
+      ...SAMPLE_WORKOUT,
+      workoutCategory: 'Easy / Base Run',
+      primaryPaceZone: 'Easy',
+      groupPrescriptions: {
+        Blue: { title: '40 min Easy Run', details: '' },
+      },
+    };
+    expect(resolveGroupPrescription(easyWorkout, 'Blue').title).toBe('40 min Easy Run');
+    expect(resolveGroupPrescription(easyWorkout, 'Red').title).toBe('37 min Easy Run');
+    expect(resolveGroupPrescription(easyWorkout, 'Gold').title).toBe('34 min Easy Run');
+    expect(resolveGroupPrescription(easyWorkout, 'Green').title).toBe('31 min Easy Run');
+    expect(resolveGroupPrescription(easyWorkout, 'Orange').title).toBe('28 min Easy Run');
+
+    const longWorkout: Workout = {
+      ...easyWorkout,
+      workoutCategory: 'Long Run',
+      groupPrescriptions: {
+        Blue: { title: '60 min Long Run', details: '' },
+      },
+    };
+    expect(resolveGroupPrescription(longWorkout, 'Red').title).toBe('55 min Long Run');
+    expect(resolveGroupPrescription(longWorkout, 'Orange').title).toBe('40 min Long Run');
+  });
+
+  it('clears stale WU/Tempo/CD details when switching to Easy / Base Run (Version 40 guard)', () => {
+    const cleaned = sanitizeWorkoutOnCategoryChange(SAMPLE_WORKOUT, 'Easy / Base Run');
+    expect(cleaned.workoutCategory).toBe('Easy / Base Run');
+    expect(cleaned.primaryPaceZone).toBe('Easy');
+    expect(cleaned.groupPrescriptions.Blue?.details).toBe('');
+
+    const raceUpdated = sanitizeWorkoutOnCategoryChange(cleaned, 'Race / Meet');
+    expect(raceUpdated.primaryPaceZone).toBe('5K_1K');
+  });
+
+  it('computes weekly auto-strides tiers and suppresses them on Race/Off/Interval days', () => {
+    expect(getAutoStridesForWeek(2, 'Easy / Base Run')).toBe('4 x 20 seconds at 5k effort');
+    expect(getAutoStridesForWeek(8, 'Premeet')).toContain('3200m effort');
+    expect(getAutoStridesForWeek(4, 'Race / Meet')).toBe('');
+    expect(getAutoStridesForWeek(4, 'Off')).toBe('');
+    expect(getAutoStridesForWeek(4, 'Intervals')).toBe('');
+  });
+
+  it('estimates miles from prescribed minutes for quick Workout Log pre-fill', () => {
+    const vdot50 = getVdotEntry(50, VDOT_TABLE);
+    const est = estimatePrescribedMinutesAndMiles(
+      { title: '40 min Easy Run', details: '' },
+      vdot50
+    );
+    expect(est.minutes).toBe(40);
+    expect(est.miles).toBeGreaterThan(4.0);
+    expect(est.miles).toBeLessThan(5.5);
+  });
+});

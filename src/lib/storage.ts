@@ -1,0 +1,168 @@
+import type {
+  AppDataset,
+  ThemeMode,
+  UserProfile,
+  VdotPreferenceMode,
+  WorkoutLog,
+} from '../types/domain';
+
+const CACHE_KEY = 'cdh_cache_v1';
+const SYNC_QUEUE_KEY = 'cdh_sync_queue_v1';
+const LAST_SYNC_KEY = 'cdh_last_sync_v1';
+const THEME_KEY = 'cdh_theme';
+const SEEN_RELEASE_KEY = 'cdh_seen_release';
+const DEMO_IDENTITY_KEY = 'cdh_demo_identity_v1';
+
+export type SyncOp =
+  | {
+      id: string;
+      enqueuedAt: string;
+      type: 'upsert_workout_log';
+      payload: WorkoutLog;
+    }
+  | {
+      id: string;
+      enqueuedAt: string;
+      type: 'delete_workout_log';
+      payload: { logId: string };
+    }
+  | {
+      id: string;
+      enqueuedAt: string;
+      type: 'upsert_user_preferences';
+      payload: {
+        userId: string;
+        theme: ThemeMode;
+        preferredVdotMode: VdotPreferenceMode;
+        customVdot: number | null;
+      };
+    }
+  | {
+      id: string;
+      enqueuedAt: string;
+      type: 'acknowledge_injuries';
+      payload: { logIds: string[] };
+    };
+
+export interface CachedBundle {
+  dataset: AppDataset;
+  userProfile: UserProfile | null;
+  savedAt: string;
+}
+
+export interface DemoIdentity {
+  role: 'athlete' | 'coach';
+  athleteId: string;
+}
+
+function getStorage(): Storage | null {
+  return typeof globalThis !== 'undefined' && 'localStorage' in globalThis
+    ? globalThis.localStorage
+    : null;
+}
+
+export function loadCachedBundle(): CachedBundle | null {
+  const storage = getStorage();
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(CACHE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as CachedBundle;
+  } catch {
+    return null;
+  }
+}
+
+export function saveCachedBundle(bundle: CachedBundle): void {
+  const storage = getStorage();
+  if (!storage) return;
+  try {
+    storage.setItem(CACHE_KEY, JSON.stringify(bundle));
+  } catch {
+    // ignore quota errors cleanly
+  }
+}
+
+export function loadSyncQueue(): SyncOp[] {
+  const storage = getStorage();
+  if (!storage) return [];
+  try {
+    const raw = storage.getItem(SYNC_QUEUE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as SyncOp[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveSyncQueue(queue: SyncOp[]): void {
+  const storage = getStorage();
+  if (!storage) return;
+  try {
+    storage.setItem(SYNC_QUEUE_KEY, JSON.stringify(queue));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+export function loadLastSyncedAt(): string | null {
+  const storage = getStorage();
+  if (!storage) return null;
+  return storage.getItem(LAST_SYNC_KEY);
+}
+
+export function saveLastSyncedAt(iso: string): void {
+  const storage = getStorage();
+  if (!storage) return;
+  storage.setItem(LAST_SYNC_KEY, iso);
+}
+
+export function loadTheme(): ThemeMode {
+  const storage = getStorage();
+  if (!storage) return 'light';
+  const raw = storage.getItem(THEME_KEY);
+  return raw === 'dark' ? 'dark' : 'light';
+}
+
+export function saveTheme(theme: ThemeMode): void {
+  const storage = getStorage();
+  if (storage) storage.setItem(THEME_KEY, theme);
+  if (typeof document !== 'undefined') {
+    document.documentElement.setAttribute('data-theme', theme);
+  }
+}
+
+export function loadSeenReleaseVersion(): string | null {
+  const storage = getStorage();
+  if (!storage) return null;
+  return storage.getItem(SEEN_RELEASE_KEY);
+}
+
+export function saveSeenReleaseVersion(version: string): void {
+  const storage = getStorage();
+  if (!storage) return;
+  storage.setItem(SEEN_RELEASE_KEY, version);
+}
+
+export function loadDemoIdentity(): DemoIdentity {
+  const storage = getStorage();
+  if (!storage) return { role: 'athlete', athleteId: 'ATH-DEMO-01' };
+  try {
+    const raw = storage.getItem(DEMO_IDENTITY_KEY);
+    if (!raw) return { role: 'athlete', athleteId: 'ATH-DEMO-01' };
+    const parsed = JSON.parse(raw) as Partial<DemoIdentity>;
+    return {
+      role: parsed.role === 'coach' ? 'coach' : 'athlete',
+      athleteId: parsed.athleteId || 'ATH-DEMO-01',
+    };
+  } catch {
+    return { role: 'athlete', athleteId: 'ATH-DEMO-01' };
+  }
+}
+
+export function saveDemoIdentity(identity: DemoIdentity): void {
+  const storage = getStorage();
+  if (!storage) return;
+  storage.setItem(DEMO_IDENTITY_KEY, JSON.stringify(identity));
+}
