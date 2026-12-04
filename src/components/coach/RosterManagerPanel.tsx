@@ -9,6 +9,7 @@ import type {
 } from '../../types/domain';
 import { POSTSEASON_GROUPS, TRAINING_GROUPS } from '../../engine/schedule';
 import { resolveAthleteVdot } from '../../engine/vdot';
+import { getGroupPillClasses } from '../../lib/groupColors';
 
 interface RosterManagerPanelProps {
   athletes: Athlete[];
@@ -175,7 +176,9 @@ export function RosterManagerPanel({
                           trainingGroup: e.target.value as TrainingGroup,
                         })
                       }
-                      className="px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] font-semibold"
+                      className={`px-2 py-1 rounded-lg border font-bold ${getGroupPillClasses(
+                        athlete.trainingGroup
+                      )}`}
                     >
                       {TRAINING_GROUPS.map((g) => (
                         <option key={g} value={g}>

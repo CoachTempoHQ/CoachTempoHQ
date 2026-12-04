@@ -28,6 +28,7 @@ import type {
 import { TRAINING_GROUPS } from '../engine/schedule';
 import { aggregateTeamBodyPartSoreness } from '../engine/progress';
 import { generateWeeklyTeamDigest } from '../engine/coachTools';
+import { getGroupPillClasses } from '../lib/groupColors';
 import { RunnerBodyMapSvg } from '../components/RunnerBodyMapSvg';
 import { AccountabilityMatrix } from '../components/coach/AccountabilityMatrix';
 import { TracksideSplitSheet } from '../components/coach/TracksideSplitSheet';
@@ -299,12 +300,21 @@ export function CoachView({
                       className="p-3 rounded-xl border border-[var(--rose)]/30 bg-[var(--rose-soft)] flex flex-wrap items-center justify-between gap-2"
                     >
                       <div className="min-w-0">
-                        <p className="text-sm font-bold text-[var(--text-primary)]">
-                          {ath?.displayName ?? item.athleteId}{' '}
-                          <span className="text-xs font-normal text-[var(--text-secondary)]">
-                            ({item.trainingGroup} • {item.logDate})
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-sm font-bold text-[var(--text-primary)]">
+                            {ath?.displayName ?? item.athleteId}
                           </span>
-                        </p>
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${getGroupPillClasses(
+                              item.trainingGroup
+                            )}`}
+                          >
+                            {item.trainingGroup}
+                          </span>
+                          <span className="text-xs font-normal text-[var(--text-secondary)]">
+                            • {item.logDate}
+                          </span>
+                        </div>
                         <p className="text-xs font-semibold text-[var(--rose)]">
                           {item.injuryFlag}
                           {item.injuryBodyParts.length > 0
@@ -405,7 +415,11 @@ export function CoachView({
                           <span className="text-sm font-bold">
                             {ath?.displayName ?? log.athleteId}
                           </span>
-                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--bg-surface)]">
+                          <span
+                            className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${getGroupPillClasses(
+                              log.trainingGroup
+                            )}`}
+                          >
                             {log.trainingGroup}
                           </span>
                           <span className="text-xs text-[var(--text-muted)] tabular-nums">

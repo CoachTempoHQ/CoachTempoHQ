@@ -48,28 +48,7 @@ import {
 } from '../../engine/weeklyPlanner';
 import { DaySettingsDrawer } from './DaySettingsDrawer';
 import { PlannerCellEditor } from './PlannerCellEditor';
-
-const GROUP_ACCENT: Record<AnyTrainingGroup, string> = {
-  Blue: 'border-l-4 border-l-blue-600',
-  Red: 'border-l-4 border-l-red-500',
-  Gold: 'border-l-4 border-l-[#C8A951]',
-  Green: 'border-l-4 border-l-emerald-500',
-  Orange: 'border-l-4 border-l-orange-500',
-  Varsity: 'border-l-4 border-l-indigo-500',
-  JV: 'border-l-4 border-l-slate-400',
-  Alt: 'border-l-4 border-l-slate-300',
-};
-
-const GROUP_BADGE: Record<AnyTrainingGroup, string> = {
-  Blue: 'bg-blue-500/15 text-blue-700 dark:text-blue-300',
-  Red: 'bg-red-500/15 text-red-700 dark:text-red-300',
-  Gold: 'bg-[#C8A951]/20 text-[#9A781E] dark:text-[#E2C56A]',
-  Green: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
-  Orange: 'bg-orange-500/15 text-orange-700 dark:text-orange-300',
-  Varsity: 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300',
-  JV: 'bg-slate-500/15 text-slate-700 dark:text-slate-300',
-  Alt: 'bg-slate-500/15 text-slate-600 dark:text-slate-400',
-};
+import { getGroupAccentBorder, getGroupPillClasses } from '../../lib/groupColors';
 
 interface WeeklyWorkoutPlannerProps {
   season: Season | null;
@@ -622,12 +601,14 @@ export function WeeklyWorkoutPlanner({
                 return (
                   <tr
                     key={group}
-                    className={`${GROUP_ACCENT[group]} hover:bg-[var(--bg-surface)]/40 transition-colors`}
+                    className={`${getGroupAccentBorder(group)} hover:bg-[var(--bg-surface)]/40 transition-colors`}
                   >
                     {/* Sticky Group Name */}
                     <td className="sticky left-0 z-10 bg-[var(--bg-card)] px-3 py-2.5 border-r border-[var(--border-subtle)] align-top">
                       <span
-                        className={`inline-block px-2 py-0.5 rounded-full text-xs font-extrabold ${GROUP_BADGE[group]}`}
+                        className={`inline-block px-2 py-0.5 rounded-full border text-xs font-extrabold ${getGroupPillClasses(
+                          group
+                        )}`}
                       >
                         {group}
                       </span>
