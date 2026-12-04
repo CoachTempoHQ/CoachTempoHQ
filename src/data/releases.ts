@@ -2,6 +2,15 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.2.1',
+    date: '2026-12-04',
+    title: 'PWA Auto-Update & Update Now Fix',
+    highlights: [
+      'Enabled Workbox skipWaiting + clientsClaim auto-updates so new releases activate automatically instead of staying stuck on an older cached Service Worker.',
+      'Wired the "Update Now" button to send SKIP_WAITING and await controllerchange before reloading.',
+    ],
+  },
+  {
     version: '1.2.0',
     date: '2026-12-04',
     title: 'Phase 3 — Coach Command Center, Workout Builder, Plan Templates & Meets/Relays',
