@@ -2,6 +2,17 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.3.0',
+    date: '2026-12-04',
+    title: 'Weekly Workout Planner Studio (5-Group × 7-Day Grid)',
+    highlights: [
+      'New horizontal Mon–Sun × Blue–Orange spreadsheet workspace in Coach Command ("Week Planner") and accessible directly from Schedule via "Plan Week".',
+      'Live auto-leveling from Blue downward: Easy runs default to -3 min per tier (15 min floor) and Long Runs default to -5 min per tier (25 min floor), with per-cell manual overrides and 1-click Re-sync / Copy Blue ↓ actions.',
+      '1-click "Copy from Week X" across the current season, past seasons, and saved templates into an editable draft before saving.',
+      'Added Day Settings drawer (practice time, location, OYO, routines, strides, watch step-blocks) plus live per-group Weekly Volume Totals with >20% mileage jump alerts.',
+    ],
+  },
+  {
     version: '1.2.1',
     date: '2026-12-04',
     title: 'PWA Auto-Update & Update Now Fix',

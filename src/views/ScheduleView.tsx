@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   CalendarDays,
+  CalendarRange,
   CheckCircle2,
   CloudSun,
   Dumbbell,
@@ -42,6 +43,7 @@ interface ScheduleViewProps {
   isCoach?: boolean;
   onAddWorkout?: () => void;
   onEditWorkout?: (workout: Workout) => void;
+  onOpenWeekPlanner?: (weekNum: number) => void;
   onOpenRoutine: (routineName: string, stridesOverride?: string) => void;
   onOpenLogModal: (workout: Workout, existingLog: WorkoutLog | null) => void;
   onOpenWatchExport: (workout: Workout, group: AnyTrainingGroup) => void;
@@ -65,6 +67,7 @@ export function ScheduleView({
   isCoach = false,
   onAddWorkout,
   onEditWorkout,
+  onOpenWeekPlanner,
   onOpenRoutine,
   onOpenLogModal,
   onOpenWatchExport,
@@ -130,7 +133,18 @@ export function ScheduleView({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {isCoach && onOpenWeekPlanner && (
+              <button
+                type="button"
+                onClick={() => onOpenWeekPlanner(activeWeekNum)}
+                className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg bg-[#C8A951] text-[#0B1D3A]"
+              >
+                <CalendarRange className="w-3.5 h-3.5" />
+                Plan Week
+              </button>
+            )}
+
             {isCoach && onAddWorkout && (
               <button
                 type="button"
