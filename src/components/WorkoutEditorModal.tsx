@@ -17,6 +17,7 @@ import {
 } from '../engine/schedule';
 import { defaultPaceZoneForCategory } from '../engine/vdot';
 import { ALL_WORKOUT_CATEGORIES } from '../engine/cellFormatter';
+import { getGroupToggleClasses } from '../lib/groupColors';
 
 const PACE_ZONES: { value: PaceZone; label: string }[] = [
   { value: 'Easy', label: 'Easy / Long' },
@@ -372,11 +373,10 @@ export function WorkoutEditorModal({
                   key={grp}
                   type="button"
                   onClick={() => setActiveGroupTab(grp)}
-                  className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${
+                  className={`px-2.5 py-1 rounded-full text-xs font-semibold border transition ${getGroupToggleClasses(
+                    grp,
                     activeGroupTab === grp
-                      ? 'bg-[#C8A951] text-[#0B1D3A] border-[#C8A951]'
-                      : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
-                  }`}
+                  )}`}
                 >
                   {grp}
                 </button>

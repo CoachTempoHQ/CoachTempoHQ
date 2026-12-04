@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, Printer, Timer } from 'lucide-react';
 import type { Athlete, PaceZone, RaceResult, VdotEntry } from '../../types/domain';
 import { TRAINING_GROUPS } from '../../engine/schedule';
 import { buildTracksideSplitRows } from '../../engine/coachTools';
+import { getGroupPillClasses } from '../../lib/groupColors';
 
 interface TracksideSplitSheetProps {
   athletes: Athlete[];
@@ -150,7 +151,15 @@ export function TracksideSplitSheet({
                 {rows.map((r) => (
                   <tr key={r.athlete.id}>
                     <td className="py-2 pr-3 font-semibold">{r.athlete.displayName}</td>
-                    <td className="py-2 pr-2">{r.athlete.trainingGroup}</td>
+                    <td className="py-2 pr-2">
+                      <span
+                        className={`inline-block px-2 py-0.5 rounded-full border text-[11px] font-bold ${getGroupPillClasses(
+                          r.athlete.trainingGroup
+                        )}`}
+                      >
+                        {r.athlete.trainingGroup}
+                      </span>
+                    </td>
                     <td className="py-2 pr-2 font-bold tabular-nums">{r.activeVdot}</td>
                     <td className="py-2 pr-2 tabular-nums">{r.paceDisplay}</td>
                     {repDistanceM > 0 && (

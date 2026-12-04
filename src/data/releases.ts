@@ -2,6 +2,14 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.5.1',
+    date: '2026-12-04',
+    title: 'Color-Coded Training Group Pills',
+    highlights: [
+      'Shaded every training group pill, selector tab, and roster/watchlist badge (Blue, Red, Gold, Green, Orange, Varsity, JV) in its matching group color across Schedule, Watchlist, Accountability Matrix, Split Sheet, Roster, and Workout Builders.',
+    ],
+  },
+  {
     version: '1.5.0',
     date: '2026-12-04',
     title: 'Number-First Workout Cells & Preset Day Controls',

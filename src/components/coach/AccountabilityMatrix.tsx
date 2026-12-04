@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, ClipboardCheck } from 'lucide-react';
 import type { Athlete, WorkoutLog } from '../../types/domain';
 import { TRAINING_GROUPS } from '../../engine/schedule';
 import { buildAccountabilityMatrix } from '../../engine/coachTools';
+import { getGroupPillClasses } from '../../lib/groupColors';
 
 interface AccountabilityMatrixProps {
   athletes: Athlete[];
@@ -92,8 +93,12 @@ export function AccountabilityMatrix({
               <tr key={row.athlete.id}>
                 <td className="py-2 pr-3 whitespace-nowrap">
                   <span className="font-semibold">{row.athlete.displayName}</span>{' '}
-                  <span className="text-[10px] text-[var(--text-muted)]">
-                    ({row.athlete.trainingGroup})
+                  <span
+                    className={`inline-block px-1.5 py-0.2 rounded-full border text-[10px] font-bold ${getGroupPillClasses(
+                      row.athlete.trainingGroup
+                    )}`}
+                  >
+                    {row.athlete.trainingGroup}
                   </span>
                 </td>
                 {row.cells.map((cell) => (

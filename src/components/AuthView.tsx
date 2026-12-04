@@ -3,6 +3,7 @@ import { Award, KeyRound, Lock, LogIn, ShieldCheck, UserCheck, Users } from 'luc
 import type { Athlete, UserProfile } from '../types/domain';
 import { getSupabaseClient } from '../lib/supabase';
 import { isSupabaseConfigured } from '../lib/supabaseConfig';
+import { getGroupPillClasses } from '../lib/groupColors';
 
 interface AuthViewProps {
   mode: 'sign_in' | 'claim_profile' | 'demo_only';
@@ -147,7 +148,11 @@ export function AuthView({
                         <UserCheck className="w-4 h-4 text-[#0B1D3A] dark:text-[#C8A951]" />
                         {a.displayName}
                       </span>
-                      <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--bg-surface)] text-[var(--text-secondary)]">
+                      <span
+                        className={`text-xs font-bold px-2 py-0.5 rounded-full border ${getGroupPillClasses(
+                          a.trainingGroup
+                        )}`}
+                      >
                         {a.trainingGroup} Group
                       </span>
                     </button>

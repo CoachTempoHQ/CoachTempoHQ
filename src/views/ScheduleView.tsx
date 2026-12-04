@@ -30,6 +30,7 @@ import {
   resolveGroupPrescription,
 } from '../engine/schedule';
 import { computeWorkoutSplitText } from '../engine/vdot';
+import { getGroupPillClasses, getGroupToggleClasses } from '../lib/groupColors';
 
 interface ScheduleViewProps {
   season: Season | null;
@@ -197,11 +198,10 @@ export function ScheduleView({
               key={g}
               type="button"
               onClick={() => setSelectedGroup(g)}
-              className={`shrink-0 px-2.5 py-1 rounded-full text-xs font-semibold border transition ${
+              className={`shrink-0 px-2.5 py-1 rounded-full text-xs font-semibold border transition ${getGroupToggleClasses(
+                g,
                 selectedGroup === g
-                  ? 'bg-[#C8A951] text-[#0B1D3A] border-[#C8A951]'
-                  : 'bg-[var(--bg-input)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
-              }`}
+              )}`}
             >
               {g}
               {g === athlete.trainingGroup ? ' ★' : ''}
@@ -346,7 +346,11 @@ export function ScheduleView({
 
                 {/* Card Footer: Group Badge + Watch + Log CTA */}
                 <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-[var(--blue-soft)] text-[var(--blue)]">
+                  <span
+                    className={`text-xs font-bold px-2.5 py-1 rounded-full border ${getGroupPillClasses(
+                      selectedGroup
+                    )}`}
+                  >
                     {selectedGroup} Group
                   </span>
 
