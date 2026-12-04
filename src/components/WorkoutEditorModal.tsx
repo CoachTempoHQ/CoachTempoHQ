@@ -16,19 +16,7 @@ import {
   sanitizeWorkoutOnCategoryChange,
 } from '../engine/schedule';
 import { defaultPaceZoneForCategory } from '../engine/vdot';
-
-const CATEGORIES: WorkoutCategory[] = [
-  'Easy / Base Run',
-  'Long Run',
-  'Tempo',
-  'Progression',
-  'PPM',
-  'Intervals',
-  'Premeet',
-  'Race / Meet',
-  'Recovery / XT',
-  'Off',
-];
+import { ALL_WORKOUT_CATEGORIES } from '../engine/cellFormatter';
 
 const PACE_ZONES: { value: PaceZone; label: string }[] = [
   { value: 'Easy', label: 'Easy / Long' },
@@ -327,7 +315,7 @@ export function WorkoutEditorModal({
                 onChange={(e) => handleCategoryChange(e.target.value as WorkoutCategory)}
                 className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm"
               >
-                {CATEGORIES.map((c) => (
+                {ALL_WORKOUT_CATEGORIES.map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>

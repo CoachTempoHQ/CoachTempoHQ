@@ -51,7 +51,8 @@ export function getAutoStridesForWeek(
     workoutCategory === 'Off' ||
     workoutCategory === 'Recovery / XT' ||
     workoutCategory === 'Intervals' ||
-    workoutCategory === 'Tempo'
+    workoutCategory === 'Tempo' ||
+    workoutCategory === 'Fartlek'
   ) {
     return '';
   }
@@ -173,6 +174,7 @@ const STRUCTURED_CATEGORIES: WorkoutCategory[] = [
   'Tempo',
   'Progression',
   'PPM',
+  'Fartlek',
   'Intervals',
   'Race / Meet',
 ];
@@ -199,11 +201,15 @@ export function sanitizeWorkoutOnCategoryChange(
       if (!rx) continue;
       const details = rx.details ?? '';
       const hasStaleStructuredTokens =
-        /\bWU\b|\bCD\b|tempo|interval|repeat|progression|\bppm\b/i.test(details);
-      if (hasStaleStructuredTokens) {
+        /\bWU\b|\bCD\b|tempo|interval|repeat|progression|\bppm\b|fartlek/i.test(details);
+      const nextStructured = rx.structured
+        ? { minutes: rx.structured.minutes ?? null }
+        : undefined;
+      if (hasStaleStructuredTokens || rx.structured) {
         nextPrescriptions[key] = {
           title: rx.title,
-          details: '',
+          details: hasStaleStructuredTokens ? '' : details,
+          ...(nextStructured ? { structured: nextStructured } : {}),
         };
       }
     }
@@ -217,14 +223,88 @@ export function sanitizeWorkoutOnCategoryChange(
   };
 }
 
+function parseDurationTokenMinutes(token: string | undefined): number {
+  if (!token) return 0;
+  const trimmed = token.trim().toLowerCase();
+  if (!trimmed) return 0;
+  const colonMatch = trimmed.match(/^(\d+):(\d{1,2})$/);
+  if (colonMatch) {
+    return Number(colonMatch[1]) + Number(colonMatch[2]) / 60;
+  }
+  const secMatch = trimmed.match(/^(\d+(?:\.\d+)?)\s*(?:s|sec|secs|seconds)\b/);
+  if (secMatch) {
+    return Number(secMatch[1]) / 60;
+  }
+  const minMatch = trimmed.match(/^(\d+(?:\.\d+)?)\s*(?:m|min|mins|minutes)?\b/);
+  if (minMatch) {
+    return Number(minMatch[1]);
+  }
+  return 0;
+}
+
+function parseDistanceMeters(token: string | undefined): number {
+  if (!token) return 0;
+  const trimmed = token.trim().toLowerCase();
+  const kMatch = trimmed.match(/(\d+(?:\.\d+)?)\s*k\b/);
+  if (kMatch) return Number(kMatch[1]) * 1000;
+  const miMatch = trimmed.match(/(\d+(?:\.\d+)?)\s*(?:mi|mile|miles)\b/);
+  if (miMatch) return Number(miMatch[1]) * 1609.344;
+  const mMatch = trimmed.match(/(\d+(?:\.\d+)?)\s*m?\b/);
+  if (mMatch) return Number(mMatch[1]);
+  return 0;
+}
+
 export function estimatePrescribedMinutesAndMiles(
   prescription: GroupPrescription,
   entry: VdotEntry
 ): { minutes: number | null; miles: number | null } {
+  const easyMidSecPerMile = (entry.easyLowSec + entry.easyHighSec) / 2 || 480;
+  const s = prescription.structured;
+
+  if (s) {
+    if (s.minutes != null && Number.isFinite(s.minutes) && s.minutes > 0) {
+      const minutes = Math.round(s.minutes);
+      const miles = Math.round(((minutes * 60) / easyMidSecPerMile) * 10) / 10;
+      return { minutes, miles };
+    }
+
+    let totalMin = (s.warmupMin ?? 0) + (s.cooldownMin ?? 0);
+    const reps = s.reps ?? 0;
+
+    if (reps > 0 && (s.workTime || s.workDistance)) {
+      const recMin = parseDurationTokenMinutes(s.recovery);
+      if (s.workTime) {
+        totalMin += reps * (parseDurationTokenMinutes(s.workTime) + recMin);
+      } else if (s.workDistance) {
+        const meters = parseDistanceMeters(s.workDistance);
+        const repMin = meters > 0 ? ((meters / 1000) * (entry.vvo21kSec || 240)) / 60 : 0;
+        totalMin += reps * (repMin + recMin);
+      }
+    } else if (s.mainWorkout) {
+      const mainText = s.mainWorkout;
+      const multMin = mainText.match(/(\d+)\s*[x×]\s*(\d+(?:\.\d+)?)\s*(?:min|minutes|m)\b/i);
+      const plainMin = mainText.match(/(\d+(?:\.\d+)?)\s*(?:min|minutes)\b/i);
+      const plainMi = mainText.match(/(\d+(?:\.\d+)?)\s*(?:mi|mile|miles)\b/i);
+      if (multMin) {
+        totalMin += Number(multMin[1]) * Number(multMin[2]);
+      } else if (plainMin) {
+        totalMin += Number(plainMin[1]);
+      } else if (plainMi) {
+        const paceSec = entry.pace5kMileSec || easyMidSecPerMile * 0.85;
+        totalMin += (Number(plainMi[1]) * paceSec) / 60;
+      }
+    }
+
+    if (totalMin > 0) {
+      const minutes = Math.round(totalMin);
+      const miles = Math.round(((minutes * 60) / easyMidSecPerMile) * 10) / 10;
+      return { minutes, miles };
+    }
+  }
+
   const combined = `${prescription.title} ${prescription.details}`.trim();
   if (!combined) return { minutes: null, miles: null };
 
-  const easyMidSecPerMile = (entry.easyLowSec + entry.easyHighSec) / 2 || 480;
   const minMatch = combined.match(/(\d+(?:\.\d+)?)\s*(?:min|minutes)\b/i);
   const mileMatch = combined.match(/(\d+(?:\.\d+)?)\s*(?:mi|mile|miles)\b/i);
 

@@ -129,16 +129,17 @@ describe('weeklyPlanner engine', () => {
     expect(mon.workout.groupPrescriptions.Gold?.title).toBe('32 min Grass Easy');
     expect(mon.workout.groupPrescriptions.Orange?.title).toBe('33 min Easy Run');
 
-    // Switch category Easy -> Long Run updates linked groups to -5 min step-down
+    // Switch category Easy -> Long Run updates linked groups to -5 min step-down & Long Run suffix
     mon = changeDayCategoryInDraft(mon, 'Long Run');
-    expect(mon.workout.groupPrescriptions.Red?.title).toBe('40 min Easy Run');
-    expect(mon.workout.groupPrescriptions.Gold?.title).toBe('32 min Grass Easy');
-    expect(mon.workout.groupPrescriptions.Orange?.title).toBe('25 min Easy Run');
+    expect(mon.workout.groupPrescriptions.Blue?.title).toBe('45 min Long Run');
+    expect(mon.workout.groupPrescriptions.Red?.title).toBe('40 min Long Run');
+    expect(mon.workout.groupPrescriptions.Gold?.title).toBe('32 min Long Run');
+    expect(mon.workout.groupPrescriptions.Orange?.title).toBe('25 min Long Run');
 
     // Re-link single group Gold
     mon = relinkSingleGroup(mon, 'Gold');
     expect(mon.linkedGroups.Gold).toBe(true);
-    expect(mon.workout.groupPrescriptions.Gold?.title).toBe('35 min Easy Run');
+    expect(mon.workout.groupPrescriptions.Gold?.title).toBe('35 min Long Run');
 
     // Non-Easy/non-Long (Tempo): Blue edits do NOT overwrite Red..Orange until Copy Blue down
     let tue = changeDayCategoryInDraft(draft[1], 'Tempo');
@@ -225,8 +226,8 @@ describe('weeklyPlanner engine', () => {
     expect(copied[0].workout.seasonId).toBe(TRACK_SEASON.id);
     expect(copied[0].workout.weekNum).toBe(6);
     expect(copied[0].workout.phase).toBe('In Season');
-    expect(copied[0].workout.groupPrescriptions.Blue?.title).toBe('45 min Easy + Strides');
-    expect(copied[0].workout.groupPrescriptions.Red?.title).toBe('42 min Easy + Strides');
+    expect(copied[0].workout.groupPrescriptions.Blue?.title).toBe('45 min Easy Run');
+    expect(copied[0].workout.groupPrescriptions.Red?.title).toBe('42 min Easy Run');
     expect(copied[0].linkedGroups.Orange).toBe(true);
   });
 

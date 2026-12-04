@@ -114,6 +114,7 @@ export function defaultPaceZoneForCategory(category: WorkoutCategory): PaceZone 
   switch (category) {
     case 'Race / Meet':
     case 'PPM':
+    case 'Fartlek':
       return '5K_1K';
     case 'Tempo':
     case 'Progression':

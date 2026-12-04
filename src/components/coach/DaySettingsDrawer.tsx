@@ -6,20 +6,8 @@ import type {
   WorkoutCategory,
 } from '../../types/domain';
 import { defaultPaceZoneForCategory } from '../../engine/vdot';
+import { ALL_WORKOUT_CATEGORIES } from '../../engine/cellFormatter';
 import { changeDayCategoryInDraft, type WeeklyDraftDay } from '../../engine/weeklyPlanner';
-
-const CATEGORIES: WorkoutCategory[] = [
-  'Easy / Base Run',
-  'Long Run',
-  'Tempo',
-  'Progression',
-  'PPM',
-  'Intervals',
-  'Premeet',
-  'Race / Meet',
-  'Recovery / XT',
-  'Off',
-];
 
 const PACE_ZONES: { value: PaceZone; label: string }[] = [
   { value: 'Easy', label: 'Easy / Long' },
@@ -218,7 +206,7 @@ export function DaySettingsDrawer({
                 }
                 className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm"
               >
-                {CATEGORIES.map((c) => (
+                {ALL_WORKOUT_CATEGORIES.map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>

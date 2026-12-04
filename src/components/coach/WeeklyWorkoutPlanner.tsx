@@ -8,7 +8,6 @@ import {
   ChevronLeft,
   ChevronRight,
   CopyPlus,
-  Link2,
   Save,
   SlidersHorizontal,
   Sparkles,
@@ -26,6 +25,7 @@ import type {
   WorkoutCategory,
 } from '../../types/domain';
 import { POSTSEASON_GROUPS, TRAINING_GROUPS, isAutoLevelCategory } from '../../engine/schedule';
+import { ALL_WORKOUT_CATEGORIES } from '../../engine/cellFormatter';
 import {
   addDaysIso,
   buildCopySources,
@@ -38,23 +38,11 @@ import {
   draftWeekToTemplate,
   relinkSingleGroup,
   resyncOrCopyBlueDown,
-  updateGroupCellInDraft,
+  updateStructuredCellInDraft,
   type WeeklyDraftDay,
 } from '../../engine/weeklyPlanner';
 import { DaySettingsDrawer } from './DaySettingsDrawer';
-
-const CATEGORIES: WorkoutCategory[] = [
-  'Easy / Base Run',
-  'Long Run',
-  'Tempo',
-  'Progression',
-  'PPM',
-  'Intervals',
-  'Premeet',
-  'Race / Meet',
-  'Recovery / XT',
-  'Off',
-];
+import { PlannerCellEditor } from './PlannerCellEditor';
 
 const GROUP_ACCENT: Record<AnyTrainingGroup, string> = {
   Blue: 'border-l-4 border-l-blue-600',
@@ -529,7 +517,7 @@ export function WeeklyWorkoutPlanner({
                   return (
                     <th
                       key={day.date}
-                      className={`p-2.5 min-w-[205px] border-r border-[var(--border-subtle)] ${
+                      className={`p-2.5 min-w-[230px] border-r border-[var(--border-subtle)] ${
                         isToday ? 'bg-[var(--gold-soft)]/50' : ''
                       }`}
                     >
@@ -577,7 +565,7 @@ export function WeeklyWorkoutPlanner({
                           }
                           className="w-full px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs font-bold"
                         >
-                          {CATEGORIES.map((c) => (
+                          {ALL_WORKOUT_CATEGORIES.map((c) => (
                             <option key={c} value={c}>
                               {c}
                             </option>
@@ -666,77 +654,24 @@ export function WeeklyWorkoutPlanner({
                             isOff ? 'bg-[var(--bg-surface)]/50' : ''
                           }`}
                         >
-                          <div className="space-y-1">
-                            <div className="flex items-center gap-1">
-                              <input
-                                type="text"
-                                value={rx.title}
-                                disabled={isOff && group !== 'Blue'}
-                                onChange={(e) =>
-                                  updateDayInState(day.dayIndex, (cur) =>
-                                    updateGroupCellInDraft(cur, group, 'title', e.target.value)
-                                  )
-                                }
-                                placeholder={
-                                  group === 'Blue'
-                                    ? isAuto
-                                      ? w.workoutCategory === 'Long Run'
-                                        ? 'e.g. 60 min Long Run'
-                                        : 'e.g. 40 min Easy Run'
-                                      : 'Headline...'
-                                    : showPostseason && !isPrimaryFive
-                                      ? `Fallback (${group === 'Varsity' ? 'Blue' : 'Gold'})`
-                                      : 'Headline...'
-                                }
-                                className={`w-full px-2 py-1 rounded-lg border text-xs font-semibold bg-[var(--bg-input)] focus:outline-none focus:border-[#C8A951] ${
-                                  isEdited
-                                    ? 'border-[#C8A951]/60'
-                                    : 'border-[var(--border-subtle)]'
-                                } ${isOff ? 'text-[var(--text-muted)] opacity-75' : ''}`}
-                              />
-                            </div>
-
-                            {!isOff && (
-                              <div className="flex items-center gap-1">
-                                <input
-                                  type="text"
-                                  value={rx.details}
-                                  onChange={(e) =>
-                                    updateDayInState(day.dayIndex, (cur) =>
-                                      updateGroupCellInDraft(cur, group, 'details', e.target.value)
-                                    )
-                                  }
-                                  placeholder="Details / WU / CD..."
-                                  className="flex-1 min-w-0 px-2 py-0.5 rounded-md border border-[var(--border-subtle)]/70 bg-transparent text-[11px] text-[var(--text-secondary)] focus:bg-[var(--bg-input)] focus:outline-none focus:border-[#C8A951]"
-                                />
-
-                                {isLinked && (
-                                  <span
-                                    title="Auto-synced from Blue"
-                                    className="shrink-0 text-[9px] font-bold px-1.5 py-0.5 rounded bg-[var(--blue-soft)] text-[var(--blue)]"
-                                  >
-                                    Auto
-                                  </span>
-                                )}
-
-                                {isEdited && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      updateDayInState(day.dayIndex, (cur) =>
-                                        relinkSingleGroup(cur, group as TrainingGroup)
-                                      )
-                                    }
-                                    title="Manually edited — click to re-sync from Blue"
-                                    className="shrink-0 inline-flex items-center gap-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-[var(--gold-soft)] text-[#9A781E] dark:text-[#E2C56A] hover:underline"
-                                  >
-                                    <Link2 className="w-2.5 h-2.5" />
-                                    Sync
-                                  </button>
-                                )}
-                              </div>
-                            )}
-                          </div>
+                          <PlannerCellEditor
+                            category={w.workoutCategory}
+                            prescription={rx}
+                            group={group}
+                            isLinked={isLinked}
+                            isEdited={isEdited}
+                            showPostseasonFallback={showPostseason && !isPrimaryFive}
+                            onUpdateFields={(patch) =>
+                              updateDayInState(day.dayIndex, (cur) =>
+                                updateStructuredCellInDraft(cur, group, patch)
+                              )
+                            }
+                            onRelink={() =>
+                              updateDayInState(day.dayIndex, (cur) =>
+                                relinkSingleGroup(cur, group as TrainingGroup)
+                              )
+                            }
+                          />
                         </td>
                       );
                     })}

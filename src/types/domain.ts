@@ -11,6 +11,7 @@ export type WorkoutCategory =
   | 'Tempo'
   | 'Progression'
   | 'PPM'
+  | 'Fartlek'
   | 'Intervals'
   | 'Premeet'
   | 'Race / Meet'
@@ -135,10 +136,22 @@ export interface Routine {
   sortOrder: number;
 }
 
+export interface StructuredCellFields {
+  minutes?: number | null;
+  warmupMin?: number | null;
+  cooldownMin?: number | null;
+  mainWorkout?: string;
+  reps?: number | null;
+  workTime?: string;
+  workDistance?: string;
+  recovery?: string;
+}
+
 export interface GroupPrescription {
   title: string;
   details: string;
   rawText?: string;
+  structured?: StructuredCellFields;
 }
 
 export interface StructuredStepNode {
