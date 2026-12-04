@@ -6,12 +6,19 @@ import type {
   PlanTemplateDay,
   RaceResult,
   Season,
+  StructuredCellFields,
   StructuredStepNode,
   TrainingGroup,
   VdotEntry,
   Workout,
   WorkoutCategory,
 } from '../types/domain';
+import {
+  formatStructuredToPrescription,
+  isStructuredWuCdCategory,
+  levelMinutesFromBlue,
+  parsePrescriptionToStructured,
+} from './cellFormatter';
 import {
   TRAINING_GROUPS,
   computeLeveledPrescription,
@@ -127,7 +134,12 @@ function clonePrescriptions(
     GroupPrescription | undefined,
   ][]) {
     if (v) {
-      copy[k] = { title: v.title, details: v.details, rawText: v.rawText };
+      copy[k] = {
+        title: v.title,
+        details: v.details,
+        rawText: v.rawText,
+        ...(v.structured ? { structured: { ...v.structured } } : {}),
+      };
     }
   }
   return copy;
@@ -183,16 +195,35 @@ function materializeLinkedCells(
   if (!isAutoLevelCategory(workout.workoutCategory)) {
     return workout;
   }
-  const blue = workout.groupPrescriptions.Blue ?? { title: '', details: '' };
+  const cat = workout.workoutCategory;
+  const rawBlue = workout.groupPrescriptions.Blue ?? { title: '', details: '' };
+  const parsedBlue = parsePrescriptionToStructured(rawBlue, cat);
   const nextRx = clonePrescriptions(workout.groupPrescriptions);
-  nextRx.Blue = { title: blue.title, details: blue.details };
 
-  for (const g of TRAINING_GROUPS) {
-    if (g === 'Blue') continue;
-    if (linked[g] && blue.title.trim()) {
-      nextRx[g] = computeLeveledPrescription(blue, g, workout.workoutCategory);
-    } else if (!nextRx[g]) {
-      nextRx[g] = { title: '', details: '' };
+  if (parsedBlue.minutes != null && parsedBlue.minutes > 0) {
+    nextRx.Blue = formatStructuredToPrescription({ minutes: parsedBlue.minutes }, cat);
+    for (const g of TRAINING_GROUPS) {
+      if (g === 'Blue') continue;
+      if (linked[g]) {
+        const leveledMin = levelMinutesFromBlue(parsedBlue.minutes, g, cat);
+        nextRx[g] = formatStructuredToPrescription({ minutes: leveledMin }, cat);
+      } else if (!nextRx[g]) {
+        nextRx[g] = { title: '', details: '', structured: { minutes: null } };
+      }
+    }
+  } else {
+    nextRx.Blue = {
+      title: rawBlue.title,
+      details: rawBlue.details,
+      ...(rawBlue.structured ? { structured: { ...rawBlue.structured } } : {}),
+    };
+    for (const g of TRAINING_GROUPS) {
+      if (g === 'Blue') continue;
+      if (linked[g] && rawBlue.title.trim()) {
+        nextRx[g] = computeLeveledPrescription(rawBlue, g, cat);
+      } else if (!nextRx[g]) {
+        nextRx[g] = { title: '', details: '' };
+      }
     }
   }
 
@@ -352,6 +383,42 @@ export function updateGroupCellInDraft(
   };
 }
 
+export function updateStructuredCellInDraft(
+  day: WeeklyDraftDay,
+  group: AnyTrainingGroup,
+  patch: Partial<StructuredCellFields>
+): WeeklyDraftDay {
+  const cat = day.workout.workoutCategory;
+  const nextRx = clonePrescriptions(day.workout.groupPrescriptions);
+  const currentFields = parsePrescriptionToStructured(nextRx[group], cat);
+  const mergedFields: StructuredCellFields = { ...currentFields, ...patch };
+  nextRx[group] = formatStructuredToPrescription(mergedFields, cat);
+
+  const nextLinked = { ...day.linkedGroups };
+
+  if (group === 'Blue') {
+    if (isAutoLevelCategory(cat)) {
+      const blueMin = mergedFields.minutes ?? null;
+      for (const g of TRAINING_GROUPS) {
+        if (g === 'Blue' || !nextLinked[g]) continue;
+        const leveledMin = levelMinutesFromBlue(blueMin, g, cat);
+        nextRx[g] = formatStructuredToPrescription({ minutes: leveledMin }, cat);
+      }
+    }
+  } else if (group !== 'Varsity' && group !== 'JV' && group !== 'Alt') {
+    nextLinked[group] = false;
+  }
+
+  return {
+    ...day,
+    workout: {
+      ...day.workout,
+      groupPrescriptions: nextRx,
+    },
+    linkedGroups: nextLinked,
+  };
+}
+
 export function changeDayCategoryInDraft(
   day: WeeklyDraftDay,
   nextCategory: WorkoutCategory
@@ -361,7 +428,7 @@ export function changeDayCategoryInDraft(
   if (nextCategory === 'Off') {
     const offRx = clonePrescriptions(sanitized.groupPrescriptions);
     for (const g of TRAINING_GROUPS) {
-      offRx[g] = { title: 'Off / Rest', details: '' };
+      offRx[g] = formatStructuredToPrescription({}, 'Off');
     }
     return {
       ...day,
@@ -373,10 +440,71 @@ export function changeDayCategoryInDraft(
   }
 
   if (isAutoLevelCategory(nextCategory)) {
-    const materialized = materializeLinkedCells(sanitized, day.linkedGroups);
+    const nextRx = clonePrescriptions(sanitized.groupPrescriptions);
+    for (const g of TRAINING_GROUPS) {
+      if (g === 'Blue' || !day.linkedGroups[g]) {
+        const parsed = parsePrescriptionToStructured(nextRx[g], nextCategory);
+        if (parsed.minutes != null && parsed.minutes > 0) {
+          nextRx[g] = formatStructuredToPrescription({ minutes: parsed.minutes }, nextCategory);
+        }
+      }
+    }
+    const materialized = materializeLinkedCells(
+      { ...sanitized, groupPrescriptions: nextRx },
+      day.linkedGroups
+    );
     return {
       ...day,
       workout: materialized,
+    };
+  }
+
+  if (isStructuredWuCdCategory(nextCategory)) {
+    const nextRx = clonePrescriptions(sanitized.groupPrescriptions);
+    const blueParsed = parsePrescriptionToStructured(nextRx.Blue, nextCategory);
+    const defaultWu = nextCategory === 'Race / Meet' ? 15 : 10;
+    const defaultCd = 10;
+    const stripDefaultLabel = (text: string | undefined) =>
+      text && /\b(easy run|long run|off\s*\/\s*rest)\b/i.test(text) ? '' : text ?? '';
+    const blueNormalized = formatStructuredToPrescription(
+      {
+        ...blueParsed,
+        mainWorkout: stripDefaultLabel(blueParsed.mainWorkout),
+        warmupMin: blueParsed.warmupMin ?? defaultWu,
+        cooldownMin: blueParsed.cooldownMin ?? defaultCd,
+      },
+      nextCategory
+    );
+    nextRx.Blue = blueNormalized;
+
+    for (const g of TRAINING_GROUPS) {
+      if (g === 'Blue') continue;
+      const existing = nextRx[g];
+      if (existing && (existing.title.trim() || existing.details.trim())) {
+        const parsed = parsePrescriptionToStructured(existing, nextCategory);
+        nextRx[g] = formatStructuredToPrescription(
+          {
+            ...parsed,
+            mainWorkout: stripDefaultLabel(parsed.mainWorkout),
+            warmupMin: parsed.warmupMin ?? defaultWu,
+            cooldownMin: parsed.cooldownMin ?? defaultCd,
+          },
+          nextCategory
+        );
+      } else {
+        nextRx[g] = formatStructuredToPrescription(
+          { warmupMin: defaultWu, cooldownMin: defaultCd },
+          nextCategory
+        );
+      }
+    }
+
+    return {
+      ...day,
+      workout: {
+        ...sanitized,
+        groupPrescriptions: nextRx,
+      },
     };
   }
 
@@ -387,10 +515,11 @@ export function changeDayCategoryInDraft(
 }
 
 export function resyncOrCopyBlueDown(day: WeeklyDraftDay): WeeklyDraftDay {
+  const cat = day.workout.workoutCategory;
   const blue = day.workout.groupPrescriptions.Blue ?? { title: '', details: '' };
   const nextRx = clonePrescriptions(day.workout.groupPrescriptions);
 
-  if (isAutoLevelCategory(day.workout.workoutCategory)) {
+  if (isAutoLevelCategory(cat)) {
     const nextLinked: Record<TrainingGroup, boolean> = {
       Blue: true,
       Red: true,
@@ -407,7 +536,11 @@ export function resyncOrCopyBlueDown(day: WeeklyDraftDay): WeeklyDraftDay {
 
   for (const g of TRAINING_GROUPS) {
     if (g === 'Blue') continue;
-    nextRx[g] = { title: blue.title, details: blue.details };
+    nextRx[g] = {
+      title: blue.title,
+      details: blue.details,
+      ...(blue.structured ? { structured: { ...blue.structured } } : {}),
+    };
   }
 
   return {
@@ -431,16 +564,27 @@ export function relinkSingleGroup(
   group: TrainingGroup
 ): WeeklyDraftDay {
   if (group === 'Blue') return day;
+  const cat = day.workout.workoutCategory;
   const nextLinked = { ...day.linkedGroups, [group]: true };
   const blue = day.workout.groupPrescriptions.Blue ?? { title: '', details: '' };
   const nextRx = clonePrescriptions(day.workout.groupPrescriptions);
 
-  if (isAutoLevelCategory(day.workout.workoutCategory)) {
-    nextRx[group] = blue.title.trim()
-      ? computeLeveledPrescription(blue, group, day.workout.workoutCategory)
-      : { title: '', details: blue.details };
+  if (isAutoLevelCategory(cat)) {
+    const parsedBlue = parsePrescriptionToStructured(blue, cat);
+    if (parsedBlue.minutes != null && parsedBlue.minutes > 0) {
+      const leveledMin = levelMinutesFromBlue(parsedBlue.minutes, group, cat);
+      nextRx[group] = formatStructuredToPrescription({ minutes: leveledMin }, cat);
+    } else {
+      nextRx[group] = blue.title.trim()
+        ? computeLeveledPrescription(blue, group, cat)
+        : { title: '', details: blue.details };
+    }
   } else {
-    nextRx[group] = { title: blue.title, details: blue.details };
+    nextRx[group] = {
+      title: blue.title,
+      details: blue.details,
+      ...(blue.structured ? { structured: { ...blue.structured } } : {}),
+    };
   }
 
   return {

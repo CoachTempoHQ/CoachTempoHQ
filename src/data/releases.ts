@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.4.0',
+    date: '2026-12-04',
+    title: 'Category-Aware Workout Cells & Locked Easy/Long Inputs',
+    highlights: [
+      'Easy Run and Long Run planner cells now use a clean minutes box with hardcoded "min Easy Run" / "min Long Run" suffixes that cascade automatically from Blue downward (-3m / -5m).',
+      'Added dedicated Warmup (WU) and Cooldown (CD) boxes plus category-specific main fields: workout text for Tempo/PPM/Progression, Reps × On Time / Rec Time for Fartlek, and Reps × Distance / Rec for Intervals.',
+      'Weekly mileage totals now sum Warmup + Main Set + Cooldown automatically across Tempo, Fartlek, and Interval sessions.',
+    ],
+  },
+  {
     version: '1.3.0',
     date: '2026-12-04',
     title: 'Weekly Workout Planner Studio (5-Group × 7-Day Grid)',
