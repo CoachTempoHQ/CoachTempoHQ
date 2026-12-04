@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.2.0',
+    date: '2026-12-04',
+    title: 'Phase 3 — Coach Command Center, Workout Builder, Plan Templates & Meets/Relays',
+    highlights: [
+      'Added 5-tab Coach Command Center: Weekly Team Digest copy, 7-Day Accountability Matrix with >20% mileage jump alerts, collapsible printable Trackside Split Sheet, Save/Apply Weekly Plan Templates, Batch Meet CSV Importer, and Roster & Invite Code Manager.',
+      'Launched Canonical Step-Block Workout Builder & Editor directly from both Schedule cards and Coach Command.',
+      'Added the Meets tab with 1-tap .ics calendar export, Athlete Meet RSVP & Banquet guest count, 4x800m/DMR Relay Builder, Coach Registration Grid, and CSV export.',
+    ],
+  },
+  {
     version: '1.1.0',
     date: '2026-12-04',
     title: 'Phase 2 — Body Map, Progress Hub, Guided Timers & Watch Export',

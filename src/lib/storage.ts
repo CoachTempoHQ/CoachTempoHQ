@@ -1,8 +1,15 @@
 import type {
   AppDataset,
+  Athlete,
+  EventRsvp,
+  PlanTemplate,
+  RaceResult,
+  TeamEvent,
+  TeamInviteCode,
   ThemeMode,
   UserProfile,
   VdotPreferenceMode,
+  Workout,
   WorkoutLog,
 } from '../types/domain';
 
@@ -42,6 +49,48 @@ export type SyncOp =
       enqueuedAt: string;
       type: 'acknowledge_injuries';
       payload: { logIds: string[] };
+    }
+  | {
+      id: string;
+      enqueuedAt: string;
+      type: 'upsert_workout';
+      payload: Workout;
+    }
+  | {
+      id: string;
+      enqueuedAt: string;
+      type: 'upsert_event';
+      payload: TeamEvent;
+    }
+  | {
+      id: string;
+      enqueuedAt: string;
+      type: 'upsert_event_rsvp';
+      payload: EventRsvp;
+    }
+  | {
+      id: string;
+      enqueuedAt: string;
+      type: 'upsert_results_batch';
+      payload: RaceResult[];
+    }
+  | {
+      id: string;
+      enqueuedAt: string;
+      type: 'update_athlete';
+      payload: Athlete;
+    }
+  | {
+      id: string;
+      enqueuedAt: string;
+      type: 'upsert_plan_template';
+      payload: PlanTemplate;
+    }
+  | {
+      id: string;
+      enqueuedAt: string;
+      type: 'upsert_invite_code';
+      payload: TeamInviteCode;
     };
 
 export interface CachedBundle {
