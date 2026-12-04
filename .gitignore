@@ -1,0 +1,22 @@
+# Dependencies & build output
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Environment & secrets (NEVER commit)
+.env
+.env.local
+.env.*.local
+.env.migration
+
+# Local Sheets export / SQL migration output containing student PII (FERPA)
+.local-migration/
+
+# Supabase local temp state
+supabase/.temp/
+supabase/.branches/
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/
