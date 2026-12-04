@@ -30,6 +30,11 @@ export function computeSeasonPhase(
     weeksToState = Math.max(0, Math.ceil(diffDays / 7));
   }
 
+  const endBound = season.finishDate || season.endDate;
+  if (endBound && dateStr > endBound) {
+    return { phase: 'Pre-Season', weeksToState };
+  }
+
   if (season.postseasonStart && dateStr >= season.postseasonStart) {
     return { phase: 'Postseason', weeksToState };
   }
