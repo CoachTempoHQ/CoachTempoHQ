@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   CloudSun,
   Dumbbell,
+  Edit3,
   MapPin,
   Plus,
   Target,
@@ -38,6 +39,9 @@ interface ScheduleViewProps {
   vdotEntry: VdotEntry;
   weatherByDate: Record<string, WeatherForecastDay>;
   todayIso: string;
+  isCoach?: boolean;
+  onAddWorkout?: () => void;
+  onEditWorkout?: (workout: Workout) => void;
   onOpenRoutine: (routineName: string, stridesOverride?: string) => void;
   onOpenLogModal: (workout: Workout, existingLog: WorkoutLog | null) => void;
   onOpenWatchExport: (workout: Workout, group: AnyTrainingGroup) => void;
@@ -58,6 +62,9 @@ export function ScheduleView({
   vdotEntry,
   weatherByDate,
   todayIso,
+  isCoach = false,
+  onAddWorkout,
+  onEditWorkout,
   onOpenRoutine,
   onOpenLogModal,
   onOpenWatchExport,
@@ -123,14 +130,27 @@ export function ScheduleView({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setSelectedWeek(currentWeek)}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[#C8A951]"
-          >
-            <CalendarDays className="w-3.5 h-3.5 text-[#C8A951]" />
-            Jump to Today (Wk {currentWeek})
-          </button>
+          <div className="flex items-center gap-2">
+            {isCoach && onAddWorkout && (
+              <button
+                type="button"
+                onClick={onAddWorkout}
+                className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg bg-[#0B1D3A] text-white"
+              >
+                <Plus className="w-3.5 h-3.5 text-[#C8A951]" />
+                Add Workout
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setSelectedWeek(currentWeek)}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[#C8A951]"
+            >
+              <CalendarDays className="w-3.5 h-3.5 text-[#C8A951]" />
+              Jump to Today (Wk {currentWeek})
+            </button>
+          </div>
         </div>
 
         {/* Week pills */}
@@ -317,6 +337,18 @@ export function ScheduleView({
                   </span>
 
                   <div className="flex items-center gap-2">
+                    {isCoach && onEditWorkout && (
+                      <button
+                        type="button"
+                        onClick={() => onEditWorkout(w)}
+                        aria-label={`Edit ${w.workoutDate} workout`}
+                        className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[#C8A951] text-xs font-semibold"
+                      >
+                        <Edit3 className="w-3.5 h-3.5 text-[#C8A951]" />
+                        <span className="hidden sm:inline">Edit</span>
+                      </button>
+                    )}
+
                     {w.workoutCategory !== 'Off' && (
                       <button
                         type="button"

@@ -225,6 +225,7 @@ export interface TeamEvent {
   raceSchedule: string;
   isIndoor: boolean;
   eventsOffered: string[];
+  relayRosters: Record<string, string[]>;
   notes: string;
 }
 
@@ -238,6 +239,40 @@ export interface EventRsvp {
   guestCount: number;
   notes: string;
   updatedAt: string;
+}
+
+export interface PlanTemplateDay {
+  dayOffset: number; // 0 = Monday .. 6 = Sunday, 7+ for multi-week
+  practiceTime: string;
+  location: string;
+  isOyo: boolean;
+  workoutCategory: WorkoutCategory;
+  primaryPaceZone: PaceZone;
+  repDistanceM: number | null;
+  groupPrescriptions: Partial<Record<AnyTrainingGroup, GroupPrescription>>;
+  structuredSteps: StructuredStepNode[];
+  stridesRx: string;
+  routines: string[];
+  coachNotes: string;
+}
+
+export interface PlanTemplate {
+  id: string;
+  name: string;
+  sport: SeasonSport;
+  durationWeeks: number;
+  days: PlanTemplateDay[];
+  updatedAt?: string;
+}
+
+export interface TeamInviteCode {
+  code: string;
+  targetRole: 'athlete' | 'coach';
+  seasonId: string | null;
+  maxUses: number | null;
+  usesCount: number;
+  expiresAt: string | null;
+  isActive: boolean;
 }
 
 export interface WeatherForecastDay {
@@ -266,4 +301,6 @@ export interface AppDataset {
   workoutLogs: WorkoutLog[];
   events: TeamEvent[];
   eventRsvps: EventRsvp[];
+  planTemplates: PlanTemplate[];
+  inviteCodes: TeamInviteCode[];
 }

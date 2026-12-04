@@ -10,11 +10,14 @@ import type {
   GroupPrescription,
   InjuryFlag,
   PaceZone,
+  PlanTemplate,
+  PlanTemplateDay,
   PostseasonGroup,
   RaceResult,
   Routine,
   Season,
   TeamEvent,
+  TeamInviteCode,
   TrainingGroup,
   UserProfile,
   VdotEntry,
@@ -55,6 +58,27 @@ export function enqueueSyncOp(op: Omit<SyncOp, 'id' | 'enqueuedAt'>): SyncOp[] {
     }
     if (existing.type === 'upsert_user_preferences' && nextOp.type === 'upsert_user_preferences') {
       return false;
+    }
+    if (existing.type === 'upsert_workout' && nextOp.type === 'upsert_workout') {
+      return existing.payload.id !== nextOp.payload.id;
+    }
+    if (existing.type === 'upsert_event' && nextOp.type === 'upsert_event') {
+      return existing.payload.id !== nextOp.payload.id;
+    }
+    if (existing.type === 'upsert_event_rsvp' && nextOp.type === 'upsert_event_rsvp') {
+      return (
+        existing.payload.eventId !== nextOp.payload.eventId ||
+        existing.payload.athleteId !== nextOp.payload.athleteId
+      );
+    }
+    if (existing.type === 'update_athlete' && nextOp.type === 'update_athlete') {
+      return existing.payload.id !== nextOp.payload.id;
+    }
+    if (existing.type === 'upsert_plan_template' && nextOp.type === 'upsert_plan_template') {
+      return existing.payload.id !== nextOp.payload.id;
+    }
+    if (existing.type === 'upsert_invite_code' && nextOp.type === 'upsert_invite_code') {
+      return existing.payload.code !== nextOp.payload.code;
     }
     return true;
   });
@@ -132,6 +156,149 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
     const { error } = await sb.rpc('acknowledge_injury_alerts', {
       p_log_ids: op.payload.logIds,
     });
+    if (error) throw error;
+    return;
+  }
+
+  if (op.type === 'upsert_workout') {
+    const w = op.payload;
+    const { error } = await sb.from('workouts').upsert(
+      {
+        id: w.id,
+        workout_date: w.workoutDate,
+        season_id: w.seasonId,
+        week_num: w.weekNum,
+        phase: w.phase,
+        practice_time: w.practiceTime,
+        location: w.location,
+        is_oyo: w.isOyo,
+        workout_category: w.workoutCategory,
+        primary_pace_zone: w.primaryPaceZone,
+        rep_distance_m: w.repDistanceM,
+        group_prescriptions: w.groupPrescriptions,
+        structured_steps: w.structuredSteps,
+        strides_rx: w.stridesRx,
+        routines: w.routines,
+        custom_athlete_paces: w.customAthletePaces,
+        coach_notes: w.coachNotes,
+      },
+      { onConflict: 'id' }
+    );
+    if (error) throw error;
+    return;
+  }
+
+  if (op.type === 'upsert_event') {
+    const e = op.payload;
+    const { error } = await sb.from('events').upsert(
+      {
+        id: e.id,
+        season_id: e.seasonId,
+        event_date: e.eventDate,
+        event_type: e.eventType,
+        title: e.title,
+        location: e.location,
+        bus_time: e.busTime,
+        race_schedule: e.raceSchedule,
+        is_indoor: e.isIndoor,
+        events_offered: e.eventsOffered,
+        relay_rosters: e.relayRosters,
+        notes: e.notes,
+      },
+      { onConflict: 'id' }
+    );
+    if (error) throw error;
+    return;
+  }
+
+  if (op.type === 'upsert_event_rsvp') {
+    const r = op.payload;
+    const { error } = await sb.from('event_rsvps').upsert(
+      {
+        id: r.id,
+        event_id: r.eventId,
+        athlete_id: r.athleteId,
+        rsvp_status: r.rsvpStatus,
+        transport_mode: r.transportMode,
+        registered_events: r.registeredEvents,
+        guest_count: r.guestCount,
+        notes: r.notes,
+        updated_at: r.updatedAt,
+      },
+      { onConflict: 'event_id,athlete_id' }
+    );
+    if (error) throw error;
+    return;
+  }
+
+  if (op.type === 'upsert_results_batch') {
+    if (op.payload.length === 0) return;
+    const rows = op.payload.map((r) => ({
+      id: r.id,
+      race_date: r.raceDate,
+      season_id: r.seasonId,
+      meet_name: r.meetName,
+      distance: r.distance,
+      athlete_id: r.athleteId,
+      formatted_time: r.formattedTime,
+      time_seconds: r.timeSeconds,
+      calculated_vdot: r.calculatedVdot,
+      team_place: r.teamPlace,
+      is_pr: r.isPr,
+      is_sb: r.isSb,
+      count_for_vdot: r.countForVdot,
+      notes: r.notes,
+    }));
+    const { error } = await sb.from('results').upsert(rows, { onConflict: 'id' });
+    if (error) throw error;
+    return;
+  }
+
+  if (op.type === 'update_athlete') {
+    const a = op.payload;
+    const { error } = await sb
+      .from('athletes')
+      .update({
+        training_group: a.trainingGroup,
+        postseason_group: a.postseasonGroup,
+        manual_vdot: a.manualVdot,
+        is_active: a.isActive,
+      })
+      .eq('id', a.id);
+    if (error) throw error;
+    return;
+  }
+
+  if (op.type === 'upsert_plan_template') {
+    const t = op.payload;
+    const { error } = await sb.from('plan_templates').upsert(
+      {
+        id: t.id,
+        name: t.name,
+        sport: t.sport,
+        duration_weeks: t.durationWeeks,
+        days: t.days,
+      },
+      { onConflict: 'id' }
+    );
+    if (error) throw error;
+    return;
+  }
+
+  if (op.type === 'upsert_invite_code') {
+    const c = op.payload;
+    const { error } = await sb.from('team_invite_codes').upsert(
+      {
+        code: c.code,
+        target_role: c.targetRole,
+        season_id: c.seasonId,
+        max_uses: c.maxUses,
+        uses_count: c.usesCount,
+        expires_at: c.expiresAt,
+        is_active: c.isActive,
+      },
+      { onConflict: 'code' }
+    );
     if (error) throw error;
   }
 }
@@ -385,6 +552,10 @@ export async function pullCloudDataset(userId: string): Promise<{
     raceSchedule: r.race_schedule ?? '',
     isIndoor: Boolean(r.is_indoor),
     eventsOffered: Array.isArray(r.events_offered) ? r.events_offered : [],
+    relayRosters:
+      r.relay_rosters && typeof r.relay_rosters === 'object'
+        ? (r.relay_rosters as Record<string, string[]>)
+        : {},
     notes: r.notes ?? '',
   }));
 
@@ -400,6 +571,36 @@ export async function pullCloudDataset(userId: string): Promise<{
     updatedAt: r.updated_at,
   }));
 
+  let planTemplates: PlanTemplate[] = [];
+  let inviteCodes: TeamInviteCode[] = [];
+  if (userProfile?.role === 'coach' || userProfile?.role === 'admin') {
+    const [tplRes, invRes] = await Promise.all([
+      sb.from('plan_templates').select('*').order('updated_at', { ascending: false }),
+      sb.from('team_invite_codes').select('*').order('created_at', { ascending: false }),
+    ]);
+    if (!tplRes.error && tplRes.data) {
+      planTemplates = tplRes.data.map((r) => ({
+        id: r.id,
+        name: r.name,
+        sport: r.sport,
+        durationWeeks: Number(r.duration_weeks),
+        days: Array.isArray(r.days) ? (r.days as PlanTemplateDay[]) : [],
+        updatedAt: r.updated_at,
+      }));
+    }
+    if (!invRes.error && invRes.data) {
+      inviteCodes = invRes.data.map((r) => ({
+        code: r.code,
+        targetRole: r.target_role,
+        seasonId: r.season_id ?? null,
+        maxUses: r.max_uses != null ? Number(r.max_uses) : null,
+        usesCount: Number(r.uses_count ?? 0),
+        expiresAt: r.expires_at ?? null,
+        isActive: Boolean(r.is_active),
+      }));
+    }
+  }
+
   const dataset: AppDataset = {
     seasons,
     coaches,
@@ -411,6 +612,8 @@ export async function pullCloudDataset(userId: string): Promise<{
     workoutLogs,
     events,
     eventRsvps,
+    planTemplates,
+    inviteCodes,
   };
 
   saveCachedBundle({ dataset, userProfile, savedAt: new Date().toISOString() });

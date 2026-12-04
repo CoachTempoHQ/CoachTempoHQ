@@ -1,0 +1,353 @@
+import { useMemo, useState } from 'react';
+import {
+  Bus,
+  Calendar,
+  CalendarPlus,
+  Download,
+  Edit3,
+  MapPin,
+  Table,
+  Users,
+} from 'lucide-react';
+import type { Athlete, EventRsvp, TeamEvent } from '../types/domain';
+import { generateEventIcs, generateMeetReportCsv } from '../engine/meets';
+
+interface EventsViewProps {
+  athlete: Athlete;
+  athletes: Athlete[];
+  events: TeamEvent[];
+  eventRsvps: EventRsvp[];
+  isCoach: boolean;
+  onSaveRsvp: (rsvp: EventRsvp) => void;
+  onOpenNewEvent: () => void;
+  onEditEvent: (evt: TeamEvent) => void;
+}
+
+export function EventsView({
+  athlete,
+  athletes,
+  events,
+  eventRsvps,
+  isCoach,
+  onSaveRsvp,
+  onOpenNewEvent,
+  onEditEvent,
+}: EventsViewProps) {
+  const [expandedGridId, setExpandedGridId] = useState<string | null>(null);
+
+  const athleteMap = useMemo(() => {
+    const map = new Map<string, Athlete>();
+    for (const a of athletes) map.set(a.id, a);
+    return map;
+  }, [athletes]);
+
+  const sortedEvents = useMemo(
+    () => [...events].sort((a, b) => a.eventDate.localeCompare(b.eventDate)),
+    [events]
+  );
+
+  const myRsvpMap = useMemo(() => {
+    const map = new Map<string, EventRsvp>();
+    for (const r of eventRsvps) {
+      if (r.athleteId === athlete.id) map.set(r.eventId, r);
+    }
+    return map;
+  }, [eventRsvps, athlete.id]);
+
+  const downloadFile = (filename: string, content: string, mime: string) => {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const updateMyRsvp = (evt: TeamEvent, patch: Partial<EventRsvp>) => {
+    const existing = myRsvpMap.get(evt.id);
+    onSaveRsvp({
+      id: existing?.id ?? `rsvp-${evt.id}-${athlete.id}`,
+      eventId: evt.id,
+      athleteId: athlete.id,
+      rsvpStatus: patch.rsvpStatus ?? existing?.rsvpStatus ?? 'Attending',
+      transportMode: patch.transportMode ?? existing?.transportMode ?? 'Bus Both Ways',
+      registeredEvents: patch.registeredEvents ?? existing?.registeredEvents ?? [],
+      guestCount: patch.guestCount ?? existing?.guestCount ?? 0,
+      notes: patch.notes ?? existing?.notes ?? '',
+      updatedAt: new Date().toISOString(),
+    });
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-sm font-bold uppercase tracking-wide text-[var(--text-secondary)]">
+            Meets, Relays &amp; Team Events ({sortedEvents.length})
+          </h2>
+        </div>
+
+        {isCoach && (
+          <button
+            type="button"
+            onClick={onOpenNewEvent}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B1D3A] text-white text-xs font-bold"
+          >
+            <CalendarPlus className="w-3.5 h-3.5 text-[#C8A951]" />
+            New Meet / Event
+          </button>
+        )}
+      </div>
+
+      {sortedEvents.length === 0 ? (
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-8 text-center text-sm text-[var(--text-muted)]">
+          No upcoming meets or team events scheduled yet.
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {sortedEvents.map((evt) => {
+            const myRsvp = myRsvpMap.get(evt.id);
+            const rsvpsForEvt = eventRsvps.filter((r) => r.eventId === evt.id);
+            const attendingCount = rsvpsForEvt.filter((r) => r.rsvpStatus === 'Attending').length;
+            const relayEntries = Object.entries(evt.relayRosters ?? {}).filter(
+              ([, ids]) => Array.isArray(ids) && ids.length > 0
+            );
+            const showGrid = expandedGridId === evt.id;
+
+            return (
+              <article
+                key={evt.id}
+                className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3.5"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-[#0B1D3A] text-[#C8A951]">
+                        {evt.eventType}
+                        {evt.isIndoor ? ' • Indoor' : ''}
+                      </span>
+                      <span className="text-xs font-bold tabular-nums text-[var(--text-muted)]">
+                        {evt.eventDate}
+                      </span>
+                    </div>
+                    <h3 className="text-base sm:text-lg font-bold mt-1">{evt.title}</h3>
+                    <div className="flex flex-wrap gap-3 mt-1 text-xs text-[var(--text-secondary)]">
+                      {evt.location && (
+                        <span className="inline-flex items-center gap-1">
+                          <MapPin className="w-3.5 h-3.5 text-[#C8A951]" /> {evt.location}
+                        </span>
+                      )}
+                      {evt.busTime && (
+                        <span className="inline-flex items-center gap-1">
+                          <Bus className="w-3.5 h-3.5 text-[#C8A951]" /> {evt.busTime}
+                        </span>
+                      )}
+                      {evt.raceSchedule && (
+                        <span className="inline-flex items-center gap-1">
+                          <Calendar className="w-3.5 h-3.5 text-[#C8A951]" /> {evt.raceSchedule}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        downloadFile(
+                          `${evt.eventDate}-${evt.id}.ics`,
+                          generateEventIcs(evt),
+                          'text/calendar;charset=utf-8'
+                        )
+                      }
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold hover:border-[#C8A951]"
+                    >
+                      <Download className="w-3.5 h-3.5 text-[#C8A951]" /> .ICS
+                    </button>
+
+                    {isCoach && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => onEditEvent(evt)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" /> Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            downloadFile(
+                              `${evt.eventDate}-meet-report.csv`,
+                              generateMeetReportCsv(evt, athletes, eventRsvps),
+                              'text/csv;charset=utf-8'
+                            )
+                          }
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#0B1D3A] text-white text-xs font-semibold"
+                        >
+                          <Download className="w-3.5 h-3.5 text-[#C8A951]" /> CSV
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {evt.notes && <p className="text-xs text-[var(--text-secondary)]">{evt.notes}</p>}
+
+                {/* Relay Rosters */}
+                {relayEntries.length > 0 && (
+                  <div className="rounded-xl bg-[var(--gold-soft)] border border-[#C8A951]/40 p-3 space-y-1.5">
+                    <p className="text-xs font-bold uppercase tracking-wide flex items-center gap-1.5">
+                      <Users className="w-3.5 h-3.5 text-[#B8922E]" /> Relay Lineups
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                      {relayEntries.map(([squad, ids]) => (
+                        <div key={squad} className="bg-[var(--bg-card)] px-3 py-2 rounded-lg">
+                          <span className="font-bold">{squad}:</span>{' '}
+                          {ids.map((id) => athleteMap.get(id)?.displayName ?? id).join(' → ')}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Athlete RSVP & Event Registration */}
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold uppercase tracking-wide text-[var(--text-secondary)]">
+                      Your RSVP &amp; Entry ({myRsvp?.rsvpStatus ?? 'Pending'})
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {['Attending', 'Not Attending', 'Injury Reserve'].map((st) => (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={() => updateMyRsvp(evt, { rsvpStatus: st })}
+                          className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${
+                            myRsvp?.rsvpStatus === st
+                              ? 'bg-[#0B1D3A] text-white border-[#0B1D3A]'
+                              : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
+                          }`}
+                        >
+                          {st}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {evt.eventType === 'Meet' ? (
+                    <div className="flex flex-wrap items-center gap-3 text-xs">
+                      <select
+                        value={myRsvp?.transportMode ?? 'Bus Both Ways'}
+                        onChange={(e) => updateMyRsvp(evt, { transportMode: e.target.value })}
+                        className="px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] font-medium"
+                      >
+                        <option value="Bus Both Ways">Bus Both Ways</option>
+                        <option value="Riding Home w/ Parents">Riding Home w/ Parents</option>
+                        <option value="Self-Transport">Self-Transport</option>
+                      </select>
+
+                      {evt.eventsOffered.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[var(--text-muted)] font-semibold">Events:</span>
+                          {evt.eventsOffered.map((evName) => {
+                            const selected = (myRsvp?.registeredEvents ?? []).includes(evName);
+                            return (
+                              <button
+                                key={evName}
+                                type="button"
+                                onClick={() => {
+                                  const cur = myRsvp?.registeredEvents ?? [];
+                                  const next = selected
+                                    ? cur.filter((x) => x !== evName)
+                                    : [...cur, evName];
+                                  updateMyRsvp(evt, { registeredEvents: next });
+                                }}
+                                className={`px-2 py-0.5 rounded-full border font-semibold ${
+                                  selected
+                                    ? 'bg-[#C8A951] text-[#0B1D3A] border-[#C8A951]'
+                                    : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
+                                }`}
+                              >
+                                {evName}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2 text-xs">
+                      <span className="font-semibold text-[var(--text-secondary)]">Guests:</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={10}
+                        value={myRsvp?.guestCount ?? 0}
+                        onChange={(e) =>
+                          updateMyRsvp(evt, { guestCount: Math.max(0, Number(e.target.value) || 0) })
+                        }
+                        className="w-16 px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] tabular-nums"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Coach Registration Grid Toggle */}
+                {isCoach && (
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => setExpandedGridId(showGrid ? null : evt.id)}
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-[#B8922E] hover:underline"
+                    >
+                      <Table className="w-3.5 h-3.5" />
+                      {showGrid ? 'Hide' : 'Show'} Registration Grid ({attendingCount} Attending /{' '}
+                      {rsvpsForEvt.length} Responses)
+                    </button>
+
+                    {showGrid && (
+                      <div className="overflow-x-auto rounded-xl border border-[var(--border-subtle)]">
+                        <table className="w-full text-left text-xs">
+                          <thead className="bg-[var(--bg-surface)] text-[var(--text-muted)] uppercase">
+                            <tr>
+                              <th className="py-2 px-3">Athlete</th>
+                              <th className="py-2 px-2">RSVP</th>
+                              <th className="py-2 px-2">Transport</th>
+                              <th className="py-2 px-3">Events / Guests</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[var(--border-subtle)]">
+                            {rsvpsForEvt.map((r) => (
+                              <tr key={r.id}>
+                                <td className="py-2 px-3 font-semibold">
+                                  {athleteMap.get(r.athleteId)?.displayName ?? r.athleteId}
+                                </td>
+                                <td className="py-2 px-2">{r.rsvpStatus}</td>
+                                <td className="py-2 px-2">{r.transportMode || '—'}</td>
+                                <td className="py-2 px-3">
+                                  {r.registeredEvents.length > 0
+                                    ? r.registeredEvents.join(', ')
+                                    : r.guestCount > 0
+                                      ? `${r.guestCount} guests`
+                                      : '—'}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
