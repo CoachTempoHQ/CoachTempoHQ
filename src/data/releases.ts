@@ -2,6 +2,15 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.4.1',
+    date: '2026-12-04',
+    title: 'Week Builder Postseason Toggle Default Fix',
+    highlights: [
+      'Stopped the Weekly Workout Planner from automatically turning on the Postseason (Varsity / JV) rows — it now defaults to OFF unless toggled manually.',
+      'Scoped season phase detection to each season end date so dates after an archived season finish do not stay stuck in Postseason.',
+    ],
+  },
+  {
     version: '1.4.0',
     date: '2026-12-04',
     title: 'Category-Aware Workout Cells & Locked Easy/Long Inputs',

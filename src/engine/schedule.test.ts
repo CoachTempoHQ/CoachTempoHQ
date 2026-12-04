@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { VDOT_TABLE } from '../data/vdotTable';
 import {
+  computeSeasonPhase,
   estimatePrescribedMinutesAndMiles,
   getAutoStridesForWeek,
   resolveGroupPrescription,
   sanitizeWorkoutOnCategoryChange,
 } from './schedule';
 import { getVdotEntry } from './vdot';
-import type { Workout } from '../types/domain';
+import type { Season, Workout } from '../types/domain';
 
 const SAMPLE_WORKOUT: Workout = {
   id: 'W-TEST-1',
@@ -85,5 +86,25 @@ describe('Schedule engine', () => {
     expect(est.minutes).toBe(40);
     expect(est.miles).toBeGreaterThan(4.0);
     expect(est.miles).toBeLessThan(5.5);
+  });
+
+  it('computes Postseason only inside [postseasonStart, endDate] and not after season ends', () => {
+    const xcSeason: Season = {
+      id: 'S-XC-26',
+      name: '2026 XC',
+      sport: 'XC',
+      startDate: '2026-08-03',
+      endDate: '2026-10-31',
+      stateMeetDate: '2026-10-31',
+      preseasonStart: '2026-06-01',
+      inSeasonStart: '2026-08-03',
+      compStartDate: '2026-09-28',
+      postseasonStart: '2026-10-12',
+      finishDate: '2026-10-31',
+      isActive: true,
+    };
+
+    expect(computeSeasonPhase('2026-10-20', xcSeason).phase).toBe('Postseason');
+    expect(computeSeasonPhase('2026-12-04', xcSeason).phase).toBe('Pre-Season');
   });
 });

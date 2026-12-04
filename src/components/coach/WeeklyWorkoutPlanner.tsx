@@ -24,7 +24,12 @@ import type {
   Workout,
   WorkoutCategory,
 } from '../../types/domain';
-import { POSTSEASON_GROUPS, TRAINING_GROUPS, isAutoLevelCategory } from '../../engine/schedule';
+import {
+  POSTSEASON_GROUPS,
+  TRAINING_GROUPS,
+  computeSeasonPhase,
+  isAutoLevelCategory,
+} from '../../engine/schedule';
 import { ALL_WORKOUT_CATEGORIES } from '../../engine/cellFormatter';
 import {
   addDaysIso,
@@ -167,16 +172,12 @@ export function WeeklyWorkoutPlanner({
     if (weekChanged) {
       setStatusNotice(null);
     }
-
-    const hasPost = nextDraft.some(
-      (d) =>
-        d.workout.phase === 'Competition' ||
-        d.workout.phase === 'Postseason' ||
-        Boolean(d.workout.groupPrescriptions.Varsity?.title) ||
-        Boolean(d.workout.groupPrescriptions.JV?.title)
-    );
-    setShowPostseason(hasPost);
   }, [activeWeekMeta.mondayIso, activeWeekMeta.weekNum, season, seasonWorkouts]);
+
+  const { phase: activeWeekPhase } = useMemo(
+    () => computeSeasonPhase(activeWeekMeta.mondayIso, season),
+    [activeWeekMeta.mondayIso, season]
+  );
 
   const copySources = useMemo(
     () => buildCopySources(seasons, allWorkouts, season?.id ?? null, planTemplates),
@@ -310,12 +311,17 @@ export function WeeklyWorkoutPlanner({
       <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <CalendarRange className="w-5 h-5 text-[#C8A951]" />
               <h2 className="text-base font-bold">Weekly Workout Planner</h2>
               <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#0B1D3A] text-[#C8A951]">
                 5 Groups × 7 Days
               </span>
+              {season && (
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--bg-surface)] text-[var(--text-secondary)]">
+                  {activeWeekPhase}
+                </span>
+              )}
               {activeWeekMeta.existingCount === 0 && (
                 <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[var(--amber-soft)] text-[var(--amber)]">
                   Unpublished Draft
