@@ -276,7 +276,37 @@ export function estimatePrescribedMinutesAndMiles(
     let totalMin = (s.warmupMin ?? 0) + (s.cooldownMin ?? 0);
     const reps = s.reps ?? 0;
 
-    if (reps > 0 && (s.workTime || s.workDistance)) {
+    if (s.mainValue != null && Number.isFinite(s.mainValue) && s.mainValue > 0) {
+      if (s.mainUnit === 'mi') {
+        const paceSec = entry.pace5kMileSec || easyMidSecPerMile * 0.85;
+        totalMin += (s.mainValue * paceSec) / 60;
+      } else {
+        totalMin += s.mainValue;
+      }
+    } else if (reps > 0 && s.workAmount != null && Number.isFinite(s.workAmount) && s.workAmount > 0) {
+      let workMin = 0;
+      if (s.workUnit === 'sec') {
+        workMin = s.workAmount / 60;
+      } else if (s.workUnit === 'min') {
+        workMin = s.workAmount;
+      } else if (s.workUnit === 'mi') {
+        workMin = (s.workAmount * (entry.vvo2MileSec || 360)) / 60;
+      } else {
+        workMin = ((s.workAmount / 1000) * (entry.vvo21kSec || 240)) / 60;
+      }
+
+      let recMin = 0;
+      if (s.recoveryAmount != null && Number.isFinite(s.recoveryAmount) && s.recoveryAmount > 0) {
+        if (s.recoveryUnit === 'sec') {
+          recMin = s.recoveryAmount / 60;
+        } else if (s.recoveryUnit === 'm') {
+          recMin = ((s.recoveryAmount / 1609.344) * easyMidSecPerMile) / 60;
+        } else {
+          recMin = s.recoveryAmount;
+        }
+      }
+      totalMin += reps * (workMin + recMin);
+    } else if (reps > 0 && (s.workTime || s.workDistance)) {
       const recMin = parseDurationTokenMinutes(s.recovery);
       if (s.workTime) {
         totalMin += reps * (parseDurationTokenMinutes(s.workTime) + recMin);

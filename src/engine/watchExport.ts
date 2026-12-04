@@ -229,57 +229,142 @@ export function buildWatchStepsForCathedralWorkout(
   const rx = resolveGroupPrescription(workout, group);
   const combined = `${rx.title} ${rx.details}`.trim();
   const nodes: WatchWorkoutNode[] = [];
+  const s = rx.structured;
 
-  if (
+  const isQualityOrRace =
     workout.workoutCategory === 'Intervals' ||
+    workout.workoutCategory === 'Fartlek' ||
     workout.workoutCategory === 'Tempo' ||
     workout.workoutCategory === 'Progression' ||
     workout.workoutCategory === 'PPM' ||
-    workout.workoutCategory === 'Race / Meet'
-  ) {
-    const wuMatch = combined.match(/(\d+)\s*min\s*WU/i);
-    const wuSec = wuMatch ? Number(wuMatch[1]) * 60 : 10 * 60;
-    nodes.push(makePaceLeaf('Warmup', 'warmup', 'time', wuSec, 'Easy', vdotEntry));
+    workout.workoutCategory === 'Race / Meet';
 
-    const repeatSpec = parseRepeatSpec(combined);
-    if (repeatSpec) {
+  if (isQualityOrRace) {
+    const wuMatch =
+      combined.match(/\bWU\b[:\s]*(\d+)\s*(?:min|minutes|m)\b/i) ??
+      combined.match(/(\d+)\s*min\s*WU/i);
+    const wuMin = s?.warmupMin != null && s.warmupMin > 0 ? s.warmupMin : wuMatch ? Number(wuMatch[1]) : 10;
+    if (wuMin > 0) {
+      nodes.push(makePaceLeaf('Warmup', 'warmup', 'time', Math.round(wuMin * 60), 'Easy', vdotEntry));
+    }
+
+    if (workout.workoutCategory === 'Fartlek' && s?.reps && s.reps >= 1 && s.workAmount && s.workAmount > 0) {
+      const workSec =
+        s.workUnit === 'sec' ? Math.round(s.workAmount) : Math.round(s.workAmount * 60);
+      const recSec =
+        s.recoveryAmount && s.recoveryAmount > 0
+          ? s.recoveryUnit === 'sec'
+            ? Math.round(s.recoveryAmount)
+            : Math.round(s.recoveryAmount * 60)
+          : 60;
+      nodes.push({
+        kind: 'repeat',
+        title: 'Fartlek Set',
+        repeatCount: Math.max(2, Math.round(s.reps)),
+        steps: [
+          makePaceLeaf('Surge', 'active', 'time', workSec, workout.primaryPaceZone, vdotEntry),
+          makePaceLeaf('Recovery Jog', 'recovery', 'time', recSec, 'Easy', vdotEntry),
+        ],
+      });
+    } else if (
+      workout.workoutCategory === 'Intervals' &&
+      s?.reps &&
+      s.reps >= 1 &&
+      s.workAmount &&
+      s.workAmount > 0
+    ) {
+      const meters =
+        s.workUnit === 'mi'
+          ? Math.round(s.workAmount * METERS_PER_MILE)
+          : Math.round(s.workAmount);
+      const recType: 'time' | 'distance' = s.recoveryUnit === 'm' ? 'distance' : 'time';
+      const recVal =
+        s.recoveryAmount && s.recoveryAmount > 0
+          ? s.recoveryUnit === 'sec' || s.recoveryUnit === 'm'
+            ? Math.round(s.recoveryAmount)
+            : Math.round(s.recoveryAmount * 60)
+          : 120;
       nodes.push({
         kind: 'repeat',
         title: 'Main Set',
-        repeatCount: repeatSpec.count,
+        repeatCount: Math.max(2, Math.round(s.reps)),
         steps: [
-          makePaceLeaf(
-            `${repeatSpec.meters}m Rep`,
-            'active',
-            'distance',
-            repeatSpec.meters,
-            workout.primaryPaceZone,
-            vdotEntry
-          ),
-          makePaceLeaf('Recovery Jog', 'recovery', 'time', 120, 'Easy', vdotEntry),
+          makePaceLeaf(`${meters}m Rep`, 'active', 'distance', meters, workout.primaryPaceZone, vdotEntry),
+          makePaceLeaf('Recovery Jog', 'recovery', recType, recVal, 'Easy', vdotEntry),
         ],
       });
+    } else if (s?.mainValue != null && s.mainValue > 0) {
+      if (s.mainUnit === 'mi') {
+        nodes.push(
+          makePaceLeaf(
+            rx.title || workout.workoutCategory,
+            'active',
+            'distance',
+            Math.round(s.mainValue * METERS_PER_MILE),
+            workout.primaryPaceZone,
+            vdotEntry
+          )
+        );
+      } else {
+        nodes.push(
+          makePaceLeaf(
+            rx.title || workout.workoutCategory,
+            'active',
+            'time',
+            Math.round(s.mainValue * 60),
+            workout.primaryPaceZone,
+            vdotEntry
+          )
+        );
+      }
     } else {
-      const tempoMatch = combined.match(/(\d+)\s*min\s*(?:Cruise\s*)?(?:Tempo|Threshold|PPM)/i);
-      const mainSec = tempoMatch ? Number(tempoMatch[1]) * 60 : parseMinutes(rx.title) ?? 20 * 60;
-      nodes.push(
-        makePaceLeaf(
-          rx.title || workout.workoutCategory,
-          'active',
-          'time',
-          mainSec,
-          workout.primaryPaceZone,
-          vdotEntry
-        )
-      );
+      const repeatSpec = parseRepeatSpec(combined);
+      if (repeatSpec) {
+        nodes.push({
+          kind: 'repeat',
+          title: 'Main Set',
+          repeatCount: repeatSpec.count,
+          steps: [
+            makePaceLeaf(
+              `${repeatSpec.meters}m Rep`,
+              'active',
+              'distance',
+              repeatSpec.meters,
+              workout.primaryPaceZone,
+              vdotEntry
+            ),
+            makePaceLeaf('Recovery Jog', 'recovery', 'time', 120, 'Easy', vdotEntry),
+          ],
+        });
+      } else {
+        const tempoMatch = combined.match(/(\d+)\s*min\s*(?:Cruise\s*)?(?:Tempo|Threshold|PPM)/i);
+        const mainSec = tempoMatch ? Number(tempoMatch[1]) * 60 : parseMinutes(rx.title) ?? 20 * 60;
+        nodes.push(
+          makePaceLeaf(
+            rx.title || workout.workoutCategory,
+            'active',
+            'time',
+            mainSec,
+            workout.primaryPaceZone,
+            vdotEntry
+          )
+        );
+      }
     }
 
-    const cdMatch = combined.match(/(\d+)\s*min\s*CD/i);
-    const cdSec = cdMatch ? Number(cdMatch[1]) * 60 : 10 * 60;
-    nodes.push(makePaceLeaf('Cooldown', 'cooldown', 'time', cdSec, 'Easy', vdotEntry));
+    const cdMatch =
+      combined.match(/\bCD\b[:\s]*(\d+)\s*(?:min|minutes|m)\b/i) ??
+      combined.match(/(\d+)\s*min\s*CD/i);
+    const cdMin = s?.cooldownMin != null && s.cooldownMin > 0 ? s.cooldownMin : cdMatch ? Number(cdMatch[1]) : 10;
+    if (cdMin > 0) {
+      nodes.push(makePaceLeaf('Cooldown', 'cooldown', 'time', Math.round(cdMin * 60), 'Easy', vdotEntry));
+    }
   } else {
     // Easy, Long Run, Premeet, Recovery
-    const mainSec = parseMinutes(rx.title) ?? 35 * 60;
+    const mainSec =
+      s?.minutes != null && s.minutes > 0
+        ? Math.round(s.minutes * 60)
+        : parseMinutes(rx.title) ?? 35 * 60;
     nodes.push(
       makePaceLeaf(rx.title || workout.workoutCategory, 'active', 'time', mainSec, 'Easy', vdotEntry)
     );

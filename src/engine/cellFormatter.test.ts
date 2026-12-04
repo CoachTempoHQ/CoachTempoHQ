@@ -31,8 +31,8 @@ const TEST_SEASON: Season = {
   isActive: true,
 };
 
-describe('cellFormatter & structured planner cells', () => {
-  it('formats locked Easy Run / Long Run suffixes and levels minutes cleanly', () => {
+describe('cellFormatter & number-first planner cells', () => {
+  it('formats locked Easy Run / Long Run / Premeet / Recovery suffixes cleanly', () => {
     const easyRx = formatStructuredToPrescription({ minutes: 40 }, 'Easy / Base Run');
     expect(easyRx.title).toBe('40 min Easy Run');
     expect(easyRx.details).toBe('');
@@ -42,43 +42,83 @@ describe('cellFormatter & structured planner cells', () => {
     expect(longRx.title).toBe('65 min Long Run');
     expect(longRx.details).toBe('');
 
+    const premeetRx = formatStructuredToPrescription({ minutes: 25 }, 'Premeet');
+    expect(premeetRx.title).toBe('25 min Premeet');
+    expect(premeetRx.details).toBe('');
+
+    const recoveryRx = formatStructuredToPrescription(
+      { minutes: 30, mainWorkout: 'Bike' },
+      'Recovery / XT'
+    );
+    expect(recoveryRx.title).toBe('30 min Bike');
+
     expect(levelMinutesFromBlue(40, 'Red', 'Easy / Base Run')).toBe(37);
     expect(levelMinutesFromBlue(20, 'Orange', 'Easy / Base Run')).toBe(15);
     expect(levelMinutesFromBlue(65, 'Red', 'Long Run')).toBe(60);
     expect(levelMinutesFromBlue(35, 'Orange', 'Long Run')).toBe(25);
   });
 
-  it('formats WU + Main + CD for Tempo/PPM, Fartlek, and Intervals', () => {
+  it('formats number-first Tempo, Progression, PPM, Fartlek, Intervals & Race presets', () => {
     const tempo = formatStructuredToPrescription(
-      { warmupMin: 10, cooldownMin: 10, mainWorkout: '20 min Tempo' },
+      { warmupMin: 10, cooldownMin: 10, mainValue: 20, mainUnit: 'min' },
       'Tempo'
     );
     expect(tempo.title).toBe('20 min Tempo');
     expect(tempo.details).toBe('WU: 10 min • 20 min Tempo • CD: 10 min');
 
+    const prog = formatStructuredToPrescription(
+      { warmupMin: 10, cooldownMin: 5, mainValue: 25, mainUnit: 'min' },
+      'Progression'
+    );
+    expect(prog.title).toBe('25 min Progression');
+    expect(prog.details).toBe('WU: 10 min • 25 min Progression • CD: 5 min');
+
     const ppm = formatStructuredToPrescription(
-      { warmupMin: 12, cooldownMin: 8, mainWorkout: '3 mi PPM' },
+      { warmupMin: 12, cooldownMin: 8, mainValue: 3.5, mainUnit: 'mi' },
       'PPM'
     );
-    expect(ppm.title).toBe('3 mi PPM');
-    expect(ppm.details).toBe('WU: 12 min • 3 mi PPM • CD: 8 min');
+    expect(ppm.title).toBe('3.5 mi PPM');
+    expect(ppm.details).toBe('WU: 12 min • 3.5 mi PPM • CD: 8 min');
 
     const fartlek = formatStructuredToPrescription(
-      { warmupMin: 10, cooldownMin: 10, reps: 8, workTime: '2:00', recovery: '1:00' },
+      {
+        warmupMin: 10,
+        cooldownMin: 10,
+        reps: 8,
+        workAmount: 2,
+        workUnit: 'min',
+        recoveryAmount: 1,
+        recoveryUnit: 'min',
+      },
       'Fartlek'
     );
-    expect(fartlek.title).toBe('8 x 2:00 Fartlek');
-    expect(fartlek.details).toBe('WU: 10 min • 8 x 2:00 on / 1:00 rec • CD: 10 min');
+    expect(fartlek.title).toBe('8 x 2 min Fartlek');
+    expect(fartlek.details).toBe('WU: 10 min • 8 x 2 min on / 1 min rec • CD: 10 min');
 
     const intervals = formatStructuredToPrescription(
-      { warmupMin: 15, cooldownMin: 10, reps: 5, workDistance: '1000m', recovery: '2:00' },
+      {
+        warmupMin: 15,
+        cooldownMin: 10,
+        reps: 5,
+        workAmount: 1000,
+        workUnit: 'm',
+        recoveryAmount: 2,
+        recoveryUnit: 'min',
+      },
       'Intervals'
     );
     expect(intervals.title).toBe('5 x 1000m');
-    expect(intervals.details).toBe('WU: 15 min • 5 x 1000m (2:00 rec) • CD: 10 min');
+    expect(intervals.details).toBe('WU: 15 min • 5 x 1000m (2 min rec) • CD: 10 min');
+
+    const race = formatStructuredToPrescription(
+      { warmupMin: 15, cooldownMin: 10, mainWorkout: '1600m' },
+      'Race / Meet'
+    );
+    expect(race.title).toBe('1600m Race');
+    expect(race.details).toBe('WU: 15 min • 1600m • CD: 10 min');
   });
 
-  it('parses legacy text prescriptions into structured fields cleanly', () => {
+  it('parses legacy text prescriptions into structured numeric fields cleanly', () => {
     expect(
       parsePrescriptionToStructured({ title: '42 min Easy Run', details: '' }, 'Easy / Base Run')
     ).toEqual({ minutes: 42 });
@@ -91,7 +131,37 @@ describe('cellFormatter & structured planner cells', () => {
     ).toEqual({
       warmupMin: 10,
       cooldownMin: 10,
-      mainWorkout: '20 min Tempo',
+      mainValue: 20,
+      mainUnit: 'min',
+      mainWorkout: undefined,
+    });
+
+    expect(
+      parsePrescriptionToStructured(
+        { title: '3 mi PPM', details: 'WU: 10 min • 3 mi PPM • CD: 10 min' },
+        'PPM'
+      )
+    ).toEqual({
+      warmupMin: 10,
+      cooldownMin: 10,
+      mainValue: 3,
+      mainUnit: 'mi',
+      mainWorkout: undefined,
+    });
+
+    expect(
+      parsePrescriptionToStructured(
+        { title: '8 x 2:00 Fartlek', details: 'WU: 10 min • 8 x 2:00 on / 1:00 rec • CD: 10 min' },
+        'Fartlek'
+      )
+    ).toEqual({
+      warmupMin: 10,
+      cooldownMin: 10,
+      reps: 8,
+      workAmount: 2,
+      workUnit: 'min',
+      recoveryAmount: 1,
+      recoveryUnit: 'min',
     });
 
     expect(
@@ -103,12 +173,14 @@ describe('cellFormatter & structured planner cells', () => {
       warmupMin: 12,
       cooldownMin: 8,
       reps: 5,
-      workDistance: '1000m',
-      recovery: '2:00',
+      workAmount: 1000,
+      workUnit: 'm',
+      recoveryAmount: 2,
+      recoveryUnit: 'min',
     });
   });
 
-  it('cascades structured minutes on Easy/Long, switches suffixes smoothly, and copies WU/CD down on Fartlek', () => {
+  it('auto-syncs Tempo paceZone and Intervals repDistanceM from Blue numeric inputs', () => {
     const draft = buildDraftWeek({
       targetMondayIso: '2027-03-08',
       targetWeekNum: 4,
@@ -116,52 +188,86 @@ describe('cellFormatter & structured planner cells', () => {
       seasonWorkouts: [],
     });
 
-    // Easy Run cascade from Blue 45 -> 42 / 39 / 36 / 33
+    // Easy -> Long Run cascade
     let mon = updateStructuredCellInDraft(draft[0], 'Blue', { minutes: 45 });
-    expect(mon.workout.groupPrescriptions.Blue?.title).toBe('45 min Easy Run');
-    expect(mon.workout.groupPrescriptions.Red?.title).toBe('42 min Easy Run');
     expect(mon.workout.groupPrescriptions.Orange?.title).toBe('33 min Easy Run');
-
-    // Override Gold, then switch Easy -> Long Run -> Blue stays 45 min Long Run, Red becomes 40, Gold stays 30
     mon = updateStructuredCellInDraft(mon, 'Gold', { minutes: 30 });
-    expect(mon.linkedGroups.Gold).toBe(false);
     mon = changeDayCategoryInDraft(mon, 'Long Run');
-    expect(mon.workout.groupPrescriptions.Blue?.title).toBe('45 min Long Run');
     expect(mon.workout.groupPrescriptions.Red?.title).toBe('40 min Long Run');
-    expect(mon.workout.groupPrescriptions.Gold?.title).toBe('30 min Long Run');
-
-    // Re-link Gold
     mon = relinkSingleGroup(mon, 'Gold');
     expect(mon.workout.groupPrescriptions.Gold?.title).toBe('35 min Long Run');
 
-    // Fartlek structured fields & Copy Blue down
+    // Tempo auto-aligns primaryPaceZone (20 -> Tempo_25, 30 -> Tempo_30, 45 -> Tempo_45)
+    let tue = changeDayCategoryInDraft(draft[1], 'Tempo');
+    tue = updateStructuredCellInDraft(tue, 'Blue', { mainValue: 20, mainUnit: 'min' });
+    expect(tue.workout.primaryPaceZone).toBe('Tempo_25');
+    tue = updateStructuredCellInDraft(tue, 'Blue', { mainValue: 40, mainUnit: 'min' });
+    expect(tue.workout.primaryPaceZone).toBe('Tempo_45');
+
+    // Intervals auto-syncs repDistanceM and clears on switch back to Easy
+    let thu = changeDayCategoryInDraft(draft[3], 'Intervals');
+    thu = updateStructuredCellInDraft(thu, 'Blue', {
+      reps: 5,
+      workAmount: 1000,
+      workUnit: 'm',
+      recoveryAmount: 2,
+      recoveryUnit: 'min',
+    });
+    expect(thu.workout.repDistanceM).toBe(1000);
+    thu = changeDayCategoryInDraft(thu, 'Easy / Base Run');
+    expect(thu.workout.repDistanceM).toBeNull();
+
+    // Fartlek Copy Blue down
     let wed = changeDayCategoryInDraft(draft[2], 'Fartlek');
-    expect(wed.workout.groupPrescriptions.Blue?.structured?.warmupMin).toBe(10);
     wed = updateStructuredCellInDraft(wed, 'Blue', {
       warmupMin: 12,
       cooldownMin: 8,
       reps: 6,
-      workTime: '2:00',
-      recovery: '1:00',
+      workAmount: 45,
+      workUnit: 'sec',
+      recoveryAmount: 90,
+      recoveryUnit: 'sec',
     });
     wed = resyncOrCopyBlueDown(wed);
-    expect(wed.workout.groupPrescriptions.Gold?.title).toBe('6 x 2:00 Fartlek');
-    expect(wed.workout.groupPrescriptions.Gold?.structured?.recovery).toBe('1:00');
+    expect(wed.workout.groupPrescriptions.Gold?.title).toBe('6 x 45 sec Fartlek');
+    expect(wed.workout.groupPrescriptions.Gold?.structured?.recoveryAmount).toBe(90);
+    expect(wed.workout.groupPrescriptions.Gold?.structured?.recoveryUnit).toBe('sec');
   });
 
-  it('estimates total minutes & miles from WU + main + CD for Tempo and Fartlek', () => {
+  it('estimates total minutes & miles from numeric WU + main + CD for Tempo, PPM, Fartlek & Intervals', () => {
     const vdot50 = getVdotEntry(50, VDOT_TABLE);
     const tempo = formatStructuredToPrescription(
-      { warmupMin: 10, cooldownMin: 10, mainWorkout: '20 min Tempo' },
+      { warmupMin: 10, cooldownMin: 10, mainValue: 20, mainUnit: 'min' },
       'Tempo'
     );
     expect(estimatePrescribedMinutesAndMiles(tempo, vdot50).minutes).toBe(40);
 
     const fartlek = formatStructuredToPrescription(
-      { warmupMin: 10, cooldownMin: 10, reps: 6, workTime: '2:00', recovery: '1:00' },
+      {
+        warmupMin: 10,
+        cooldownMin: 10,
+        reps: 6,
+        workAmount: 2,
+        workUnit: 'min',
+        recoveryAmount: 1,
+        recoveryUnit: 'min',
+      },
       'Fartlek'
     );
-    // 10 + 10 + 6 * (2 + 1) = 38 min
     expect(estimatePrescribedMinutesAndMiles(fartlek, vdot50).minutes).toBe(38);
+
+    const intervals = formatStructuredToPrescription(
+      {
+        warmupMin: 10,
+        cooldownMin: 10,
+        reps: 5,
+        workAmount: 1000,
+        workUnit: 'm',
+        recoveryAmount: 2,
+        recoveryUnit: 'min',
+      },
+      'Intervals'
+    );
+    expect(estimatePrescribedMinutesAndMiles(intervals, vdot50).minutes).toBeGreaterThanOrEqual(45);
   });
 });

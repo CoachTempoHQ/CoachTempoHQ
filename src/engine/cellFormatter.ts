@@ -1,5 +1,8 @@
 import type {
+  DistanceUnit,
+  DurationUnit,
   GroupPrescription,
+  RecoveryUnit,
   StructuredCellFields,
   TrainingGroup,
   WorkoutCategory,
@@ -29,6 +32,54 @@ export const ALL_WORKOUT_CATEGORIES: WorkoutCategory[] = [
   'Off',
 ];
 
+export const RECOVERY_ACTIVITIES = [
+  'Recovery Run',
+  'Bike',
+  'Pool / Aqua Jog',
+  'Elliptical',
+  'Cross-Train',
+] as const;
+
+export const RACE_DISTANCES = [
+  '5K',
+  '3200m',
+  '1600m',
+  '800m',
+  '4x800m',
+  'DMR',
+  'Invite / Meet',
+] as const;
+
+export const PRACTICE_TIME_PRESETS = [
+  '3:30 – 5:00p',
+  '3:45 – 5:15p',
+  '6:30 – 8:00a',
+  '7:00 – 8:30a',
+  '8:00 – 9:30a',
+  '8:30 – 10:00a',
+  'On Your Own',
+  'Meet Schedule',
+] as const;
+
+export const LOCATION_PRESETS = [
+  'Cathedral Track',
+  'Cathedral / Campus',
+  'Fort Harrison',
+  'Holliday Park',
+  'Broad Ripple / Monon',
+  'Fall Creek Trail',
+  'Northview',
+  'OYO',
+  'Meet Venue',
+] as const;
+
+export const STRIDE_EFFORT_PRESETS = [
+  '5k effort',
+  '3200m effort',
+  '1600m effort',
+  'closing 800m effort',
+] as const;
+
 export function isStructuredWuCdCategory(category: WorkoutCategory): boolean {
   return STRUCTURED_WU_CD_CATEGORIES.includes(category);
 }
@@ -45,12 +96,129 @@ function parseWuCdFromDetails(details: string): {
   };
 }
 
+function parseNumericDurationToken(raw: string | undefined): {
+  amount: number | null;
+  unit: DurationUnit;
+} {
+  if (!raw) return { amount: null, unit: 'min' };
+  const s = raw.trim().toLowerCase();
+  if (!s) return { amount: null, unit: 'min' };
+
+  const colon = s.match(/^(\d+):(\d{1,2})$/);
+  if (colon) {
+    const mins = Number(colon[1]);
+    const secs = Number(colon[2]);
+    if (mins === 0 && secs > 0) return { amount: secs, unit: 'sec' };
+    if (secs === 0) return { amount: mins, unit: 'min' };
+    return { amount: Math.round((mins + secs / 60) * 10) / 10, unit: 'min' };
+  }
+
+  const sec = s.match(/^(\d+(?:\.\d+)?)\s*(?:s|sec|secs|seconds)\b/);
+  if (sec) return { amount: Math.round(Number(sec[1])), unit: 'sec' };
+
+  const min = s.match(/^(\d+(?:\.\d+)?)\s*(?:m|min|mins|minutes)?\b/);
+  if (min) return { amount: Math.round(Number(min[1]) * 10) / 10, unit: 'min' };
+
+  return { amount: null, unit: 'min' };
+}
+
+function parseNumericDistanceToken(raw: string | undefined): {
+  amount: number | null;
+  unit: DistanceUnit;
+} {
+  if (!raw) return { amount: null, unit: 'm' };
+  const s = raw.trim().toLowerCase();
+  if (!s) return { amount: null, unit: 'm' };
+
+  const mi = s.match(/^(\d+(?:\.\d+)?)\s*(?:mi|mile|miles)\b/);
+  if (mi) return { amount: Math.round(Number(mi[1]) * 100) / 100, unit: 'mi' };
+
+  const km = s.match(/^(\d+(?:\.\d+)?)\s*(?:km|k)\b/);
+  if (km) return { amount: Math.round(Number(km[1]) * 1000), unit: 'm' };
+
+  const m = s.match(/^(\d+(?:\.\d+)?)\s*(?:m|meters|meter)?\b/);
+  if (m) return { amount: Math.round(Number(m[1])), unit: 'm' };
+
+  return { amount: null, unit: 'm' };
+}
+
+function parseNumericRecoveryToken(raw: string | undefined): {
+  amount: number | null;
+  unit: RecoveryUnit;
+} {
+  if (!raw) return { amount: null, unit: 'min' };
+  const s = raw.trim().toLowerCase();
+  if (!s) return { amount: null, unit: 'min' };
+
+  const jogMeters = s.match(/^(\d+(?:\.\d+)?)\s*(?:m|meter|meters)(?:\s|$)/);
+  if (jogMeters && !/min/i.test(s)) {
+    return { amount: Math.round(Number(jogMeters[1])), unit: 'm' };
+  }
+
+  const dur = parseNumericDurationToken(s);
+  return { amount: dur.amount, unit: dur.unit };
+}
+
+function normalizePosInt(val: number | null | undefined): number | null {
+  if (val == null || !Number.isFinite(val) || val <= 0) return null;
+  return Math.round(val);
+}
+
+function normalizePosNum(val: number | null | undefined): number | null {
+  if (val == null || !Number.isFinite(val) || val <= 0) return null;
+  return Math.round(val * 100) / 100;
+}
+
 export function parsePrescriptionToStructured(
   rx: GroupPrescription | undefined,
   category: WorkoutCategory
 ): StructuredCellFields {
   if (rx?.structured) {
-    return { ...rx.structured };
+    const s = { ...rx.structured };
+
+    if (
+      (category === 'Tempo' || category === 'Progression' || category === 'PPM') &&
+      s.mainValue == null &&
+      s.mainWorkout
+    ) {
+      const mi = s.mainWorkout.match(/(\d+(?:\.\d+)?)\s*(?:mi|mile|miles)\b/i);
+      const min = s.mainWorkout.match(/(\d+(?:\.\d+)?)\s*(?:min|minutes|m\b)/i);
+      if (mi) {
+        s.mainValue = Number(mi[1]);
+        s.mainUnit = 'mi';
+      } else if (min) {
+        s.mainValue = Number(min[1]);
+        s.mainUnit = 'min';
+      }
+    }
+
+    if (category === 'Fartlek') {
+      if (s.workAmount == null && s.workTime) {
+        const parsed = parseNumericDurationToken(s.workTime);
+        s.workAmount = parsed.amount;
+        s.workUnit = parsed.unit;
+      }
+      if (s.recoveryAmount == null && s.recovery) {
+        const parsed = parseNumericDurationToken(s.recovery);
+        s.recoveryAmount = parsed.amount;
+        s.recoveryUnit = parsed.unit;
+      }
+    }
+
+    if (category === 'Intervals') {
+      if (s.workAmount == null && s.workDistance) {
+        const parsed = parseNumericDistanceToken(s.workDistance);
+        s.workAmount = parsed.amount;
+        s.workUnit = parsed.unit;
+      }
+      if (s.recoveryAmount == null && s.recovery) {
+        const parsed = parseNumericRecoveryToken(s.recovery);
+        s.recoveryAmount = parsed.amount;
+        s.recoveryUnit = parsed.unit;
+      }
+    }
+
+    return s;
   }
 
   const title = (rx?.title ?? '').trim();
@@ -71,58 +239,99 @@ export function parsePrescriptionToStructured(
     const minMatch = title.match(/(\d+(?:\.\d+)?)\s*(?:min|minutes|m\b)/i);
     return {
       minutes: minMatch ? Math.round(Number(minMatch[1])) : null,
-      mainWorkout: details || (!minMatch ? title : ''),
     };
   }
 
   if (category === 'Recovery / XT') {
     const minMatch = title.match(/^(\d+(?:\.\d+)?)\s*(?:min|minutes|m\b)\s*(.*)$/i);
-    if (minMatch) {
-      return {
-        minutes: Math.round(Number(minMatch[1])),
-        mainWorkout: minMatch[2].trim(),
-      };
-    }
-    return { minutes: null, mainWorkout: title };
+    const rawActivity = minMatch ? minMatch[2].trim() : title;
+    const matchedPreset =
+      RECOVERY_ACTIVITIES.find((a) => a.toLowerCase() === rawActivity.toLowerCase()) ??
+      (/bike|spin|cycl/i.test(rawActivity)
+        ? 'Bike'
+        : /pool|swim|aqua/i.test(rawActivity)
+          ? 'Pool / Aqua Jog'
+          : /ellip/i.test(rawActivity)
+            ? 'Elliptical'
+            : /xt|cross/i.test(rawActivity)
+              ? 'Cross-Train'
+              : 'Recovery Run');
+    return {
+      minutes: minMatch ? Math.round(Number(minMatch[1])) : null,
+      mainWorkout: matchedPreset,
+    };
   }
 
   const { warmupMin, cooldownMin } = parseWuCdFromDetails(details);
   const combined = `${title} ${details}`;
 
   if (category === 'Fartlek') {
-    const repTimeMatch = combined.match(/(\d+)\s*[x×]\s*([0-9:]+\s*(?:sec|s|min|m)?)/i);
+    const repTimeMatch = combined.match(
+      /(\d+)\s*[x×]\s*([0-9:]+\s*(?:sec|secs|s|min|mins|minutes|m)?)/i
+    );
     const onRecMatch = details.match(/on\s*\/\s*([^•]+?)\s*(?:rec|recovery|off)?(?:\s*•|$)/i);
     const parenRec = combined.match(/\(([^)]+?)\)/);
+    const onParsed = parseNumericDurationToken(repTimeMatch?.[2]);
+    const recStr = onRecMatch
+      ? onRecMatch[1]
+      : parenRec
+        ? parenRec[1].replace(/\s*(?:rec|recovery)\s*$/i, '')
+        : '';
+    const recParsed = parseNumericDurationToken(recStr);
     return {
       warmupMin,
       cooldownMin,
       reps: repTimeMatch ? Number(repTimeMatch[1]) : null,
-      workTime: repTimeMatch ? repTimeMatch[2].trim() : '',
-      recovery: onRecMatch
-        ? onRecMatch[1].trim()
-        : parenRec
-          ? parenRec[1].replace(/\s*(?:rec|recovery)\s*$/i, '').trim()
-          : '',
+      workAmount: onParsed.amount,
+      workUnit: onParsed.unit,
+      recoveryAmount: recParsed.amount,
+      recoveryUnit: recParsed.unit,
     };
   }
 
   if (category === 'Intervals') {
-    const repDistMatch = combined.match(/(\d+)\s*[x×]\s*([0-9.]+\s*(?:m|km|k|mi)?)/i);
+    const repDistMatch = combined.match(/(\d+)\s*[x×]\s*([0-9.]+\s*(?:mi|miles|km|k|m)?)/i);
     const parenRec = combined.match(/\(([^)]+?)\)/);
+    const distParsed = parseNumericDistanceToken(repDistMatch?.[2]);
+    const recStr = parenRec ? parenRec[1].replace(/\s*(?:rec|recovery)\s*$/i, '') : '';
+    const recParsed = parseNumericRecoveryToken(recStr);
     return {
       warmupMin,
       cooldownMin,
       reps: repDistMatch ? Number(repDistMatch[1]) : null,
-      workDistance: repDistMatch ? repDistMatch[2].replace(/\s+/g, '').trim() : '',
-      recovery: parenRec ? parenRec[1].replace(/\s*(?:rec|recovery)\s*$/i, '').trim() : '',
+      workAmount: distParsed.amount,
+      workUnit: distParsed.unit,
+      recoveryAmount: recParsed.amount,
+      recoveryUnit: recParsed.unit,
     };
   }
 
-  // Tempo, Progression, PPM, Race / Meet
+  if (category === 'Race / Meet') {
+    const matchedRace =
+      RACE_DISTANCES.find((d) => combined.toLowerCase().includes(d.toLowerCase())) ??
+      (title || '5K');
+    return {
+      warmupMin,
+      cooldownMin,
+      mainWorkout: matchedRace,
+    };
+  }
+
+  // Tempo, Progression, PPM
+  const miMatch = title.match(/(\d+(?:\.\d+)?)\s*(?:mi|mile|miles)\b/i);
+  const minMatch = title.match(/(\d+(?:\.\d+)?)\s*(?:min|minutes|m\b)/i);
+  const defaultUnit: 'min' | 'mi' = category === 'PPM' ? 'mi' : 'min';
+
   return {
     warmupMin,
     cooldownMin,
-    mainWorkout: title,
+    mainValue: miMatch
+      ? Number(miMatch[1])
+      : minMatch
+        ? Number(minMatch[1])
+        : null,
+    mainUnit: miMatch ? 'mi' : minMatch ? 'min' : defaultUnit,
+    mainWorkout: !miMatch && !minMatch && title ? title : undefined,
   };
 }
 
@@ -130,8 +339,6 @@ export function formatStructuredToPrescription(
   fields: StructuredCellFields,
   category: WorkoutCategory
 ): GroupPrescription {
-  const cleanFields: StructuredCellFields = { ...fields };
-
   if (category === 'Off') {
     return {
       title: 'Off / Rest',
@@ -141,11 +348,7 @@ export function formatStructuredToPrescription(
   }
 
   if (category === 'Easy / Base Run') {
-    const min =
-      cleanFields.minutes != null && Number.isFinite(cleanFields.minutes) && cleanFields.minutes > 0
-        ? Math.round(cleanFields.minutes)
-        : null;
-    cleanFields.minutes = min;
+    const min = normalizePosInt(fields.minutes);
     return {
       title: min != null ? `${min} min Easy Run` : '',
       details: '',
@@ -154,11 +357,7 @@ export function formatStructuredToPrescription(
   }
 
   if (category === 'Long Run') {
-    const min =
-      cleanFields.minutes != null && Number.isFinite(cleanFields.minutes) && cleanFields.minutes > 0
-        ? Math.round(cleanFields.minutes)
-        : null;
-    cleanFields.minutes = min;
+    const min = normalizePosInt(fields.minutes);
     return {
       title: min != null ? `${min} min Long Run` : '',
       details: '',
@@ -167,104 +366,158 @@ export function formatStructuredToPrescription(
   }
 
   if (category === 'Premeet') {
-    const min =
-      cleanFields.minutes != null && Number.isFinite(cleanFields.minutes) && cleanFields.minutes > 0
-        ? Math.round(cleanFields.minutes)
-        : null;
-    const note = (cleanFields.mainWorkout ?? '').trim();
+    const min = normalizePosInt(fields.minutes);
     return {
-      title: min != null ? `${min} min Premeet` : note,
-      details: note,
-      structured: { minutes: min, mainWorkout: note },
+      title: min != null ? `${min} min Premeet` : '',
+      details: '',
+      structured: { minutes: min },
     };
   }
 
   if (category === 'Recovery / XT') {
-    const min =
-      cleanFields.minutes != null && Number.isFinite(cleanFields.minutes) && cleanFields.minutes > 0
-        ? Math.round(cleanFields.minutes)
-        : null;
-    const activity = (cleanFields.mainWorkout ?? '').trim();
-    const title =
-      min != null ? `${min} min ${activity || 'Recovery / XT'}` : activity;
+    const min = normalizePosInt(fields.minutes);
+    const activity = (fields.mainWorkout ?? '').trim() || 'Recovery Run';
     return {
-      title,
+      title: min != null ? `${min} min ${activity}` : activity,
       details: '',
       structured: { minutes: min, mainWorkout: activity },
     };
   }
 
-  const wu =
-    cleanFields.warmupMin != null && Number.isFinite(cleanFields.warmupMin) && cleanFields.warmupMin > 0
-      ? Math.round(cleanFields.warmupMin)
-      : null;
-  const cd =
-    cleanFields.cooldownMin != null &&
-    Number.isFinite(cleanFields.cooldownMin) &&
-    cleanFields.cooldownMin > 0
-      ? Math.round(cleanFields.cooldownMin)
-      : null;
-
+  const wu = normalizePosInt(fields.warmupMin);
+  const cd = normalizePosInt(fields.cooldownMin);
   const wuPart = wu != null ? `WU: ${wu} min` : '';
   const cdPart = cd != null ? `CD: ${cd} min` : '';
 
   if (category === 'Fartlek') {
-    const reps =
-      cleanFields.reps != null && Number.isFinite(cleanFields.reps) && cleanFields.reps > 0
-        ? Math.round(cleanFields.reps)
-        : null;
-    const workTime = (cleanFields.workTime ?? '').trim();
-    const recovery = (cleanFields.recovery ?? '').trim();
+    const reps = normalizePosInt(fields.reps);
+    const workAmount = normalizePosNum(fields.workAmount);
+    const workUnit: DurationUnit = fields.workUnit === 'sec' ? 'sec' : 'min';
+    const recoveryAmount = normalizePosNum(fields.recoveryAmount);
+    const recoveryUnit: DurationUnit = fields.recoveryUnit === 'sec' ? 'sec' : 'min';
 
-    const baseTitle =
-      reps != null && workTime
-        ? `${reps} x ${workTime} Fartlek`
-        : workTime
-          ? `${workTime} Fartlek`
+    const onLabel = workAmount != null ? `${workAmount} ${workUnit}` : '';
+    const recLabel = recoveryAmount != null ? `${recoveryAmount} ${recoveryUnit}` : '';
+
+    const title =
+      reps != null && onLabel
+        ? `${reps} x ${onLabel} Fartlek`
+        : onLabel
+          ? `${onLabel} Fartlek`
           : '';
     const mainSeg =
-      reps != null && workTime
-        ? `${reps} x ${workTime}${recovery ? ` on / ${recovery} rec` : ''}`
-        : workTime
-          ? `${workTime}${recovery ? ` on / ${recovery} rec` : ''}`
+      reps != null && onLabel
+        ? `${reps} x ${onLabel}${recLabel ? ` on / ${recLabel} rec` : ''}`
+        : onLabel
+          ? `${onLabel}${recLabel ? ` on / ${recLabel} rec` : ''}`
           : '';
 
     const details = [wuPart, mainSeg, cdPart].filter(Boolean).join(' • ');
     return {
-      title: baseTitle,
+      title,
       details,
-      structured: { warmupMin: wu, cooldownMin: cd, reps, workTime, recovery },
+      structured: {
+        warmupMin: wu,
+        cooldownMin: cd,
+        reps,
+        workAmount,
+        workUnit,
+        recoveryAmount,
+        recoveryUnit,
+      },
     };
   }
 
   if (category === 'Intervals') {
-    const reps =
-      cleanFields.reps != null && Number.isFinite(cleanFields.reps) && cleanFields.reps > 0
-        ? Math.round(cleanFields.reps)
-        : null;
-    const workDistance = (cleanFields.workDistance ?? '').trim();
-    const recovery = (cleanFields.recovery ?? '').trim();
+    const reps = normalizePosInt(fields.reps);
+    const workAmount = normalizePosNum(fields.workAmount);
+    const workUnit: DistanceUnit = fields.workUnit === 'mi' ? 'mi' : 'm';
+    const recoveryAmount = normalizePosNum(fields.recoveryAmount);
+    const recoveryUnit: RecoveryUnit =
+      fields.recoveryUnit === 'sec' || fields.recoveryUnit === 'm'
+        ? fields.recoveryUnit
+        : 'min';
 
-    const baseTitle =
-      reps != null && workDistance ? `${reps} x ${workDistance}` : workDistance;
-    const mainSeg = baseTitle
-      ? `${baseTitle}${recovery ? ` (${recovery} rec)` : ''}`
-      : '';
+    const distLabel =
+      workAmount != null
+        ? workUnit === 'mi'
+          ? `${workAmount} mi`
+          : `${Math.round(workAmount)}m`
+        : '';
+    const recLabel =
+      recoveryAmount != null
+        ? recoveryUnit === 'm'
+          ? `${Math.round(recoveryAmount)}m`
+          : `${recoveryAmount} ${recoveryUnit}`
+        : '';
+
+    const title = reps != null && distLabel ? `${reps} x ${distLabel}` : distLabel;
+    const mainSeg = title ? `${title}${recLabel ? ` (${recLabel} rec)` : ''}` : '';
     const details = [wuPart, mainSeg, cdPart].filter(Boolean).join(' • ');
+
     return {
-      title: baseTitle,
+      title,
       details,
-      structured: { warmupMin: wu, cooldownMin: cd, reps, workDistance, recovery },
+      structured: {
+        warmupMin: wu,
+        cooldownMin: cd,
+        reps,
+        workAmount,
+        workUnit,
+        recoveryAmount,
+        recoveryUnit,
+      },
     };
   }
 
-  // Tempo, PPM, Progression, Race / Meet
-  const mainWorkout = (cleanFields.mainWorkout ?? '').trim();
-  const details = [wuPart, mainWorkout, cdPart].filter(Boolean).join(' • ');
+  if (category === 'Race / Meet') {
+    const dist = (fields.mainWorkout ?? '').trim() || '5K';
+    const title = dist === 'Invite / Meet' ? 'Invite / Meet' : `${dist} Race`;
+    const details = [wuPart, dist, cdPart].filter(Boolean).join(' • ');
+    return {
+      title,
+      details,
+      structured: {
+        warmupMin: wu,
+        cooldownMin: cd,
+        mainWorkout: dist,
+      },
+    };
+  }
+
+  // Tempo, Progression, PPM
+  const mainValue = normalizePosNum(fields.mainValue);
+  const mainUnit: 'min' | 'mi' =
+    fields.mainUnit === 'mi' || fields.mainUnit === 'min'
+      ? fields.mainUnit
+      : category === 'PPM'
+        ? 'mi'
+        : 'min';
+  const legacyText = (fields.mainWorkout ?? '').trim();
+
+  const label =
+    category === 'Tempo'
+      ? 'Tempo'
+      : category === 'Progression'
+        ? 'Progression'
+        : 'PPM';
+
+  const title =
+    mainValue != null
+      ? `${mainUnit === 'min' ? Math.round(mainValue) : mainValue} ${mainUnit} ${label}`
+      : legacyText;
+  const details = [wuPart, title, cdPart].filter(Boolean).join(' • ');
+
   return {
-    title: mainWorkout,
+    title,
     details,
-    structured: { warmupMin: wu, cooldownMin: cd, mainWorkout },
+    structured: {
+      warmupMin: wu,
+      cooldownMin: cd,
+      mainValue,
+      mainUnit,
+      ...(mainValue == null && legacyText ? { mainWorkout: legacyText } : {}),
+    },
   };
 }
 

@@ -73,4 +73,43 @@ describe('Watch export engine (.fit & Intervals.icu)', () => {
     expect(dsl).toContain('Strides 4x');
     expect(dsl).toContain('20s');
   });
+
+  it('compiles structured Tempo and Fartlek fields directly into Watch steps', () => {
+    const vdot52 = getVdotEntry(52, VDOT_TABLE);
+    const fartlekWorkout: Workout = {
+      ...INTERVAL_WORKOUT,
+      id: 'W-FART-1',
+      workoutCategory: 'Fartlek',
+      primaryPaceZone: '5K_1K',
+      repDistanceM: null,
+      groupPrescriptions: {
+        Blue: {
+          title: '8 x 2 min Fartlek',
+          details: 'WU: 12 min • 8 x 2 min on / 1 min rec • CD: 8 min',
+          structured: {
+            warmupMin: 12,
+            cooldownMin: 8,
+            reps: 8,
+            workAmount: 2,
+            workUnit: 'min',
+            recoveryAmount: 1,
+            recoveryUnit: 'min',
+          },
+        },
+      },
+    };
+
+    const nodes = buildWatchStepsForCathedralWorkout(fartlekWorkout, 'Blue', vdot52);
+    expect(nodes).toHaveLength(3);
+    expect(nodes[0].kind).toBe('step');
+    if (nodes[0].kind === 'step') expect(nodes[0].durationValue).toBe(720);
+    expect(nodes[1].kind).toBe('repeat');
+    if (nodes[1].kind === 'repeat') {
+      expect(nodes[1].repeatCount).toBe(8);
+      expect(nodes[1].steps[0].durationValue).toBe(120);
+      expect(nodes[1].steps[1].durationValue).toBe(60);
+    }
+    expect(nodes[2].kind).toBe('step');
+    if (nodes[2].kind === 'step') expect(nodes[2].durationValue).toBe(480);
+  });
 });
