@@ -20,6 +20,7 @@ import { buildDemoDataset } from './data/demoSeed';
 import { LATEST_RELEASE } from './data/releases';
 import { estimatePrescribedMinutesAndMiles, resolveGroupPrescription } from './engine/schedule';
 import { getVdotEntry, resolveAthleteVdot } from './engine/vdot';
+import { applyServiceWorkerUpdate } from './lib/pwa';
 import {
   loadCachedBundle,
   loadDemoIdentity,
@@ -845,7 +846,7 @@ export default function App() {
             <span className="text-xs font-medium">A new version of Cathedral Distance Hub is ready.</span>
             <button
               type="button"
-              onClick={() => window.location.reload()}
+              onClick={() => void applyServiceWorkerUpdate()}
               className="px-3 py-1 rounded-lg bg-[#C8A951] text-[#0B1D3A] text-xs font-bold"
             >
               Update Now
