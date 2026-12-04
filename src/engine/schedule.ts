@@ -69,21 +69,23 @@ export function getAutoStridesForWeek(
   return '3 x 25 seconds at 1600m, then 3 x 20 at closing 800m effort';
 }
 
-function stepDownNumericPrescription(
+export function stepDownNumericPrescription(
   baseText: string,
   stepsDown: number,
   isLongRun: boolean
 ): string {
   if (!baseText || stepsDown <= 0) return baseText;
   const minDelta = isLongRun ? 5 : 3;
+  const minFloor = isLongRun ? 25 : 15;
   const mileDelta = isLongRun ? 1.0 : 0.5;
+  const mileFloor = isLongRun ? 3.0 : 2.0;
 
   // Replace leading or standalone "40 min" / "40m" durations first
   const minRegex = /(\b\d+(?:\.\d+)?)\s*(min|minutes|m\b)/i;
   if (minRegex.test(baseText)) {
     return baseText.replace(minRegex, (_match, numStr: string, unit: string) => {
       const val = Number(numStr);
-      const next = Math.max(15, Math.round(val - stepsDown * minDelta));
+      const next = Math.max(minFloor, Math.round(val - stepsDown * minDelta));
       return `${next} ${unit}`;
     });
   }
@@ -93,12 +95,32 @@ function stepDownNumericPrescription(
   if (mileRegex.test(baseText)) {
     return baseText.replace(mileRegex, (_match, numStr: string, unit: string) => {
       const val = Number(numStr);
-      const next = Math.max(1.5, Math.round((val - stepsDown * mileDelta) * 10) / 10);
+      const next = Math.max(mileFloor, Math.round((val - stepsDown * mileDelta) * 10) / 10);
       return `${next} ${unit}`;
     });
   }
 
   return baseText;
+}
+
+export function isAutoLevelCategory(category: WorkoutCategory): boolean {
+  return category === 'Easy / Base Run' || category === 'Long Run';
+}
+
+export function computeLeveledPrescription(
+  blueRx: GroupPrescription,
+  group: TrainingGroup,
+  category: WorkoutCategory
+): GroupPrescription {
+  const bandIndex = TRAINING_GROUPS.indexOf(group);
+  if (bandIndex <= 0 || !isAutoLevelCategory(category)) {
+    return { title: blueRx.title, details: blueRx.details };
+  }
+  const isLongRun = category === 'Long Run';
+  return {
+    title: stepDownNumericPrescription(blueRx.title, bandIndex, isLongRun),
+    details: blueRx.details,
+  };
 }
 
 export function resolveGroupPrescription(

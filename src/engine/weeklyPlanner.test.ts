@@ -1,0 +1,280 @@
+import { describe, expect, it } from 'vitest';
+import { VDOT_TABLE } from '../data/vdotTable';
+import { computeLeveledPrescription } from './schedule';
+import {
+  buildDraftWeek,
+  changeDayCategoryInDraft,
+  computeWeeklyGroupTotals,
+  copyWeekIntoDraft,
+  relinkSingleGroup,
+  resyncOrCopyBlueDown,
+  updateGroupCellInDraft,
+} from './weeklyPlanner';
+import type { Athlete, Season, Workout } from '../types/domain';
+
+const TRACK_SEASON: Season = {
+  id: 'season-2027-track',
+  name: '2027 Track',
+  sport: 'Track',
+  startDate: '2027-02-15',
+  endDate: '2027-06-05',
+  stateMeetDate: '2027-06-05',
+  preseasonStart: '2027-02-15',
+  inSeasonStart: '2027-03-15',
+  compStartDate: '2027-04-26',
+  postseasonStart: '2027-05-17',
+  finishDate: '2027-06-05',
+  isActive: true,
+};
+
+const PAST_XC_SEASON: Season = {
+  ...TRACK_SEASON,
+  id: 'season-2026-xc',
+  name: '2026 XC',
+  sport: 'XC',
+  startDate: '2026-08-03',
+  endDate: '2026-10-31',
+  isActive: false,
+};
+
+const SAMPLE_ATHLETES: Athlete[] = [
+  {
+    id: 'ATH-BLUE',
+    firstName: 'Sam',
+    lastName: 'Runner',
+    displayName: 'Sam Runner',
+    aliases: [],
+    gradYear: 2027,
+    gender: 'M',
+    trainingGroup: 'Blue',
+    postseasonGroup: null,
+    manualVdot: 54,
+    isActive: true,
+  },
+  {
+    id: 'ATH-ORANGE',
+    firstName: 'Mia',
+    lastName: 'Runner',
+    displayName: 'Mia Runner',
+    aliases: [],
+    gradYear: 2030,
+    gender: 'F',
+    trainingGroup: 'Orange',
+    postseasonGroup: null,
+    manualVdot: 40,
+    isActive: true,
+  },
+];
+
+describe('weeklyPlanner engine', () => {
+  it('enforces Easy (-3 min, 15m floor) and Long (-5 min, 25m floor) + mile fallback', () => {
+    const easyShort = { title: '22 min Easy Run', details: '' };
+    expect(computeLeveledPrescription(easyShort, 'Red', 'Easy / Base Run').title).toBe(
+      '19 min Easy Run'
+    );
+    expect(computeLeveledPrescription(easyShort, 'Gold', 'Easy / Base Run').title).toBe(
+      '16 min Easy Run'
+    );
+    expect(computeLeveledPrescription(easyShort, 'Green', 'Easy / Base Run').title).toBe(
+      '15 min Easy Run'
+    );
+    expect(computeLeveledPrescription(easyShort, 'Orange', 'Easy / Base Run').title).toBe(
+      '15 min Easy Run'
+    );
+
+    const longShort = { title: '35 min Long Run', details: '' };
+    expect(computeLeveledPrescription(longShort, 'Red', 'Long Run').title).toBe('30 min Long Run');
+    expect(computeLeveledPrescription(longShort, 'Gold', 'Long Run').title).toBe('25 min Long Run');
+    expect(computeLeveledPrescription(longShort, 'Orange', 'Long Run').title).toBe(
+      '25 min Long Run'
+    );
+
+    const longMiles = { title: '6 mi Long Run', details: '' };
+    expect(computeLeveledPrescription(longMiles, 'Red', 'Long Run').title).toBe('5 mi Long Run');
+    expect(computeLeveledPrescription(longMiles, 'Orange', 'Long Run').title).toBe(
+      '3 mi Long Run'
+    );
+
+    const easyMiles = { title: '3 mi Easy', details: '' };
+    expect(computeLeveledPrescription(easyMiles, 'Red', 'Easy / Base Run').title).toBe(
+      '2.5 mi Easy'
+    );
+    expect(computeLeveledPrescription(easyMiles, 'Orange', 'Easy / Base Run').title).toBe(
+      '2 mi Easy'
+    );
+  });
+
+  it('live-cascades Blue edits to linked groups, unlinks on override, and re-links cleanly', () => {
+    const draft = buildDraftWeek({
+      targetMondayIso: '2027-03-08',
+      targetWeekNum: 4,
+      season: TRACK_SEASON,
+      seasonWorkouts: [],
+    });
+
+    // Edit Monday (Easy) Blue -> Red..Orange update automatically (-3 min each)
+    let mon = updateGroupCellInDraft(draft[0], 'Blue', 'title', '42 min Easy Run');
+    expect(mon.workout.groupPrescriptions.Red?.title).toBe('39 min Easy Run');
+    expect(mon.workout.groupPrescriptions.Gold?.title).toBe('36 min Easy Run');
+    expect(mon.workout.groupPrescriptions.Green?.title).toBe('33 min Easy Run');
+    expect(mon.workout.groupPrescriptions.Orange?.title).toBe('30 min Easy Run');
+
+    // Manual override on Gold unlinks Gold while others keep cascading
+    mon = updateGroupCellInDraft(mon, 'Gold', 'title', '32 min Grass Easy');
+    expect(mon.linkedGroups.Gold).toBe(false);
+    expect(mon.linkedGroups.Red).toBe(true);
+
+    mon = updateGroupCellInDraft(mon, 'Blue', 'title', '45 min Easy Run');
+    expect(mon.workout.groupPrescriptions.Red?.title).toBe('42 min Easy Run');
+    expect(mon.workout.groupPrescriptions.Gold?.title).toBe('32 min Grass Easy');
+    expect(mon.workout.groupPrescriptions.Orange?.title).toBe('33 min Easy Run');
+
+    // Switch category Easy -> Long Run updates linked groups to -5 min step-down
+    mon = changeDayCategoryInDraft(mon, 'Long Run');
+    expect(mon.workout.groupPrescriptions.Red?.title).toBe('40 min Easy Run');
+    expect(mon.workout.groupPrescriptions.Gold?.title).toBe('32 min Grass Easy');
+    expect(mon.workout.groupPrescriptions.Orange?.title).toBe('25 min Easy Run');
+
+    // Re-link single group Gold
+    mon = relinkSingleGroup(mon, 'Gold');
+    expect(mon.linkedGroups.Gold).toBe(true);
+    expect(mon.workout.groupPrescriptions.Gold?.title).toBe('35 min Easy Run');
+
+    // Non-Easy/non-Long (Tempo): Blue edits do NOT overwrite Red..Orange until Copy Blue down
+    let tue = changeDayCategoryInDraft(draft[1], 'Tempo');
+    tue = updateGroupCellInDraft(tue, 'Red', 'title', '25 min Tempo');
+    tue = updateGroupCellInDraft(tue, 'Blue', 'title', '35 min Cruise Tempo');
+    expect(tue.workout.groupPrescriptions.Red?.title).toBe('25 min Tempo');
+
+    tue = resyncOrCopyBlueDown(tue);
+    expect(tue.workout.groupPrescriptions.Red?.title).toBe('35 min Cruise Tempo');
+    expect(tue.workout.groupPrescriptions.Orange?.title).toBe('35 min Cruise Tempo');
+  });
+
+  it('inherits previous week practice time/location when initializing blank future week', () => {
+    const prevMon: Workout = {
+      id: 'W-PREV-MON',
+      workoutDate: '2027-03-01',
+      seasonId: TRACK_SEASON.id,
+      weekNum: 3,
+      phase: 'Pre-Season',
+      practiceTime: '3:45 – 5:15p',
+      location: 'Holliday Park',
+      isOyo: false,
+      workoutCategory: 'Easy / Base Run',
+      primaryPaceZone: 'Easy',
+      repDistanceM: null,
+      groupPrescriptions: { Blue: { title: '40 min Easy', details: '' } },
+      structuredSteps: [],
+      stridesRx: '',
+      routines: ['CORE'],
+      customAthletePaces: {},
+      coachNotes: '',
+    };
+
+    const nextWeek = buildDraftWeek({
+      targetMondayIso: '2027-03-08',
+      targetWeekNum: 4,
+      season: TRACK_SEASON,
+      seasonWorkouts: [prevMon],
+    });
+
+    expect(nextWeek[0].workout.practiceTime).toBe('3:45 – 5:15p');
+    expect(nextWeek[0].workout.location).toBe('Holliday Park');
+    expect(nextWeek[6].workout.workoutCategory).toBe('Off');
+  });
+
+  it('copies a week from another season into draft while preserving existing target workout IDs', () => {
+    const pastMon: Workout = {
+      id: 'W-XC-2026-08-10',
+      workoutDate: '2026-08-10',
+      seasonId: PAST_XC_SEASON.id,
+      weekNum: 2,
+      phase: 'Pre-Season',
+      practiceTime: '7:00 AM',
+      location: 'Northview',
+      isOyo: false,
+      workoutCategory: 'Easy / Base Run',
+      primaryPaceZone: 'Easy',
+      repDistanceM: null,
+      groupPrescriptions: { Blue: { title: '45 min Easy + Strides', details: 'Grass loops' } },
+      structuredSteps: [],
+      stridesRx: '',
+      routines: ['Alpha Easy'],
+      customAthletePaces: {},
+      coachNotes: 'Hydrate',
+    };
+
+    const existingTargetMon: Workout = {
+      ...pastMon,
+      id: 'W-EXISTING-TARGET-MON',
+      seasonId: TRACK_SEASON.id,
+      workoutDate: '2027-03-22',
+      weekNum: 6,
+    };
+
+    const copied = copyWeekIntoDraft({
+      sourceWorkouts: [pastMon],
+      targetMondayIso: '2027-03-22',
+      targetWeekNum: 6,
+      season: TRACK_SEASON,
+      existingTargetWorkouts: { '2027-03-22': existingTargetMon },
+    });
+
+    expect(copied[0].workout.id).toBe('W-EXISTING-TARGET-MON');
+    expect(copied[0].workout.seasonId).toBe(TRACK_SEASON.id);
+    expect(copied[0].workout.weekNum).toBe(6);
+    expect(copied[0].workout.phase).toBe('In Season');
+    expect(copied[0].workout.groupPrescriptions.Blue?.title).toBe('45 min Easy + Strides');
+    expect(copied[0].workout.groupPrescriptions.Red?.title).toBe('42 min Easy + Strides');
+    expect(copied[0].linkedGroups.Orange).toBe(true);
+  });
+
+  it('computes weekly group volume totals and flags >20% week-over-week mileage jumps', () => {
+    const prevMon: Workout = {
+      id: 'W-PREV-1',
+      workoutDate: '2027-03-01',
+      seasonId: TRACK_SEASON.id,
+      weekNum: 3,
+      phase: 'Pre-Season',
+      practiceTime: '3:30p',
+      location: 'Track',
+      isOyo: false,
+      workoutCategory: 'Easy / Base Run',
+      primaryPaceZone: 'Easy',
+      repDistanceM: null,
+      groupPrescriptions: { Blue: { title: '85 min Base', details: '' } },
+      structuredSteps: [],
+      stridesRx: '',
+      routines: [],
+      customAthletePaces: {},
+      coachNotes: '',
+    };
+
+    const draft = buildDraftWeek({
+      targetMondayIso: '2027-03-08',
+      targetWeekNum: 4,
+      season: TRACK_SEASON,
+      seasonWorkouts: [],
+    });
+
+    const d0 = updateGroupCellInDraft(draft[0], 'Blue', 'title', '65 min Easy');
+    const d1 = updateGroupCellInDraft(draft[1], 'Blue', 'title', '65 min Easy');
+    draft[0] = d0;
+    draft[1] = d1;
+
+    const totals = computeWeeklyGroupTotals(
+      draft,
+      [prevMon],
+      VDOT_TABLE,
+      SAMPLE_ATHLETES,
+      [],
+      TRACK_SEASON.id
+    );
+
+    expect(totals.Blue.totalMinutes).toBe(130);
+    expect(totals.Blue.estMiles).toBeGreaterThan(13);
+    expect(totals.Blue.hasJumpWarning).toBe(true);
+    expect(totals.Orange.totalMinutes).toBeLessThan(totals.Blue.totalMinutes);
+  });
+});

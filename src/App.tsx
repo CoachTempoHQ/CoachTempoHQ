@@ -62,7 +62,7 @@ import { AuthView } from './components/AuthView';
 import { RoutineDrawer } from './components/RoutineDrawer';
 import { WhatsNewModal } from './components/WhatsNewModal';
 import { WorkoutLogModal } from './components/WorkoutLogModal';
-import { CoachView } from './views/CoachView';
+import { CoachView, type CoachSubtab } from './views/CoachView';
 import { EventsView } from './views/EventsView';
 import { LogView } from './views/LogView';
 import { PacesView } from './views/PacesView';
@@ -173,6 +173,11 @@ export default function App() {
     open: boolean;
     event: TeamEvent | null;
   }>({ open: false, event: null });
+  const [coachNavIntent, setCoachNavIntent] = useState<{
+    subtab: CoachSubtab;
+    weekNum?: number | null;
+    nonce: number;
+  } | null>(null);
   const [showWhatsNew, setShowWhatsNew] = useState<boolean>(
     () => loadSeenReleaseVersion() !== LATEST_RELEASE.version
   );
@@ -416,7 +421,7 @@ export default function App() {
     showToast(exists ? 'Workout updated' : 'Workout created');
   };
 
-  const handleApplyWorkoutsBatch = (batch: Workout[]) => {
+  const handleApplyWorkoutsBatch = (batch: Workout[], toastLabel?: string) => {
     if (batch.length === 0) return;
     const byDateOrId = new Map<string, Workout>();
     for (const w of dataset.workouts) byDateOrId.set(w.id, w);
@@ -450,7 +455,11 @@ export default function App() {
       syncAfterQueue();
     }
 
-    showToast(`Applied ${batch.length} workouts from template`);
+    showToast(
+      toastLabel
+        ? `Saved ${toastLabel} (${batch.length} workouts)`
+        : `Applied ${batch.length} workouts from template`
+    );
   };
 
   const handleSavePlanTemplate = (tpl: PlanTemplate) => {
@@ -840,7 +849,11 @@ export default function App() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 w-full max-w-5xl mx-auto px-4 py-4 space-y-4">
+      <main
+        className={`flex-1 w-full ${
+          activeTab === 'coach' ? 'max-w-7xl' : 'max-w-5xl'
+        } mx-auto px-4 py-4 space-y-4`}
+      >
         {swUpdateReady && (
           <div className="rounded-xl bg-[#0B1D3A] text-white px-4 py-3 flex items-center justify-between gap-2 shadow-md">
             <span className="text-xs font-medium">A new version of Cathedral Distance Hub is ready.</span>
@@ -867,6 +880,10 @@ export default function App() {
             isCoach={isCoach}
             onAddWorkout={() => setWorkoutEditorState({ open: true, workout: null })}
             onEditWorkout={(w) => setWorkoutEditorState({ open: true, workout: w })}
+            onOpenWeekPlanner={(weekNum) => {
+              setCoachNavIntent({ subtab: 'templates', weekNum, nonce: Date.now() });
+              setActiveTab('coach');
+            }}
             onOpenRoutine={handleOpenRoutine}
             onOpenLogModal={(workout, existingLog) =>
               setLogModalState({ open: true, workout, existingLog })
@@ -927,8 +944,11 @@ export default function App() {
         {activeTab === 'coach' && isCoach && (
           <CoachView
             season={activeSeason}
+            seasons={dataset.seasons}
             athletes={dataset.athletes}
             workouts={seasonWorkouts}
+            allWorkouts={dataset.workouts}
+            routines={dataset.routines}
             results={dataset.results}
             workoutLogs={dataset.workoutLogs}
             events={dataset.events}
@@ -937,11 +957,12 @@ export default function App() {
             inviteCodes={dataset.inviteCodes ?? []}
             activeSeasonId={activeSeason?.id ?? null}
             todayIso={todayIso}
+            initialSubtab={coachNavIntent?.subtab}
+            initialPlannerWeek={coachNavIntent?.weekNum}
+            navNonce={coachNavIntent?.nonce}
             onAcknowledgeInjuries={handleAcknowledgeInjuries}
-            onOpenNewWorkout={() => setWorkoutEditorState({ open: true, workout: null })}
-            onEditWorkout={(w) => setWorkoutEditorState({ open: true, workout: w })}
             onSaveTemplate={handleSavePlanTemplate}
-            onApplyWorkouts={handleApplyWorkoutsBatch}
+            onSaveWeekBatch={handleApplyWorkoutsBatch}
             onSaveResults={handleSaveResultsBatch}
             onUpdateAthlete={handleUpdateAthlete}
             onSaveInviteCode={handleSaveInviteCode}

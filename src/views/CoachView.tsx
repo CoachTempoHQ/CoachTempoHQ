@@ -1,15 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
   BarChart3,
-  CalendarPlus,
+  CalendarRange,
   Check,
   CheckCheck,
   Copy,
-  Edit3,
   KeyRound,
-  Layers,
   Search,
   ShieldAlert,
   Trophy,
@@ -19,6 +17,7 @@ import type {
   Athlete,
   PlanTemplate,
   RaceResult,
+  Routine,
   Season,
   TeamEvent,
   TeamInviteCode,
@@ -32,16 +31,19 @@ import { generateWeeklyTeamDigest } from '../engine/coachTools';
 import { RunnerBodyMapSvg } from '../components/RunnerBodyMapSvg';
 import { AccountabilityMatrix } from '../components/coach/AccountabilityMatrix';
 import { TracksideSplitSheet } from '../components/coach/TracksideSplitSheet';
-import { PlanTemplatesPanel } from '../components/coach/PlanTemplatesPanel';
+import { WeeklyWorkoutPlanner } from '../components/coach/WeeklyWorkoutPlanner';
 import { ResultsManagerPanel } from '../components/coach/ResultsManagerPanel';
 import { RosterManagerPanel } from '../components/coach/RosterManagerPanel';
 
-type CoachSubtab = 'watchlist' | 'accountability' | 'templates' | 'results' | 'roster';
+export type CoachSubtab = 'watchlist' | 'accountability' | 'templates' | 'results' | 'roster';
 
 interface CoachViewProps {
   season: Season | null;
+  seasons: Season[];
   athletes: Athlete[];
   workouts: Workout[];
+  allWorkouts: Workout[];
+  routines: Routine[];
   results: RaceResult[];
   workoutLogs: WorkoutLog[];
   events: TeamEvent[];
@@ -50,11 +52,12 @@ interface CoachViewProps {
   inviteCodes: TeamInviteCode[];
   activeSeasonId: string | null;
   todayIso: string;
+  initialSubtab?: CoachSubtab;
+  initialPlannerWeek?: number | null;
+  navNonce?: number;
   onAcknowledgeInjuries: (logIds: string[]) => void;
-  onOpenNewWorkout: () => void;
-  onEditWorkout: (workout: Workout) => void;
   onSaveTemplate: (tpl: PlanTemplate) => void;
-  onApplyWorkouts: (workouts: Workout[]) => void;
+  onSaveWeekBatch: (workouts: Workout[], label?: string) => void;
   onSaveResults: (batch: RaceResult[]) => void;
   onUpdateAthlete: (athlete: Athlete) => void;
   onSaveInviteCode: (invite: TeamInviteCode) => void;
@@ -62,8 +65,11 @@ interface CoachViewProps {
 
 export function CoachView({
   season,
+  seasons,
   athletes,
   workouts,
+  allWorkouts,
+  routines,
   results,
   workoutLogs,
   events,
@@ -72,16 +78,17 @@ export function CoachView({
   inviteCodes,
   activeSeasonId,
   todayIso,
+  initialSubtab,
+  initialPlannerWeek,
+  navNonce,
   onAcknowledgeInjuries,
-  onOpenNewWorkout,
-  onEditWorkout,
   onSaveTemplate,
-  onApplyWorkouts,
+  onSaveWeekBatch,
   onSaveResults,
   onUpdateAthlete,
   onSaveInviteCode,
 }: CoachViewProps) {
-  const [subtab, setSubtab] = useState<CoachSubtab>('watchlist');
+  const [subtab, setSubtab] = useState<CoachSubtab>(initialSubtab ?? 'watchlist');
   const [searchTerm, setSearchTerm] = useState('');
   const [groupFilter, setGroupFilter] = useState<string>('ALL');
   const [genderFilter, setGenderFilter] = useState<'ALL' | 'F' | 'M'>('ALL');
@@ -89,6 +96,12 @@ export function CoachView({
   const [showBodyMap, setShowBodyMap] = useState(false);
   const [bodyPartFilter, setBodyPartFilter] = useState<string | null>(null);
   const [digestCopied, setDigestCopied] = useState(false);
+
+  useEffect(() => {
+    if (initialSubtab && navNonce != null) {
+      setSubtab(initialSubtab);
+    }
+  }, [initialSubtab, navNonce]);
 
   const athleteMap = useMemo(() => {
     const map = new Map<string, Athlete>();
@@ -132,11 +145,6 @@ export function CoachView({
       .sort((a, b) => b.logDate.localeCompare(a.logDate));
   }, [workoutLogs, athleteMap, groupFilter, genderFilter, injuryOnlyFilter, bodyPartFilter, searchTerm]);
 
-  const recentWorkouts = useMemo(
-    () => [...workouts].sort((a, b) => b.workoutDate.localeCompare(a.workoutDate)).slice(0, 14),
-    [workouts]
-  );
-
   const handleCopyDigest = async () => {
     const digest = generateWeeklyTeamDigest(
       athletes,
@@ -163,7 +171,7 @@ export function CoachView({
       icon: ShieldAlert,
     },
     { id: 'accountability', label: 'Accountability & Splits', icon: BarChart3 },
-    { id: 'templates', label: 'Templates & Builder', icon: Layers },
+    { id: 'templates', label: 'Week Planner', icon: CalendarRange },
     { id: 'results', label: 'Results', icon: Trophy },
     { id: 'roster', label: 'Roster & Invites', icon: KeyRound },
   ];
@@ -451,63 +459,24 @@ export function CoachView({
         </div>
       )}
 
-      {/* Subtab 3: Plan Templates & Workout Builder */}
+      {/* Subtab 3: Weekly Workout Planner Studio */}
       {subtab === 'templates' && (
-        <div className="space-y-4">
-          <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-sm font-bold uppercase tracking-wide">
-                  Canonical Workout Builder
-                </h2>
-                <p className="text-xs text-[var(--text-secondary)]">
-                  Create or edit daily training cards with step-block pacing synced to Garmin &amp;
-                  Intervals.icu.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={onOpenNewWorkout}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B1D3A] text-white text-xs font-bold"
-              >
-                <CalendarPlus className="w-4 h-4 text-[#C8A951]" />
-                + New Workout
-              </button>
-            </div>
-
-            {recentWorkouts.length > 0 && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                {recentWorkouts.map((w) => (
-                  <button
-                    key={w.id}
-                    type="button"
-                    onClick={() => onEditWorkout(w)}
-                    className="text-left p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[#C8A951] flex items-center justify-between gap-2"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold tabular-nums">
-                        {w.workoutDate} • Wk {w.weekNum} • {w.workoutCategory}
-                      </p>
-                      <p className="text-[11px] text-[var(--text-secondary)] truncate">
-                        {w.groupPrescriptions.Blue?.title || w.coachNotes || w.workoutCategory}
-                      </p>
-                    </div>
-                    <Edit3 className="w-3.5 h-3.5 text-[#C8A951] shrink-0" />
-                  </button>
-                ))}
-              </div>
-            )}
-          </section>
-
-          <PlanTemplatesPanel
-            season={season}
-            workouts={workouts}
-            planTemplates={planTemplates}
-            todayIso={todayIso}
-            onSaveTemplate={onSaveTemplate}
-            onApplyWorkouts={onApplyWorkouts}
-          />
-        </div>
+        <WeeklyWorkoutPlanner
+          season={season}
+          seasons={seasons}
+          allWorkouts={allWorkouts}
+          seasonWorkouts={workouts}
+          routines={routines}
+          vdotTable={vdotTable}
+          athletes={athletes}
+          results={results}
+          planTemplates={planTemplates}
+          todayIso={todayIso}
+          initialWeekNum={initialPlannerWeek}
+          navNonce={navNonce}
+          onSaveWeekBatch={onSaveWeekBatch}
+          onSaveTemplate={onSaveTemplate}
+        />
       )}
 
       {/* Subtab 4: Results & Batch CSV Importer */}
