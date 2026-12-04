@@ -395,6 +395,8 @@ export function updateStructuredCellInDraft(
   nextRx[group] = formatStructuredToPrescription(mergedFields, cat);
 
   const nextLinked = { ...day.linkedGroups };
+  let nextPaceZone = day.workout.primaryPaceZone;
+  let nextRepDistanceM = day.workout.repDistanceM;
 
   if (group === 'Blue') {
     if (isAutoLevelCategory(cat)) {
@@ -405,6 +407,20 @@ export function updateStructuredCellInDraft(
         nextRx[g] = formatStructuredToPrescription({ minutes: leveledMin }, cat);
       }
     }
+
+    // Auto-align Tempo pace zone based on Tempo minutes
+    if (cat === 'Tempo' && mergedFields.mainValue != null && mergedFields.mainValue > 0) {
+      const mins = mergedFields.mainValue;
+      nextPaceZone = mins <= 25 ? 'Tempo_25' : mins <= 35 ? 'Tempo_30' : 'Tempo_45';
+    }
+
+    // Auto-sync repDistanceM on Intervals
+    if (cat === 'Intervals' && mergedFields.workAmount != null && mergedFields.workAmount > 0) {
+      nextRepDistanceM =
+        mergedFields.workUnit === 'mi'
+          ? Math.round(mergedFields.workAmount * 1609.344)
+          : Math.round(mergedFields.workAmount);
+    }
   } else if (group !== 'Varsity' && group !== 'JV' && group !== 'Alt') {
     nextLinked[group] = false;
   }
@@ -413,6 +429,8 @@ export function updateStructuredCellInDraft(
     ...day,
     workout: {
       ...day.workout,
+      primaryPaceZone: nextPaceZone,
+      repDistanceM: nextRepDistanceM,
       groupPrescriptions: nextRx,
     },
     linkedGroups: nextLinked,
@@ -424,23 +442,28 @@ export function changeDayCategoryInDraft(
   nextCategory: WorkoutCategory
 ): WeeklyDraftDay {
   const sanitized = sanitizeWorkoutOnCategoryChange(day.workout, nextCategory);
+  const shouldKeepRep = nextCategory === 'Intervals' || nextCategory === 'Race / Meet';
+  const baseWorkout: Workout = {
+    ...sanitized,
+    repDistanceM: shouldKeepRep ? sanitized.repDistanceM : null,
+  };
 
   if (nextCategory === 'Off') {
-    const offRx = clonePrescriptions(sanitized.groupPrescriptions);
+    const offRx = clonePrescriptions(baseWorkout.groupPrescriptions);
     for (const g of TRAINING_GROUPS) {
       offRx[g] = formatStructuredToPrescription({}, 'Off');
     }
     return {
       ...day,
       workout: {
-        ...sanitized,
+        ...baseWorkout,
         groupPrescriptions: offRx,
       },
     };
   }
 
   if (isAutoLevelCategory(nextCategory)) {
-    const nextRx = clonePrescriptions(sanitized.groupPrescriptions);
+    const nextRx = clonePrescriptions(baseWorkout.groupPrescriptions);
     for (const g of TRAINING_GROUPS) {
       if (g === 'Blue' || !day.linkedGroups[g]) {
         const parsed = parsePrescriptionToStructured(nextRx[g], nextCategory);
@@ -450,7 +473,7 @@ export function changeDayCategoryInDraft(
       }
     }
     const materialized = materializeLinkedCells(
-      { ...sanitized, groupPrescriptions: nextRx },
+      { ...baseWorkout, groupPrescriptions: nextRx },
       day.linkedGroups
     );
     return {
@@ -459,50 +482,77 @@ export function changeDayCategoryInDraft(
     };
   }
 
+  if (nextCategory === 'Recovery / XT' || nextCategory === 'Premeet') {
+    const nextRx = clonePrescriptions(baseWorkout.groupPrescriptions);
+    for (const g of TRAINING_GROUPS) {
+      const parsed = parsePrescriptionToStructured(nextRx[g], nextCategory);
+      nextRx[g] = formatStructuredToPrescription(
+        {
+          minutes: parsed.minutes ?? null,
+          ...(nextCategory === 'Recovery / XT'
+            ? { mainWorkout: parsed.mainWorkout || 'Recovery Run' }
+            : {}),
+        },
+        nextCategory
+      );
+    }
+    return {
+      ...day,
+      workout: {
+        ...baseWorkout,
+        groupPrescriptions: nextRx,
+      },
+    };
+  }
+
   if (isStructuredWuCdCategory(nextCategory)) {
-    const nextRx = clonePrescriptions(sanitized.groupPrescriptions);
-    const blueParsed = parsePrescriptionToStructured(nextRx.Blue, nextCategory);
+    const nextRx = clonePrescriptions(baseWorkout.groupPrescriptions);
     const defaultWu = nextCategory === 'Race / Meet' ? 15 : 10;
     const defaultCd = 10;
     const stripDefaultLabel = (text: string | undefined) =>
       text && /\b(easy run|long run|off\s*\/\s*rest)\b/i.test(text) ? '' : text ?? '';
-    const blueNormalized = formatStructuredToPrescription(
-      {
-        ...blueParsed,
-        mainWorkout: stripDefaultLabel(blueParsed.mainWorkout),
-        warmupMin: blueParsed.warmupMin ?? defaultWu,
-        cooldownMin: blueParsed.cooldownMin ?? defaultCd,
-      },
-      nextCategory
-    );
-    nextRx.Blue = blueNormalized;
+
+    const applyDefaults = (parsed: StructuredCellFields): StructuredCellFields => {
+      const cleaned: StructuredCellFields = {
+        ...parsed,
+        mainWorkout: stripDefaultLabel(parsed.mainWorkout),
+        warmupMin: parsed.warmupMin ?? defaultWu,
+        cooldownMin: parsed.cooldownMin ?? defaultCd,
+      };
+      if (nextCategory === 'PPM') {
+        cleaned.mainUnit = parsed.mainUnit ?? 'mi';
+      } else if (nextCategory === 'Tempo' || nextCategory === 'Progression') {
+        cleaned.mainUnit = 'min';
+      } else if (nextCategory === 'Fartlek') {
+        cleaned.workUnit = parsed.workUnit === 'sec' ? 'sec' : 'min';
+        cleaned.recoveryUnit = parsed.recoveryUnit === 'sec' ? 'sec' : 'min';
+      } else if (nextCategory === 'Intervals') {
+        cleaned.workUnit = parsed.workUnit === 'mi' ? 'mi' : 'm';
+        cleaned.recoveryUnit = parsed.recoveryUnit ?? 'min';
+      } else if (nextCategory === 'Race / Meet') {
+        cleaned.mainWorkout = cleaned.mainWorkout || '5K';
+      }
+      return cleaned;
+    };
+
+    const blueParsed = parsePrescriptionToStructured(nextRx.Blue, nextCategory);
+    nextRx.Blue = formatStructuredToPrescription(applyDefaults(blueParsed), nextCategory);
 
     for (const g of TRAINING_GROUPS) {
       if (g === 'Blue') continue;
       const existing = nextRx[g];
       if (existing && (existing.title.trim() || existing.details.trim())) {
         const parsed = parsePrescriptionToStructured(existing, nextCategory);
-        nextRx[g] = formatStructuredToPrescription(
-          {
-            ...parsed,
-            mainWorkout: stripDefaultLabel(parsed.mainWorkout),
-            warmupMin: parsed.warmupMin ?? defaultWu,
-            cooldownMin: parsed.cooldownMin ?? defaultCd,
-          },
-          nextCategory
-        );
+        nextRx[g] = formatStructuredToPrescription(applyDefaults(parsed), nextCategory);
       } else {
-        nextRx[g] = formatStructuredToPrescription(
-          { warmupMin: defaultWu, cooldownMin: defaultCd },
-          nextCategory
-        );
+        nextRx[g] = formatStructuredToPrescription(applyDefaults({}), nextCategory);
       }
     }
 
     return {
       ...day,
       workout: {
-        ...sanitized,
+        ...baseWorkout,
         groupPrescriptions: nextRx,
       },
     };
@@ -510,7 +560,7 @@ export function changeDayCategoryInDraft(
 
   return {
     ...day,
-    workout: sanitized,
+    workout: baseWorkout,
   };
 }
 

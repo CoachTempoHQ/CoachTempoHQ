@@ -136,12 +136,23 @@ export interface Routine {
   sortOrder: number;
 }
 
+export type DurationUnit = 'min' | 'sec';
+export type DistanceUnit = 'm' | 'mi';
+export type RecoveryUnit = 'min' | 'sec' | 'm';
+
 export interface StructuredCellFields {
   minutes?: number | null;
   warmupMin?: number | null;
   cooldownMin?: number | null;
+  mainValue?: number | null;
+  mainUnit?: 'min' | 'mi';
   mainWorkout?: string;
   reps?: number | null;
+  workAmount?: number | null;
+  workUnit?: DurationUnit | DistanceUnit;
+  recoveryAmount?: number | null;
+  recoveryUnit?: RecoveryUnit;
+  // Legacy optional string fields
   workTime?: string;
   workDistance?: string;
   recovery?: string;

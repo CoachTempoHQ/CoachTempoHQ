@@ -2,6 +2,17 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.5.0',
+    date: '2026-12-04',
+    title: 'Number-First Workout Cells & Preset Day Controls',
+    highlights: [
+      'Converted Tempo, Progression, PPM, Fartlek, Intervals, Premeet, Recovery/XT, and Race/Meet planner cells to pure numeric inputs + unit toggles and preset dropdowns — zero unnecessary free-text typing.',
+      'Auto-syncs Tempo pace zones (25m / 30m / 45m) and Intervals repDistanceM from Blue prescriptions cleanly.',
+      'Upgraded Day Settings Drawer with Practice Time & Location presets, conditional Rep Distance, numeric Strides overrides, and Minutes/Seconds duration controls on Watch Step Blocks.',
+      'Updated Garmin .FIT & Intervals.icu watch exports to read numeric WU / Main Set / Fartlek / Cooldown fields directly.',
+    ],
+  },
+  {
     version: '1.4.1',
     date: '2026-12-04',
     title: 'Week Builder Postseason Toggle Default Fix',

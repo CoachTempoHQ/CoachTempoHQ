@@ -1,11 +1,18 @@
 import { Link2 } from 'lucide-react';
 import type {
   AnyTrainingGroup,
+  DistanceUnit,
+  DurationUnit,
   GroupPrescription,
+  RecoveryUnit,
   StructuredCellFields,
   WorkoutCategory,
 } from '../../types/domain';
-import { parsePrescriptionToStructured } from '../../engine/cellFormatter';
+import {
+  RACE_DISTANCES,
+  RECOVERY_ACTIVITIES,
+  parsePrescriptionToStructured,
+} from '../../engine/cellFormatter';
 
 interface PlannerCellEditorProps {
   category: WorkoutCategory;
@@ -22,6 +29,12 @@ function parseOptionalInt(raw: string): number | null {
   if (!raw.trim()) return null;
   const n = Number(raw);
   return Number.isFinite(n) && n >= 0 ? Math.round(n) : null;
+}
+
+function parseOptionalNum(raw: string): number | null {
+  if (!raw.trim()) return null;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : null;
 }
 
 export function PlannerCellEditor({
@@ -101,45 +114,39 @@ export function PlannerCellEditor({
     );
   }
 
-  // Premeet: minutes box + hardcoded "min Premeet" + optional note
+  // Premeet: pure numeric minutes box + hardcoded "min Premeet"
   if (category === 'Premeet') {
     return (
-      <div className="space-y-1">
-        <div className="flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-2 py-1 bg-[var(--bg-input)] focus-within:border-[#C8A951]">
-          <input
-            type="number"
-            min={0}
-            max={120}
-            value={fields.minutes ?? ''}
-            onChange={(e) => onUpdateFields({ minutes: parseOptionalInt(e.target.value) })}
-            placeholder="25"
-            aria-label={`${group} premeet minutes`}
-            className="w-11 px-1 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-subtle)] text-center text-xs font-extrabold tabular-nums focus:outline-none focus:border-[#C8A951]"
-          />
-          <span className="text-[11px] font-semibold text-[var(--text-secondary)] select-none whitespace-nowrap">
-            min Premeet
-          </span>
-        </div>
+      <div className="flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-2 py-1.5 bg-[var(--bg-input)] focus-within:border-[#C8A951]">
         <input
-          type="text"
-          value={fields.mainWorkout ?? ''}
-          onChange={(e) => onUpdateFields({ mainWorkout: e.target.value })}
-          placeholder="Optional note (+ 4x100m)"
-          aria-label={`${group} premeet note`}
-          className="w-full px-2 py-0.5 rounded border border-[var(--border-subtle)]/70 bg-transparent text-[11px] text-[var(--text-secondary)] focus:bg-[var(--bg-input)] focus:outline-none focus:border-[#C8A951]"
+          type="number"
+          min={0}
+          max={120}
+          step={1}
+          value={fields.minutes ?? ''}
+          onChange={(e) => onUpdateFields({ minutes: parseOptionalInt(e.target.value) })}
+          placeholder="25"
+          aria-label={`${group} premeet minutes`}
+          className="w-12 px-1 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-subtle)] text-center text-xs font-extrabold tabular-nums focus:outline-none focus:border-[#C8A951]"
         />
+        <span className="text-[11px] font-semibold text-[var(--text-secondary)] select-none whitespace-nowrap">
+          min Premeet
+        </span>
       </div>
     );
   }
 
-  // Recovery / XT: minutes box + "min" + activity
+  // Recovery / XT: minutes box + "min" + preset activity dropdown
   if (category === 'Recovery / XT') {
+    const activity = fields.mainWorkout || 'Recovery Run';
+    const isPreset = (RECOVERY_ACTIVITIES as readonly string[]).includes(activity);
     return (
       <div className="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] p-1.5 bg-[var(--bg-input)] focus-within:border-[#C8A951]">
         <input
           type="number"
           min={0}
           max={180}
+          step={1}
           value={fields.minutes ?? ''}
           onChange={(e) => onUpdateFields({ minutes: parseOptionalInt(e.target.value) })}
           placeholder="30"
@@ -147,14 +154,18 @@ export function PlannerCellEditor({
           className="w-11 px-1 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-subtle)] text-center text-xs font-extrabold tabular-nums focus:outline-none focus:border-[#C8A951]"
         />
         <span className="text-[10px] font-semibold text-[var(--text-muted)] select-none">min</span>
-        <input
-          type="text"
-          value={fields.mainWorkout ?? ''}
+        <select
+          value={isPreset ? activity : 'Recovery Run'}
           onChange={(e) => onUpdateFields({ mainWorkout: e.target.value })}
-          placeholder="Bike / Easy"
           aria-label={`${group} recovery activity`}
-          className="flex-1 min-w-0 px-1.5 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-subtle)] text-xs font-medium focus:outline-none focus:border-[#C8A951]"
-        />
+          className="flex-1 min-w-0 px-1.5 py-1 rounded bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] font-semibold focus:outline-none focus:border-[#C8A951]"
+        >
+          {RECOVERY_ACTIVITIES.map((act) => (
+            <option key={act} value={act}>
+              {act}
+            </option>
+          ))}
+        </select>
       </div>
     );
   }
@@ -198,8 +209,10 @@ export function PlannerCellEditor({
     </div>
   );
 
-  // Fartlek: WU + CD + Reps × On Time / Rec Time
+  // Fartlek: WU + CD + Reps × On [num][m|s] / Rec [num][m|s]
   if (category === 'Fartlek') {
+    const workUnit: DurationUnit = fields.workUnit === 'sec' ? 'sec' : 'min';
+    const recUnit: DurationUnit = fields.recoveryUnit === 'sec' ? 'sec' : 'min';
     return (
       <div className="space-y-1">
         {wuCdRow}
@@ -214,38 +227,83 @@ export function PlannerCellEditor({
               onChange={(e) => onUpdateFields({ reps: parseOptionalInt(e.target.value) })}
               placeholder="8"
               aria-label={`${group} fartlek reps`}
-              className="w-full px-1.5 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-bold text-[var(--text-primary)] tabular-nums focus:outline-none focus:border-[#C8A951]"
+              className="w-full px-1 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] text-center text-xs font-bold text-[var(--text-primary)] tabular-nums focus:outline-none focus:border-[#C8A951]"
             />
           </label>
+
           <label className="flex flex-col text-[9px] font-bold uppercase text-[var(--text-muted)]">
-            <span className="px-0.5">On Time</span>
-            <input
-              type="text"
-              value={fields.workTime ?? ''}
-              onChange={(e) => onUpdateFields({ workTime: e.target.value })}
-              placeholder="2:00"
-              aria-label={`${group} fartlek on time`}
-              className="w-full px-1.5 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-bold text-[var(--text-primary)] tabular-nums focus:outline-none focus:border-[#C8A951]"
-            />
+            <span className="px-0.5">On</span>
+            <div className="flex items-center rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] overflow-hidden focus-within:border-[#C8A951]">
+              <input
+                type="number"
+                min={0}
+                max={600}
+                step="any"
+                value={fields.workAmount ?? ''}
+                onChange={(e) => onUpdateFields({ workAmount: parseOptionalNum(e.target.value) })}
+                placeholder="2"
+                aria-label={`${group} fartlek on amount`}
+                className="w-full min-w-0 px-1 py-1 bg-transparent text-center text-xs font-bold text-[var(--text-primary)] tabular-nums focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateFields({ workUnit: workUnit === 'min' ? 'sec' : 'min' })
+                }
+                title="Toggle min / sec"
+                className="shrink-0 px-1 py-1 bg-[var(--bg-surface)] text-[10px] font-bold text-[var(--text-secondary)] border-l border-[var(--border-subtle)]"
+              >
+                {workUnit === 'min' ? 'm' : 's'}
+              </button>
+            </div>
           </label>
+
           <label className="flex flex-col text-[9px] font-bold uppercase text-[var(--text-muted)]">
-            <span className="px-0.5">Rec Time</span>
-            <input
-              type="text"
-              value={fields.recovery ?? ''}
-              onChange={(e) => onUpdateFields({ recovery: e.target.value })}
-              placeholder="1:00"
-              aria-label={`${group} fartlek recovery time`}
-              className="w-full px-1.5 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold text-[var(--text-primary)] tabular-nums focus:outline-none focus:border-[#C8A951]"
-            />
+            <span className="px-0.5">Rec</span>
+            <div className="flex items-center rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] overflow-hidden focus-within:border-[#C8A951]">
+              <input
+                type="number"
+                min={0}
+                max={600}
+                step="any"
+                value={fields.recoveryAmount ?? ''}
+                onChange={(e) =>
+                  onUpdateFields({ recoveryAmount: parseOptionalNum(e.target.value) })
+                }
+                placeholder="1"
+                aria-label={`${group} fartlek recovery amount`}
+                className="w-full min-w-0 px-1 py-1 bg-transparent text-center text-xs font-semibold text-[var(--text-primary)] tabular-nums focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateFields({ recoveryUnit: recUnit === 'min' ? 'sec' : 'min' })
+                }
+                title="Toggle min / sec"
+                className="shrink-0 px-1 py-1 bg-[var(--bg-surface)] text-[10px] font-bold text-[var(--text-secondary)] border-l border-[var(--border-subtle)]"
+              >
+                {recUnit === 'min' ? 'm' : 's'}
+              </button>
+            </div>
           </label>
         </div>
       </div>
     );
   }
 
-  // Intervals: WU + CD + Reps × Distance / Recovery
+  // Intervals: WU + CD + Reps × Dist [num][m|mi] / Rec [num][m|s|jog-m]
   if (category === 'Intervals') {
+    const distUnit: DistanceUnit = fields.workUnit === 'mi' ? 'mi' : 'm';
+    const recUnit: RecoveryUnit =
+      fields.recoveryUnit === 'sec' || fields.recoveryUnit === 'm'
+        ? fields.recoveryUnit
+        : 'min';
+    const nextRecUnit: Record<RecoveryUnit, RecoveryUnit> = {
+      min: 'sec',
+      sec: 'm',
+      m: 'min',
+    };
+
     return (
       <div className="space-y-1">
         {wuCdRow}
@@ -260,57 +318,148 @@ export function PlannerCellEditor({
               onChange={(e) => onUpdateFields({ reps: parseOptionalInt(e.target.value) })}
               placeholder="5"
               aria-label={`${group} interval reps`}
-              className="w-full px-1.5 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-bold text-[var(--text-primary)] tabular-nums focus:outline-none focus:border-[#C8A951]"
+              className="w-full px-1 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] text-center text-xs font-bold text-[var(--text-primary)] tabular-nums focus:outline-none focus:border-[#C8A951]"
             />
           </label>
+
           <label className="flex flex-col text-[9px] font-bold uppercase text-[var(--text-muted)]">
             <span className="px-0.5">Dist</span>
-            <input
-              type="text"
-              value={fields.workDistance ?? ''}
-              onChange={(e) => onUpdateFields({ workDistance: e.target.value })}
-              placeholder="1000m"
-              aria-label={`${group} interval distance`}
-              className="w-full px-1.5 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-bold text-[var(--text-primary)] focus:outline-none focus:border-[#C8A951]"
-            />
+            <div className="flex items-center rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] overflow-hidden focus-within:border-[#C8A951]">
+              <input
+                type="number"
+                min={0}
+                max={10000}
+                step={distUnit === 'mi' ? 0.25 : 50}
+                value={fields.workAmount ?? ''}
+                onChange={(e) => onUpdateFields({ workAmount: parseOptionalNum(e.target.value) })}
+                placeholder={distUnit === 'mi' ? '1' : '1000'}
+                aria-label={`${group} interval distance`}
+                className="w-full min-w-0 px-1 py-1 bg-transparent text-center text-xs font-bold text-[var(--text-primary)] tabular-nums focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateFields({ workUnit: distUnit === 'm' ? 'mi' : 'm' })
+                }
+                title="Toggle meters / miles"
+                className="shrink-0 px-1 py-1 bg-[var(--bg-surface)] text-[10px] font-bold text-[var(--text-secondary)] border-l border-[var(--border-subtle)]"
+              >
+                {distUnit}
+              </button>
+            </div>
           </label>
+
           <label className="flex flex-col text-[9px] font-bold uppercase text-[var(--text-muted)]">
             <span className="px-0.5">Rec</span>
-            <input
-              type="text"
-              value={fields.recovery ?? ''}
-              onChange={(e) => onUpdateFields({ recovery: e.target.value })}
-              placeholder="2:00"
-              aria-label={`${group} interval recovery`}
-              className="w-full px-1.5 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold text-[var(--text-primary)] tabular-nums focus:outline-none focus:border-[#C8A951]"
-            />
+            <div className="flex items-center rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] overflow-hidden focus-within:border-[#C8A951]">
+              <input
+                type="number"
+                min={0}
+                max={2000}
+                step="any"
+                value={fields.recoveryAmount ?? ''}
+                onChange={(e) =>
+                  onUpdateFields({ recoveryAmount: parseOptionalNum(e.target.value) })
+                }
+                placeholder="2"
+                aria-label={`${group} interval recovery`}
+                className="w-full min-w-0 px-1 py-1 bg-transparent text-center text-xs font-semibold text-[var(--text-primary)] tabular-nums focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => onUpdateFields({ recoveryUnit: nextRecUnit[recUnit] })}
+                title="Cycle recovery unit: min / sec / meters"
+                className="shrink-0 px-1 py-1 bg-[var(--bg-surface)] text-[10px] font-bold text-[var(--text-secondary)] border-l border-[var(--border-subtle)]"
+              >
+                {recUnit === 'min' ? 'm' : recUnit === 'sec' ? 's' : 'jog'}
+              </button>
+            </div>
           </label>
         </div>
       </div>
     );
   }
 
-  // Tempo, PPM, Progression, Race / Meet: WU + CD + Workout box
-  const mainPlaceholder =
-    category === 'Tempo'
-      ? 'e.g. 20 min Tempo'
-      : category === 'PPM'
-        ? 'e.g. 3 mi PPM'
-        : category === 'Progression'
-          ? 'e.g. 25m Easy→Tempo'
-          : 'e.g. 5K / 1600m';
+  // Race / Meet: WU + CD + preset distance dropdown
+  if (category === 'Race / Meet') {
+    const raceDist = fields.mainWorkout || '5K';
+    const isPreset = (RACE_DISTANCES as readonly string[]).includes(raceDist);
+    return (
+      <div className="space-y-1">
+        {wuCdRow}
+        <select
+          value={isPreset ? raceDist : '5K'}
+          onChange={(e) => onUpdateFields({ mainWorkout: e.target.value })}
+          aria-label={`${group} race distance`}
+          className="w-full px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-bold focus:outline-none focus:border-[#C8A951]"
+        >
+          {RACE_DISTANCES.map((d) => (
+            <option key={d} value={d}>
+              {d}
+            </option>
+          ))}
+        </select>
+      </div>
+    );
+  }
 
+  // PPM: WU + CD + numeric box + [mi | min] unit toggle + hardcoded PPM
+  if (category === 'PPM') {
+    const unit: 'min' | 'mi' = fields.mainUnit === 'min' ? 'min' : 'mi';
+    return (
+      <div className="space-y-1">
+        {wuCdRow}
+        <div className="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2 py-1 bg-[var(--bg-input)] focus-within:border-[#C8A951]">
+          <input
+            type="number"
+            min={0}
+            max={120}
+            step={unit === 'mi' ? 0.5 : 1}
+            value={fields.mainValue ?? ''}
+            onChange={(e) => onUpdateFields({ mainValue: parseOptionalNum(e.target.value) })}
+            placeholder={unit === 'mi' ? '3' : '20'}
+            aria-label={`${group} PPM volume`}
+            className="w-12 px-1 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-subtle)] text-center text-xs font-extrabold tabular-nums focus:outline-none focus:border-[#C8A951]"
+          />
+          <button
+            type="button"
+            onClick={() => onUpdateFields({ mainUnit: unit === 'mi' ? 'min' : 'mi' })}
+            title="Toggle miles / minutes"
+            className="px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[10px] font-bold text-[var(--text-primary)]"
+          >
+            {unit}
+          </button>
+          <span className="text-[11px] font-semibold text-[var(--text-secondary)] select-none">
+            PPM
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  // Tempo & Progression: WU + CD + numeric box + hardcoded "min Tempo" / "min Progression"
+  const suffixLabel = category === 'Tempo' ? 'min Tempo' : 'min Progression';
   return (
     <div className="space-y-1">
       {wuCdRow}
-      <input
-        type="text"
-        value={fields.mainWorkout ?? ''}
-        onChange={(e) => onUpdateFields({ mainWorkout: e.target.value })}
-        placeholder={mainPlaceholder}
-        aria-label={`${group} ${category} workout`}
-        className="w-full px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold focus:outline-none focus:border-[#C8A951]"
-      />
+      <div className="flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-2 py-1 bg-[var(--bg-input)] focus-within:border-[#C8A951]">
+        <input
+          type="number"
+          min={0}
+          max={120}
+          step={1}
+          value={fields.mainValue ?? ''}
+          onChange={(e) =>
+            onUpdateFields({ mainValue: parseOptionalInt(e.target.value), mainUnit: 'min' })
+          }
+          placeholder={category === 'Tempo' ? '20' : '25'}
+          aria-label={`${group} ${suffixLabel}`}
+          className="w-12 px-1 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-subtle)] text-center text-xs font-extrabold tabular-nums focus:outline-none focus:border-[#C8A951]"
+        />
+        <span className="text-[11px] font-semibold text-[var(--text-secondary)] select-none whitespace-nowrap">
+          {suffixLabel}
+        </span>
+      </div>
     </div>
   );
 }
