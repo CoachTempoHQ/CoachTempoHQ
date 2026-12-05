@@ -2,6 +2,14 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.5.2',
+    date: '2026-12-05',
+    title: '12-Week Consistency Chart Layout Alignment',
+    highlights: [
+      'Flipped the 12-Week Running Consistency calendar so Monday–Sunday run across the top X-axis and weeks stack vertically on the Y-axis with the current week at the top labeled by Monday dates.',
+    ],
+  },
+  {
     version: '1.5.1',
     date: '2026-12-04',
     title: 'Color-Coded Training Group Pills',
