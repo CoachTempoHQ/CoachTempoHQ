@@ -8,8 +8,19 @@ interface ConsistencyHeatmapProps {
 
 const DAY_LABELS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
+function formatWeekRowLabel(dateKey: string): string {
+  return new Date(`${dateKey}T12:00:00Z`).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
 export function ConsistencyHeatmap({ stats }: ConsistencyHeatmapProps) {
   const [selectedDay, setSelectedDay] = useState<HeatmapDay | null>(null);
+
+  // Newest week (current week) at top -> older weeks downward
+  const orderedWeeks = [...stats.weeks].reverse();
 
   return (
     <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
@@ -27,41 +38,49 @@ export function ConsistencyHeatmap({ stats }: ConsistencyHeatmapProps) {
         </div>
       </div>
 
-      <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
-        <div className="grid grid-rows-7 gap-1 text-[9px] text-[var(--text-muted)] pr-1 select-none">
-          {DAY_LABELS.map((lbl, idx) => (
-            <div key={idx} className="h-4 flex items-center">
-              {idx % 2 === 0 ? lbl : ''}
-            </div>
-          ))}
+      {/* X-axis = Mon–Sun columns, Y-axis = Weeks (newest at top) */}
+      <div className="space-y-1.5">
+        <div className="flex items-center gap-2">
+          <div className="w-12 shrink-0" />
+          <div className="grid grid-cols-7 gap-1.5 flex-1 text-center text-[10px] font-semibold text-[var(--text-muted)] select-none">
+            {DAY_LABELS.map((lbl, idx) => (
+              <div key={idx}>{lbl}</div>
+            ))}
+          </div>
         </div>
 
-        <div className="flex gap-1.5 flex-1 justify-between">
-          {stats.weeks.map((week, wIdx) => (
-            <div key={wIdx} className="grid grid-rows-7 gap-1">
-              {week.map((day) => {
-                let bg = 'bg-[var(--bg-surface)]';
-                if (day.isFuture) bg = 'bg-[var(--bg-input)] opacity-40';
-                else if (day.miles >= 6 || day.count >= 2) bg = 'bg-[var(--emerald)]';
-                else if (day.count >= 1) bg = 'bg-[var(--emerald)]/65';
+        <div className="space-y-1">
+          {orderedWeeks.map((week, wIdx) => (
+            <div key={week[0]?.dateKey ?? wIdx} className="flex items-center gap-2">
+              <span className="w-12 shrink-0 text-[10px] text-[var(--text-muted)] tabular-nums text-right pr-1">
+                {week[0] ? formatWeekRowLabel(week[0].dateKey) : ''}
+              </span>
 
-                return (
-                  <button
-                    key={day.dateKey}
-                    type="button"
-                    disabled={day.isFuture}
-                    onClick={() => setSelectedDay(day)}
-                    title={`${day.dateKey}: ${day.miles} mi`}
-                    className={`h-4 w-4 sm:h-4.5 sm:w-4.5 rounded-[4px] transition ${bg} ${
-                      day.isToday ? 'ring-2 ring-[#C8A951]' : ''
-                    } ${
-                      selectedDay?.dateKey === day.dateKey
-                        ? 'ring-2 ring-[#0B1D3A] dark:ring-white'
-                        : ''
-                    }`}
-                  />
-                );
-              })}
+              <div className="grid grid-cols-7 gap-1.5 flex-1">
+                {week.map((day) => {
+                  let bg = 'bg-[var(--bg-surface)]';
+                  if (day.isFuture) bg = 'bg-[var(--bg-input)] opacity-40';
+                  else if (day.miles >= 6 || day.count >= 2) bg = 'bg-[var(--emerald)]';
+                  else if (day.count >= 1) bg = 'bg-[var(--emerald)]/65';
+
+                  return (
+                    <button
+                      key={day.dateKey}
+                      type="button"
+                      disabled={day.isFuture}
+                      onClick={() => setSelectedDay(day)}
+                      title={`${day.dateKey}: ${day.miles} mi`}
+                      className={`h-4 sm:h-5 w-full rounded-[4px] transition ${bg} ${
+                        day.isToday ? 'ring-2 ring-[#C8A951]' : ''
+                      } ${
+                        selectedDay?.dateKey === day.dateKey
+                          ? 'ring-2 ring-[#0B1D3A] dark:ring-white'
+                          : ''
+                      }`}
+                    />
+                  );
+                })}
+              </div>
             </div>
           ))}
         </div>
