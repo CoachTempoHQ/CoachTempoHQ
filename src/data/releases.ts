@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.6.0',
+    date: '2026-12-06',
+    title: 'Sortable & Sliceable Roster Manager',
+    highlights: [
+      'Added click-to-sort column headers across Athlete, Group (Blue → Orange hierarchy), Postseason, Manual VDOT, Active VDOT, and Status.',
+      'Added color-coded Training Group filter pills with live athlete counts plus Gender and Postseason tier slicers.',
+      'Added a Split by Group toggle to view the roster sectioned into Blue, Red, Gold, Green, and Orange bands with per-group average VDOT.',
+    ],
+  },
+  {
     version: '1.5.2',
     date: '2026-12-05',
     title: '12-Week Consistency Chart Layout Alignment',
