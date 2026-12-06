@@ -5,22 +5,26 @@ import {
   Image as ImageIcon,
   Layers,
   Lock,
+  MapPin,
   Moon,
   Palette,
   Plus,
   RotateCcw,
   Save,
+  Search,
   Settings as SettingsIcon,
   Sun,
   Trash2,
   Upload,
 } from 'lucide-react';
-import type { Athlete, TeamSettings, ThemeMode, TrainingBand } from '../types/domain';
+import type { Athlete, Season, TeamSettings, ThemeMode, TrainingBand } from '../types/domain';
 import {
   ADULT_COHORT_PRESETS,
   ALLOWED_LOGO_ICONS,
   BAND_COLOR_SWATCHES,
   BRAND_COLOR_PRESETS,
+  DEFAULT_PRACTICE_LOCATIONS,
+  DEFAULT_PRACTICE_TIMES,
   DEFAULT_TEAM_SETTINGS,
   generateBandId,
   getContrastTextColor,
@@ -29,13 +33,18 @@ import {
   sanitizeTeamSettings,
 } from '../lib/teamSettings';
 import { getBandPillProps } from '../lib/groupColors';
+import { geocodeWeatherLocation } from '../lib/weather';
 import { TeamLogo, renderTeamLogoGlyph } from '../components/TeamLogo';
+import { SeasonManagerPanel } from '../components/coach/SeasonManagerPanel';
+import { AdminProgramsPanel } from '../components/coach/AdminProgramsPanel';
 
 interface SettingsViewProps {
   settings: TeamSettings;
   theme: ThemeMode;
   athletes: Athlete[];
+  seasons?: Season[];
   canEditTeamSettings: boolean;
+  isAdmin?: boolean;
   demoProgramId?: string;
   onSwitchDemoProgram?: (programId: string) => void;
   onChangeTheme: (theme: ThemeMode) => void;
@@ -43,6 +52,7 @@ interface SettingsViewProps {
     nextSettings: TeamSettings,
     bandReassignments: Record<string, string>
   ) => void;
+  onSaveSeason?: (season: Season) => void;
 }
 
 const DEFAULT_NEW_BAND_NAMES = [
@@ -66,17 +76,23 @@ export function SettingsView({
   settings,
   theme,
   athletes,
+  seasons = [],
   canEditTeamSettings,
+  isAdmin = false,
   demoProgramId,
   onSwitchDemoProgram,
   onChangeTheme,
   onSaveSettings,
+  onSaveSeason,
 }: SettingsViewProps) {
   const [draft, setDraft] = useState<TeamSettings>(() => cloneSettings(settings));
   const [bandReassignments, setBandReassignments] = useState<Record<string, string>>({});
   const [expandedColorBandId, setExpandedColorBandId] = useState<string | null>(null);
   const [logoError, setLogoError] = useState<string | null>(null);
   const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [weatherQuery, setWeatherQuery] = useState('');
+  const [weatherBusy, setWeatherBusy] = useState(false);
+  const [weatherError, setWeatherError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -84,6 +100,7 @@ export function SettingsView({
     setBandReassignments({});
     setExpandedColorBandId(null);
     setLogoError(null);
+    setWeatherError(null);
   }, [settings]);
 
   const isDirty = useMemo(() => {
@@ -248,12 +265,15 @@ export function SettingsView({
     if (
       isDirty &&
       !window.confirm(
-        'Reset team name, brand colors, logo, and training bands back to Cathedral defaults?'
+        'Reset program name, brand colors, logo, and training bands back to defaults?'
       )
     ) {
       return;
     }
-    const defaults = cloneSettings(DEFAULT_TEAM_SETTINGS);
+    const defaults = cloneSettings({
+      ...DEFAULT_TEAM_SETTINGS,
+      programId: settings.programId ?? DEFAULT_TEAM_SETTINGS.programId,
+    });
     setDraft(defaults);
 
     // Remap any athlete currently assigned to a custom non-default band to Blue
@@ -267,6 +287,29 @@ export function SettingsView({
     setBandReassignments(reassignments);
     setExpandedColorBandId(null);
     setLogoError(null);
+  };
+
+  const handleWeatherLookup = async () => {
+    const q = weatherQuery.trim();
+    if (!q) return;
+    setWeatherBusy(true);
+    setWeatherError(null);
+    try {
+      const hit = await geocodeWeatherLocation(q);
+      if (!hit) {
+        setWeatherError('Could not find that city or ZIP code.');
+        return;
+      }
+      setDraft((prev) => ({
+        ...prev,
+        weatherLabel: hit.label,
+        weatherLat: hit.lat,
+        weatherLon: hit.lon,
+      }));
+      setWeatherQuery('');
+    } finally {
+      setWeatherBusy(false);
+    }
   };
 
   const handleSave = () => {
@@ -1006,7 +1049,130 @@ export function SettingsView({
             </div>
           )}
         </section>
+
+        {/* Local Weather & Practice Location Presets */}
+        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-4 shadow-xs">
+          <div className="flex items-center gap-2">
+            <MapPin className="w-5 h-5 text-[var(--brand-accent)]" />
+            <div>
+              <h2 className="text-sm font-bold uppercase tracking-wide">
+                Local Forecast &amp; Practice Defaults
+              </h2>
+              <p className="text-xs text-[var(--text-muted)]">
+                Customize the city forecast shown on Schedule cards and your program’s practice presets.
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-[var(--text-secondary)]">
+              Forecast City or ZIP
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <input
+                type="text"
+                value={weatherQuery}
+                onChange={(e) => setWeatherQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void handleWeatherLookup();
+                  }
+                }}
+                placeholder="Search city or ZIP (e.g. Boulder, CO or 46220)..."
+                className="flex-1 min-w-[200px] px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs"
+              />
+              <button
+                type="button"
+                disabled={weatherBusy || !weatherQuery.trim()}
+                onClick={() => void handleWeatherLookup()}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold disabled:opacity-50"
+              >
+                <Search className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                {weatherBusy ? 'Looking up...' : 'Set Location'}
+              </button>
+              {draft.weatherLat != null && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      weatherLabel: '',
+                      weatherLat: null,
+                      weatherLon: null,
+                    }))
+                  }
+                  className="px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+            <p className="text-[11px] text-[var(--text-muted)]">
+              Current forecast location:{' '}
+              <strong>
+                {draft.weatherLabel && draft.weatherLat != null
+                  ? `${draft.weatherLabel} (${draft.weatherLat.toFixed(2)}, ${draft.weatherLon?.toFixed(2)})`
+                  : 'None set (weather badge hidden)'}
+              </strong>
+            </p>
+            {weatherError && <p className="text-xs text-[var(--rose)]">{weatherError}</p>}
+          </div>
+
+          {draft.coachingMode === 'high_school' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-[var(--border-subtle)]">
+              <div>
+                <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+                  Practice Locations (comma-separated)
+                </label>
+                <textarea
+                  rows={2}
+                  value={(draft.practiceLocations ?? DEFAULT_PRACTICE_LOCATIONS).join(', ')}
+                  onChange={(e) =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      practiceLocations: e.target.value
+                        .split(',')
+                        .map((s) => s.trim())
+                        .filter(Boolean),
+                    }))
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+                  Practice Time Presets (comma-separated)
+                </label>
+                <textarea
+                  rows={2}
+                  value={(draft.practiceTimes ?? DEFAULT_PRACTICE_TIMES).join(', ')}
+                  onChange={(e) =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      practiceTimes: e.target.value
+                        .split(',')
+                        .map((s) => s.trim())
+                        .filter(Boolean),
+                    }))
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs"
+                />
+              </div>
+            </div>
+          )}
+        </section>
       </fieldset>
+
+      {canEditTeamSettings && onSaveSeason && (
+        <SeasonManagerPanel
+          seasons={seasons}
+          coachingMode={draft.coachingMode}
+          onSaveSeason={onSaveSeason}
+        />
+      )}
+
+      {isAdmin && <AdminProgramsPanel />}
     </div>
   );
 }

@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { loadSyncQueue, saveSyncQueue } from './storage';
+import {
+  clearLocalCacheAndQueue,
+  loadCachedBundle,
+  loadSyncQueue,
+  saveCachedBundle,
+  saveSyncQueue,
+} from './storage';
 import { enqueueSyncOp, makeDailyLogId } from './sync';
 import type { WorkoutLog } from '../types/domain';
 
@@ -83,5 +89,33 @@ describe('Offline sync queue', () => {
     q = loadSyncQueue();
     expect(q).toHaveLength(1);
     expect(q[0].type).toBe('delete_workout_log');
+  });
+
+  it('wipes cached dataset and pending sync queue cleanly on sign-out', () => {
+    saveCachedBundle({
+      dataset: {
+        seasons: [],
+        coaches: [],
+        athletes: [],
+        vdotTable: [],
+        routines: [],
+        workouts: [],
+        results: [],
+        workoutLogs: [],
+        events: [],
+        eventRsvps: [],
+        planTemplates: [],
+        inviteCodes: [],
+      },
+      userProfile: null,
+      savedAt: '2026-12-06T00:00:00Z',
+    });
+    enqueueSyncOp({ type: 'upsert_workout_log', payload: SAMPLE_LOG });
+    expect(loadCachedBundle()).not.toBeNull();
+    expect(loadSyncQueue()).toHaveLength(1);
+
+    clearLocalCacheAndQueue();
+    expect(loadCachedBundle()).toBeNull();
+    expect(loadSyncQueue()).toHaveLength(0);
   });
 });

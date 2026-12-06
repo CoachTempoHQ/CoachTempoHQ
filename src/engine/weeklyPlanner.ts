@@ -253,7 +253,8 @@ function createBlankDayWorkout(
   weekNum: number,
   season: Season | null,
   prevSameDayWorkout: Workout | undefined,
-  groupIds: TrainingGroup[] = TRAINING_GROUPS
+  groupIds: TrainingGroup[] = TRAINING_GROUPS,
+  defaultLocation = 'Track'
 ): Workout {
   const seasonId = season?.id ?? 'season-2027-track';
   const { phase } = computeSeasonPhase(date, season);
@@ -264,7 +265,7 @@ function createBlankDayWorkout(
     prevSameDayWorkout?.practiceTime ||
     (isSunday ? 'On Your Own' : isSaturday ? '8:30 – 10:00a' : '3:30 – 5:00p');
   const location =
-    prevSameDayWorkout?.location || (isSunday ? 'OYO' : 'Cathedral Track');
+    prevSameDayWorkout?.location || (isSunday ? 'OYO' : defaultLocation);
   const isOyo = prevSameDayWorkout ? prevSameDayWorkout.isOyo : isSunday;
 
   const workoutCategory: WorkoutCategory = isSunday ? 'Off' : 'Easy / Base Run';
@@ -304,6 +305,7 @@ export function buildDraftWeek(params: {
   season: Season | null;
   seasonWorkouts: Workout[];
   groupIds?: TrainingGroup[];
+  defaultLocation?: string;
 }): WeeklyDraftDay[] {
   const {
     targetMondayIso,
@@ -311,6 +313,7 @@ export function buildDraftWeek(params: {
     season,
     seasonWorkouts,
     groupIds = TRAINING_GROUPS,
+    defaultLocation = 'Track',
   } = params;
   const seasonId = season?.id ?? seasonWorkouts[0]?.seasonId ?? 'season-2027-track';
 
@@ -349,7 +352,8 @@ export function buildDraftWeek(params: {
       targetWeekNum,
       season ? season : { id: seasonId, name: '', sport: 'Track', startDate: targetMondayIso, endDate: targetMondayIso, stateMeetDate: null, preseasonStart: null, inSeasonStart: null, compStartDate: null, postseasonStart: null, finishDate: null, isActive: true },
       prevSameDay,
-      groupIds
+      groupIds,
+      defaultLocation
     );
     return {
       date,

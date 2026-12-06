@@ -18,9 +18,13 @@ function addOneDayCompact(isoDate: string): string {
   return dt.toISOString().slice(0, 10).replace(/-/g, '');
 }
 
-export function generateEventIcs(event: TeamEvent): string {
+export function generateEventIcs(
+  event: TeamEvent,
+  teamName = 'Distance Training Hub'
+): string {
   const startCompact = event.eventDate.replace(/-/g, '');
   const endCompact = addOneDayCompact(event.eventDate);
+  const safeProdTeam = teamName.replace(/[\r\n/]+/g, ' ').trim() || 'Distance Training Hub';
   const descParts = [
     event.busTime ? `Bus: ${event.busTime}` : '',
     event.raceSchedule ? `Schedule: ${event.raceSchedule}` : '',
@@ -31,7 +35,7 @@ export function generateEventIcs(event: TeamEvent): string {
   return [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//Cathedral Distance Hub//Irish XC & Track//EN',
+    `PRODID:-//${safeProdTeam}//Training Schedule//EN`,
     'CALSCALE:GREGORIAN',
     'BEGIN:VEVENT',
     `UID:${event.id}@cathedral-distance-hub`,

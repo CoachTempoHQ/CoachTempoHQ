@@ -67,6 +67,8 @@ interface WeeklyWorkoutPlannerProps {
   planTemplates: PlanTemplate[];
   todayIso: string;
   trainingBands?: TrainingBand[];
+  practiceLocations?: string[];
+  practiceTimes?: string[];
   initialWeekNum?: number | null;
   navNonce?: number;
   onSaveWeekBatch: (workouts: Workout[], label?: string) => void;
@@ -93,6 +95,8 @@ export function WeeklyWorkoutPlanner({
   planTemplates,
   todayIso,
   trainingBands = DEFAULT_TRAINING_BANDS,
+  practiceLocations,
+  practiceTimes,
   initialWeekNum,
   navNonce,
   onSaveWeekBatch,
@@ -163,6 +167,7 @@ export function WeeklyWorkoutPlanner({
       season,
       seasonWorkouts,
       groupIds: bandIds,
+      defaultLocation: practiceLocations?.[0] ?? 'Track',
     });
     setDraftDays(nextDraft);
     setIsDirty(false);
@@ -776,6 +781,8 @@ export function WeeklyWorkoutPlanner({
         open={drawerDayIndex != null}
         day={activeDrawerDay}
         routines={routines}
+        practiceLocations={practiceLocations}
+        practiceTimes={practiceTimes}
         onChangeDay={(updated) => {
           if (drawerDayIndex == null) return;
           updateDayInState(drawerDayIndex, () => updated);

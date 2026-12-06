@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.8.0',
+    date: '2026-12-06',
+    title: 'Multi-Coach Self-Service, Privacy Guards & Road Race VDOT',
+    highlights: [
+      'Added Quick Single Race Result entry + 10K, Half Marathon, Marathon, and 10 Mile VDOT estimation and CSV import.',
+      'Added Local Weather Location lookup, customizable Practice Location & Time presets, and a Season / Training Block Manager inside Settings.',
+      'Added two-way Coach Notes on runner workout logs, private single-runner Invite Codes + email auto-linking, Super-Admin Programs Overview, clean sign-out cache wiping, and lazy-loaded Coach/Settings views.',
+    ],
+  },
+  {
     version: '1.7.0',
     date: '2026-12-06',
     title: 'Team Branding, Coaching Mode & Multi-Coach Workspaces',

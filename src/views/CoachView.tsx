@@ -8,6 +8,7 @@ import {
   CheckCheck,
   Copy,
   KeyRound,
+  MessageSquare,
   Search,
   ShieldAlert,
   Trophy,
@@ -58,11 +59,15 @@ interface CoachViewProps {
   todayIso: string;
   trainingBands?: TrainingBand[];
   coachingMode?: CoachingMode;
+  teamName?: string;
+  practiceLocations?: string[];
+  practiceTimes?: string[];
   isAdmin?: boolean;
   initialSubtab?: CoachSubtab;
   initialPlannerWeek?: number | null;
   navNonce?: number;
   onAcknowledgeInjuries: (logIds: string[]) => void;
+  onSaveCoachFeedback?: (logId: string, feedback: string) => void;
   onSaveTemplate: (tpl: PlanTemplate) => void;
   onSaveWeekBatch: (workouts: Workout[], label?: string) => void;
   onSaveResults: (batch: RaceResult[]) => void;
@@ -88,11 +93,15 @@ export function CoachView({
   todayIso,
   trainingBands = DEFAULT_TRAINING_BANDS,
   coachingMode = 'high_school',
+  teamName,
+  practiceLocations,
+  practiceTimes,
   isAdmin = false,
   initialSubtab,
   initialPlannerWeek,
   navNonce,
   onAcknowledgeInjuries,
+  onSaveCoachFeedback,
   onSaveTemplate,
   onSaveWeekBatch,
   onSaveResults,
@@ -100,6 +109,8 @@ export function CoachView({
   onAddAthlete,
   onSaveInviteCode,
 }: CoachViewProps) {
+  const [editingFeedbackId, setEditingFeedbackId] = useState<string | null>(null);
+  const [feedbackDraft, setFeedbackDraft] = useState('');
   const isAdultMode = coachingMode === 'adult';
   const formatInjuryLabel = (flag: string) =>
     isAdultMode && flag === 'Pain - Need Trainer' ? 'Pain / Injured' : flag;
@@ -169,7 +180,12 @@ export function CoachView({
       workoutLogs,
       events,
       todayIso,
-      season
+      season,
+      {
+        teamName,
+        coachingMode,
+        trainingBands,
+      }
     );
     try {
       await navigator.clipboard.writeText(digest);
@@ -424,44 +440,97 @@ export function CoachView({
                 {filteredLogs.slice(0, 40).map((log) => {
                   const ath = athleteMap.get(log.athleteId);
                   const pill = getBandPillProps(log.trainingGroup, trainingBands);
+                  const isEditingFeedback = editingFeedbackId === log.id;
                   return (
                     <div
                       key={log.id}
-                      className="p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] flex flex-wrap items-center justify-between gap-2"
+                      className="p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] space-y-2"
                     >
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-bold">
-                            {ath?.displayName ?? log.athleteId}
-                          </span>
-                          <span
-                            style={pill.style}
-                            className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${pill.className}`}
-                          >
-                            {getBandDisplayName(log.trainingGroup, trainingBands)}
-                          </span>
-                          <span className="text-xs text-[var(--text-muted)] tabular-nums">
-                            {log.logDate}
-                          </span>
-                        </div>
-                        <p className="text-xs text-[var(--text-secondary)] mt-0.5 tabular-nums">
-                          {formatCompletionLabel(log.completionStatus)}
-                          {log.actualMiles != null ? ` • ${log.actualMiles} mi` : ''}
-                          {log.actualMinutes != null ? ` • ${log.actualMinutes} min` : ''}
-                          {log.rpe != null ? ` • RPE ${log.rpe}/10` : ''}
-                        </p>
-                        {log.notes && (
-                          <p className="text-xs text-[var(--text-muted)] italic mt-0.5">
-                            {log.notes}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm font-bold">
+                              {ath?.displayName ?? log.athleteId}
+                            </span>
+                            <span
+                              style={pill.style}
+                              className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${pill.className}`}
+                            >
+                              {getBandDisplayName(log.trainingGroup, trainingBands)}
+                            </span>
+                            <span className="text-xs text-[var(--text-muted)] tabular-nums">
+                              {log.logDate}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[var(--text-secondary)] mt-0.5 tabular-nums">
+                            {formatCompletionLabel(log.completionStatus)}
+                            {log.actualMiles != null ? ` • ${log.actualMiles} mi` : ''}
+                            {log.actualMinutes != null ? ` • ${log.actualMinutes} min` : ''}
+                            {log.rpe != null ? ` • RPE ${log.rpe}/10` : ''}
                           </p>
-                        )}
+                          {log.notes && (
+                            <p className="text-xs text-[var(--text-muted)] italic mt-0.5">
+                              {log.notes}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          {log.injuryFlag !== 'None' && (
+                            <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full bg-[var(--rose-soft)] text-[var(--rose)]">
+                              <AlertTriangle className="w-3.5 h-3.5" />
+                              {formatInjuryLabel(log.injuryFlag)}
+                            </span>
+                          )}
+                          {onSaveCoachFeedback && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isEditingFeedback) {
+                                  setEditingFeedbackId(null);
+                                } else {
+                                  setEditingFeedbackId(log.id);
+                                  setFeedbackDraft(log.coachFeedback ?? '');
+                                }
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs font-semibold hover:border-[var(--brand-accent)]"
+                            >
+                              <MessageSquare className="w-3 h-3 text-[var(--brand-accent)]" />
+                              {log.coachFeedback ? 'Edit Note' : 'Add Note'}
+                            </button>
+                          )}
+                        </div>
                       </div>
 
-                      {log.injuryFlag !== 'None' && (
-                        <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full bg-[var(--rose-soft)] text-[var(--rose)]">
-                          <AlertTriangle className="w-3.5 h-3.5" />
-                          {formatInjuryLabel(log.injuryFlag)}
-                        </span>
+                      {log.coachFeedback && !isEditingFeedback && (
+                        <div className="rounded-lg bg-[var(--gold-soft)] border border-[var(--brand-accent)]/35 px-2.5 py-1.5 text-xs">
+                          <span className="font-bold uppercase tracking-wide text-[10px] text-[var(--brand-accent)] mr-1.5">
+                            Coach Note:
+                          </span>
+                          {log.coachFeedback}
+                        </div>
+                      )}
+
+                      {isEditingFeedback && onSaveCoachFeedback && (
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          <input
+                            type="text"
+                            value={feedbackDraft}
+                            onChange={(e) => setFeedbackDraft(e.target.value)}
+                            placeholder="Write quick encouragement or pacing feedback..."
+                            className="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onSaveCoachFeedback(log.id, feedbackDraft.trim());
+                              setEditingFeedbackId(null);
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold"
+                          >
+                            Save Note
+                          </button>
+                        </div>
                       )}
                     </div>
                   );
@@ -527,6 +596,8 @@ export function CoachView({
             planTemplates={planTemplates}
             todayIso={todayIso}
             trainingBands={trainingBands}
+            practiceLocations={practiceLocations}
+            practiceTimes={practiceTimes}
             initialWeekNum={initialPlannerWeek}
             navNonce={navNonce}
             onSaveWeekBatch={onSaveWeekBatch}
@@ -543,6 +614,7 @@ export function CoachView({
           vdotTable={vdotTable}
           seasonId={activeSeasonId ?? season?.id ?? 'season-2027-track'}
           todayIso={todayIso}
+          coachingMode={coachingMode}
           onSaveResults={onSaveResults}
         />
       )}

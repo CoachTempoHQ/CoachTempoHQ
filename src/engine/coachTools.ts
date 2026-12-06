@@ -1,20 +1,21 @@
 import type {
   Athlete,
+  CoachingMode,
   CompletionStatus,
   InjuryFlag,
   PaceZone,
-  PlanTemplate,
   RaceResult,
   Season,
   TeamEvent,
+  TrainingBand,
   VdotEntry,
   Workout,
   WorkoutLog,
 } from '../types/domain';
-import { computeSeasonPhase } from './schedule';
 import {
   computeCustomSplit,
   computeWorkoutSplitText,
+  deriveRoadRaceTimesAndPaces,
   formatSeconds,
   getVdotEntry,
   parseTimeToSeconds,
@@ -186,11 +187,25 @@ export function estimateVdotFromRaceTime(
   let bestDiff = Infinity;
 
   for (const row of vdotTable) {
+    const road = deriveRoadRaceTimesAndPaces(row);
     let refSec = row.race5kSec;
-    if (distLower.includes('3200')) refSec = row.race3200mSec;
-    else if (distLower.includes('mile')) refSec = row.race1600mSec * 1.00584;
-    else if (distLower.includes('1600')) refSec = row.race1600mSec;
-    else if (distLower.includes('800')) refSec = row.race800mSec;
+    if (distLower.includes('marathon') && !distLower.includes('half')) {
+      refSec = road.raceMarathonSec;
+    } else if (distLower.includes('half') || distLower.includes('13.1')) {
+      refSec = road.raceHalfSec;
+    } else if (distLower.includes('10k') || distLower.includes('10,000')) {
+      refSec = road.race10kSec;
+    } else if (distLower.includes('10 mile') || distLower.includes('10 mi')) {
+      refSec = Math.round(row.race5kSec * Math.pow(16.0934 / 5, 1.06));
+    } else if (distLower.includes('3200')) {
+      refSec = row.race3200mSec;
+    } else if (distLower.includes('mile')) {
+      refSec = row.race1600mSec * 1.00584;
+    } else if (distLower.includes('1600')) {
+      refSec = row.race1600mSec;
+    } else if (distLower.includes('800')) {
+      refSec = row.race800mSec;
+    }
 
     const diff = Math.abs(refSec - timeSeconds);
     if (diff < bestDiff) {
@@ -309,10 +324,18 @@ export function generateWeeklyTeamDigest(
   logs: WorkoutLog[],
   events: TeamEvent[],
   todayIso: string,
-  season: Season | null
+  season: Season | null,
+  options?: {
+    teamName?: string;
+    coachingMode?: CoachingMode;
+    trainingBands?: TrainingBand[];
+  }
 ): string {
   const endWeekIso = addDaysIso(todayIso, 6);
   const start7dIso = addDaysIso(todayIso, -6);
+  const isAdult = options?.coachingMode === 'adult';
+  const programLabel = options?.teamName?.trim() || 'Cathedral Irish Distance';
+  const leadGroupKey = options?.trainingBands?.[0]?.id ?? 'Blue';
 
   const upcomingWorkouts = workouts
     .filter((w) => w.workoutDate >= todayIso && w.workoutDate <= endWeekIso)
@@ -332,8 +355,8 @@ export function generateWeeklyTeamDigest(
   ).length;
 
   const lines: string[] = [
-    `Cathedral Irish Distance — Weekly Team Digest (${season?.name ?? 'Season'})`,
-    `As of ${todayIso} • Logged last 7 days: ${loggedAthletes}/${activeCount} athletes (${total7dMiles} team mi) • Open soreness alerts: ${unackedAlerts}`,
+    `${programLabel} — Weekly ${isAdult ? 'Coaching' : 'Team'} Digest (${season?.name ?? 'Season'})`,
+    `As of ${todayIso} • Logged last 7 days: ${loggedAthletes}/${activeCount} ${isAdult ? 'runners' : 'athletes'} (${total7dMiles} total mi) • Open soreness alerts: ${unackedAlerts}`,
     '',
     'UPCOMING SCHEDULE:',
   ];
@@ -341,54 +364,41 @@ export function generateWeeklyTeamDigest(
   if (upcomingWorkouts.length === 0) {
     lines.push('- No workouts published for the next 7 days.');
   } else {
+    const athleteMap = new Map<string, string>();
+    for (const a of athletes) athleteMap.set(a.id, a.displayName);
+
     for (const w of upcomingWorkouts) {
-      const rx = w.groupPrescriptions.Blue?.title || w.workoutCategory;
-      const where = w.isOyo ? 'OYO' : `${w.practiceTime || 'TBD'} @ ${w.location || 'Cathedral'}`;
-      lines.push(`- ${w.workoutDate}: ${w.workoutCategory} (${rx}) [${where}]`);
+      const rx =
+        w.groupPrescriptions[leadGroupKey]?.title ||
+        w.groupPrescriptions.Individual?.title ||
+        Object.values(w.groupPrescriptions).find((v) => v?.title)?.title ||
+        w.workoutCategory;
+      if (isAdult && w.athleteId) {
+        const who = athleteMap.get(w.athleteId) ?? 'Runner';
+        lines.push(`- ${w.workoutDate} (${who}): ${w.workoutCategory} (${rx})`);
+      } else {
+        const where = w.isOyo
+          ? 'OYO'
+          : `${w.practiceTime || 'TBD'} @ ${w.location || programLabel}`;
+        lines.push(`- ${w.workoutDate}: ${w.workoutCategory} (${rx}) [${where}]`);
+      }
     }
   }
 
   if (upcomingEvents.length > 0) {
-    lines.push('', 'UPCOMING MEETS & EVENTS:');
+    lines.push('', isAdult ? 'UPCOMING GOAL RACES:' : 'UPCOMING MEETS & EVENTS:');
     for (const e of upcomingEvents) {
-      lines.push(
-        `- ${e.eventDate}: ${e.title} @ ${e.location || 'TBD'}${e.busTime ? ` • Bus ${e.busTime}` : ''}`
-      );
+      if (isAdult) {
+        lines.push(
+          `- ${e.eventDate}: ${e.title}${e.raceDistance ? ` (${e.raceDistance})` : ''}${e.goalTime ? ` • Goal ${e.goalTime}` : ''}${e.location ? ` @ ${e.location}` : ''}`
+        );
+      } else {
+        lines.push(
+          `- ${e.eventDate}: ${e.title} @ ${e.location || 'TBD'}${e.busTime ? ` • Bus ${e.busTime}` : ''}`
+        );
+      }
     }
   }
 
   return lines.join('\n');
-}
-
-export function instantiateTemplateToWorkouts(
-  template: PlanTemplate,
-  startDateIso: string,
-  season: Season | null,
-  seasonId: string,
-  startWeekNum: number
-): Workout[] {
-  return template.days.map((day) => {
-    const workoutDate = addDaysIso(startDateIso, day.dayOffset);
-    const weekNum = startWeekNum + Math.floor(day.dayOffset / 7);
-    const { phase } = computeSeasonPhase(workoutDate, season);
-    return {
-      id: `W-${workoutDate}`,
-      workoutDate,
-      seasonId,
-      weekNum,
-      phase,
-      practiceTime: day.practiceTime,
-      location: day.location,
-      isOyo: day.isOyo,
-      workoutCategory: day.workoutCategory,
-      primaryPaceZone: day.primaryPaceZone,
-      repDistanceM: day.repDistanceM,
-      groupPrescriptions: day.groupPrescriptions,
-      structuredSteps: day.structuredSteps,
-      stridesRx: day.stridesRx,
-      routines: day.routines,
-      customAthletePaces: {},
-      coachNotes: day.coachNotes,
-    };
-  });
 }

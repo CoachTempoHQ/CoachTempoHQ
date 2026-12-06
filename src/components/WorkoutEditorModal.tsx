@@ -50,6 +50,8 @@ interface WorkoutEditorModalProps {
   defaultWeekNum: number;
   trainingBands?: TrainingBand[];
   coachingMode?: CoachingMode;
+  practiceLocations?: string[];
+  practiceTimes?: string[];
   onClose: () => void;
   onSave: (workout: Workout) => void;
 }
@@ -65,10 +67,14 @@ export function WorkoutEditorModal({
   defaultWeekNum,
   trainingBands = DEFAULT_TRAINING_BANDS,
   coachingMode = 'high_school',
+  practiceLocations,
+  practiceTimes,
   onClose,
   onSave,
 }: WorkoutEditorModalProps) {
   const isAdult = coachingMode === 'adult';
+  const defaultLoc = practiceLocations?.[0] ?? 'Track';
+  const defaultTime = practiceTimes?.[0] ?? '3:30 – 5:00p';
   const leaderId = isAdult ? 'Individual' : trainingBands[0]?.id ?? 'Blue';
   const leaderName = isAdult ? 'Individual' : getBandDisplayName(leaderId, trainingBands);
   const allGroupTabs: AnyTrainingGroup[] = isAdult
@@ -88,8 +94,8 @@ export function WorkoutEditorModal({
         seasonId,
         weekNum: defaultWeekNum,
         phase: computeSeasonPhase(defaultDate, season).phase,
-        practiceTime: isAdult ? '' : '3:30 – 5:00p',
-        location: isAdult ? '' : 'Cathedral Track',
+        practiceTime: isAdult ? '' : defaultTime,
+        location: isAdult ? '' : defaultLoc,
         isOyo: false,
         workoutCategory: 'Easy / Base Run',
         primaryPaceZone: 'Easy',
@@ -103,7 +109,7 @@ export function WorkoutEditorModal({
       });
     }
     setActiveGroupTab(leaderId);
-  }, [open, initialWorkout, defaultDate, defaultWeekNum, season, seasonId, leaderId]);
+  }, [open, initialWorkout, defaultDate, defaultWeekNum, season, seasonId, leaderId, isAdult, defaultTime, defaultLoc]);
 
   if (!open || !draft) return null;
 
@@ -284,8 +290,8 @@ export function WorkoutEditorModal({
                     setDraft({
                       ...draft,
                       isOyo: e.target.checked,
-                      practiceTime: e.target.checked ? 'On Your Own' : '3:30 – 5:00p',
-                      location: e.target.checked ? 'OYO' : 'Cathedral Track',
+                      practiceTime: e.target.checked ? 'On Your Own' : defaultTime,
+                      location: e.target.checked ? 'OYO' : defaultLoc,
                     })
                   }
                 />

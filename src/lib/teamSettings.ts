@@ -25,6 +25,38 @@ export const ADULT_COHORT_PRESETS: TrainingBand[] = [
   { id: 'BaseFitness', name: 'Base / Fitness', color: '#F97316' },
 ];
 
+export const DEFAULT_PRACTICE_LOCATIONS: string[] = [
+  'Track',
+  'Campus / School',
+  'Local Park',
+  'Trail Loop',
+  'OYO',
+  'Meet Venue',
+];
+
+export const CATHEDRAL_PRACTICE_LOCATIONS: string[] = [
+  'Cathedral Track',
+  'Cathedral / Campus',
+  'Fort Harrison',
+  'Holliday Park',
+  'Broad Ripple / Monon',
+  'Fall Creek Trail',
+  'Northview',
+  'OYO',
+  'Meet Venue',
+];
+
+export const DEFAULT_PRACTICE_TIMES: string[] = [
+  '3:30 – 5:00p',
+  '3:45 – 5:15p',
+  '6:30 – 8:00a',
+  '7:00 – 8:30a',
+  '8:00 – 9:30a',
+  '8:30 – 10:00a',
+  'On Your Own',
+  'Meet Schedule',
+];
+
 export const DEFAULT_TEAM_SETTINGS: TeamSettings = {
   programId: 'cathedral',
   coachingMode: 'high_school',
@@ -36,6 +68,11 @@ export const DEFAULT_TEAM_SETTINGS: TeamSettings = {
   logoIcon: 'Award',
   logoDataUrl: null,
   trainingBands: DEFAULT_TRAINING_BANDS.map((b) => ({ ...b })),
+  weatherLabel: 'Indianapolis, IN',
+  weatherLat: 39.8528,
+  weatherLon: -86.0853,
+  practiceLocations: [...CATHEDRAL_PRACTICE_LOCATIONS],
+  practiceTimes: [...DEFAULT_PRACTICE_TIMES],
 };
 
 export interface BrandColorPreset {
@@ -84,7 +121,7 @@ export function normalizeHexColor(input: string | undefined | null, fallback: st
   return fallback.toUpperCase();
 }
 
-export function hexToRgb(hex: string): { r: number; g: number; b: number } {
+function hexToRgb(hex: string): { r: number; g: number; b: number } {
   const normalized = normalizeHexColor(hex, '#0B1D3A');
   const raw = normalized.slice(1);
   return {
@@ -205,6 +242,43 @@ export function sanitizeTeamSettings(
       ? raw.programId.trim()
       : 'cathedral';
 
+  const cleanList = (arr: unknown, fallback: string[]): string[] => {
+    if (!Array.isArray(arr)) return [...fallback];
+    const items = arr
+      .map((v) => (typeof v === 'string' ? v.trim() : ''))
+      .filter(Boolean);
+    return items.length > 0 ? Array.from(new Set(items)) : [...fallback];
+  };
+
+  const defaultLocs =
+    programId === 'cathedral' ? CATHEDRAL_PRACTICE_LOCATIONS : DEFAULT_PRACTICE_LOCATIONS;
+
+  const weatherLabel =
+    typeof raw.weatherLabel === 'string' && raw.weatherLabel.trim()
+      ? raw.weatherLabel.trim()
+      : programId === 'cathedral'
+        ? DEFAULT_TEAM_SETTINGS.weatherLabel
+        : '';
+
+  const validCoord = (val: unknown, min: number, max: number): number | null => {
+    if (typeof val !== 'number' || !Number.isFinite(val)) return null;
+    return val >= min && val <= max ? Math.round(val * 10000) / 10000 : null;
+  };
+
+  const weatherLat =
+    raw.weatherLat !== undefined
+      ? validCoord(raw.weatherLat, -90, 90)
+      : programId === 'cathedral'
+        ? DEFAULT_TEAM_SETTINGS.weatherLat ?? null
+        : null;
+
+  const weatherLon =
+    raw.weatherLon !== undefined
+      ? validCoord(raw.weatherLon, -180, 180)
+      : programId === 'cathedral'
+        ? DEFAULT_TEAM_SETTINGS.weatherLon ?? null
+        : null;
+
   return {
     programId,
     coachingMode,
@@ -219,6 +293,11 @@ export function sanitizeTeamSettings(
       trainingBands.length > 0
         ? trainingBands
         : DEFAULT_TRAINING_BANDS.map((b) => ({ ...b })),
+    weatherLabel,
+    weatherLat,
+    weatherLon,
+    practiceLocations: cleanList(raw.practiceLocations, defaultLocs),
+    practiceTimes: cleanList(raw.practiceTimes, DEFAULT_PRACTICE_TIMES),
     ...(typeof raw.updatedAt === 'string' ? { updatedAt: raw.updatedAt } : {}),
   };
 }
@@ -233,7 +312,9 @@ export function applyTeamBrandingToDom(settings: TeamSettings): void {
   root.style.setProperty('--brand-on-accent', getContrastTextColor(settings.accentColor));
 
   if (settings.teamName) {
-    document.title = settings.teamName;
+    document.title = settings.teamSubtitle
+      ? `${settings.teamName} — ${settings.teamSubtitle}`
+      : settings.teamName;
   }
   const themeMeta = document.querySelector('meta[name="theme-color"]');
   if (themeMeta) {

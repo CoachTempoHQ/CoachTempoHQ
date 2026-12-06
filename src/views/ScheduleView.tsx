@@ -490,6 +490,15 @@ export function ScheduleView({
                     </button>
                   </div>
                 </div>
+
+                {existingLog?.coachFeedback && (
+                  <div className="rounded-xl bg-[var(--gold-soft)] border border-[var(--brand-accent)]/40 px-3 py-2 text-xs text-[var(--text-primary)]">
+                    <span className="font-bold uppercase tracking-wide text-[10px] text-[var(--brand-accent)] mr-1.5">
+                      Coach Note:
+                    </span>
+                    {existingLog.coachFeedback}
+                  </div>
+                )}
               </article>
             );
           })}

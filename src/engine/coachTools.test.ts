@@ -4,11 +4,10 @@ import {
   buildTracksideSplitRows,
   estimateVdotFromRaceTime,
   generateWeeklyTeamDigest,
-  instantiateTemplateToWorkouts,
   parseBatchMeetResultsCsv,
 } from './coachTools';
 import { buildDemoDataset } from '../data/demoSeed';
-import type { Athlete, PlanTemplate, WorkoutLog } from '../types/domain';
+import type { Athlete, WorkoutLog } from '../types/domain';
 
 describe('coachTools engine', () => {
   const demo = buildDemoDataset();
@@ -209,60 +208,16 @@ describe('coachTools engine', () => {
     expect(res.unmatched[0].line).toContain('Unknown Kid');
   });
 
-  it('instantiates a plan template starting on a target date', () => {
-    const tpl: PlanTemplate = {
-      id: 'TPL-TEST',
-      name: 'Sample Week',
-      sport: 'Track',
-      durationWeeks: 1,
-      updatedAt: '2026-12-01T00:00:00Z',
-      days: [
-        {
-          dayOffset: 0,
-          workoutCategory: 'Easy / Base Run',
-          primaryPaceZone: 'Easy',
-          repDistanceM: null,
-          isOyo: false,
-          practiceTime: '3:30 PM',
-          location: 'Cathedral',
-          groupPrescriptions: demo.workouts[0].groupPrescriptions,
-          structuredSteps: [],
-          routines: ['CORE'],
-          coachNotes: '',
-          stridesRx: '4x20s',
-        },
-        {
-          dayOffset: 3,
-          workoutCategory: 'Intervals',
-          primaryPaceZone: 'vVO2_1K',
-          repDistanceM: 800,
-          isOyo: false,
-          practiceTime: '3:30 PM',
-          location: 'Track',
-          groupPrescriptions: demo.workouts[0].groupPrescriptions,
-          structuredSteps: [],
-          routines: [],
-          coachNotes: 'Fast',
-          stridesRx: '',
-        },
-      ],
-    };
-
-    const workouts = instantiateTemplateToWorkouts(
-      tpl,
-      '2027-03-08',
-      demo.seasons[0],
-      demo.seasons[0].id,
-      5
-    );
-    expect(workouts).toHaveLength(2);
-    expect(workouts[0].workoutDate).toBe('2027-03-08');
-    expect(workouts[0].weekNum).toBe(5);
-    expect(workouts[1].workoutDate).toBe('2027-03-11');
-    expect(workouts[1].weekNum).toBe(5);
+  it('estimates VDOT for road distances (10K, Half Marathon, Marathon, 10 Mile)', () => {
+    const vdot10k = estimateVdotFromRaceTime('10K', 2400, demo.vdotTable);
+    const vdotHalf = estimateVdotFromRaceTime('Half Marathon', 5400, demo.vdotTable);
+    const vdotFull = estimateVdotFromRaceTime('Marathon', 11400, demo.vdotTable);
+    expect(vdot10k).toBeGreaterThanOrEqual(45);
+    expect(vdotHalf).toBeGreaterThanOrEqual(45);
+    expect(vdotFull).toBeGreaterThanOrEqual(45);
   });
 
-  it('generates weekly team digest text with alerts and schedule summary', () => {
+  it('generates weekly team digest with custom program name & Adult 1-on-1 formatting', () => {
     const digest = generateWeeklyTeamDigest(
       sampleAthletes,
       demo.workouts,
@@ -273,5 +228,23 @@ describe('coachTools engine', () => {
     );
     expect(digest).toContain('Cathedral Irish Distance — Weekly Team Digest');
     expect(digest).toContain('UPCOMING SCHEDULE:');
+
+    const adultAthletes = demo.athletes.filter((a) => a.programId === 'demo-adult-coach');
+    const adultWorkouts = demo.workouts.filter((w) => w.programId === 'demo-adult-coach');
+    const adultLogs = demo.workoutLogs.filter((l) => l.programId === 'demo-adult-coach');
+    const adultEvents = demo.events.filter((e) => e.programId === 'demo-adult-coach');
+    const adultSeason =
+      demo.seasons.find((s) => s.programId === 'demo-adult-coach') ?? demo.seasons[0];
+    const adultDigest = generateWeeklyTeamDigest(
+      adultAthletes,
+      adultWorkouts,
+      adultLogs,
+      adultEvents,
+      demo.workouts[0]?.workoutDate ?? '2026-12-04',
+      adultSeason,
+      { teamName: 'Summit Endurance Coaching', coachingMode: 'adult' }
+    );
+    expect(adultDigest).toContain('Summit Endurance Coaching — Weekly Coaching Digest');
+    expect(adultDigest).not.toContain('Cathedral');
   });
 });
