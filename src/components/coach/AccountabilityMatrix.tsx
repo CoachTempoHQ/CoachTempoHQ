@@ -1,21 +1,26 @@
 import { useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, ClipboardCheck } from 'lucide-react';
-import type { Athlete, WorkoutLog } from '../../types/domain';
-import { TRAINING_GROUPS } from '../../engine/schedule';
+import type { Athlete, CoachingMode, TrainingBand, WorkoutLog } from '../../types/domain';
 import { buildAccountabilityMatrix } from '../../engine/coachTools';
-import { getGroupPillClasses } from '../../lib/groupColors';
+import { getBandDisplayName, getBandPillProps } from '../../lib/groupColors';
+import { DEFAULT_TRAINING_BANDS } from '../../lib/teamSettings';
 
 interface AccountabilityMatrixProps {
   athletes: Athlete[];
   workoutLogs: WorkoutLog[];
   todayIso: string;
+  trainingBands?: TrainingBand[];
+  coachingMode?: CoachingMode;
 }
 
 export function AccountabilityMatrix({
   athletes,
   workoutLogs,
   todayIso,
+  trainingBands = DEFAULT_TRAINING_BANDS,
+  coachingMode = 'high_school',
 }: AccountabilityMatrixProps) {
+  const isAdultMode = coachingMode === 'adult';
   const [genderFilter, setGenderFilter] = useState<'ALL' | 'F' | 'M'>('ALL');
   const [groupFilter, setGroupFilter] = useState<string>('ALL');
 
@@ -37,7 +42,7 @@ export function AccountabilityMatrix({
     <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <ClipboardCheck className="w-4 h-4 text-[#C8A951]" />
+          <ClipboardCheck className="w-4 h-4 text-[var(--brand-accent)]" />
           <h3 className="text-sm font-bold uppercase tracking-wide">
             7-Day Accountability &amp; Mileage Matrix ({visibleRows.length})
           </h3>
@@ -51,11 +56,11 @@ export function AccountabilityMatrix({
               onClick={() => setGenderFilter(g)}
               className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${
                 genderFilter === g
-                  ? 'bg-[#0B1D3A] text-white border-[#0B1D3A]'
+                  ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-[var(--brand-primary)]'
                   : 'bg-[var(--bg-input)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
               }`}
             >
-              {g === 'ALL' ? 'All' : g === 'F' ? 'Girls' : 'Boys'}
+              {g === 'ALL' ? 'All' : g === 'F' ? (isAdultMode ? 'Women' : 'Girls') : (isAdultMode ? 'Men' : 'Boys')}
             </button>
           ))}
 
@@ -64,10 +69,10 @@ export function AccountabilityMatrix({
             onChange={(e) => setGroupFilter(e.target.value)}
             className="px-2.5 py-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold"
           >
-            <option value="ALL">All Groups</option>
-            {TRAINING_GROUPS.map((grp) => (
-              <option key={grp} value={grp}>
-                {grp}
+            <option value="ALL">{isAdultMode ? 'All Cohorts' : 'All Groups'}</option>
+            {trainingBands.map((band) => (
+              <option key={band.id} value={band.id}>
+                {band.name}
               </option>
             ))}
           </select>
@@ -89,16 +94,17 @@ export function AccountabilityMatrix({
             </tr>
           </thead>
           <tbody className="divide-y divide-[var(--border-subtle)]">
-            {visibleRows.map((row) => (
+            {visibleRows.map((row) => {
+              const pill = getBandPillProps(row.athlete.trainingGroup, trainingBands);
+              return (
               <tr key={row.athlete.id}>
                 <td className="py-2 pr-3 whitespace-nowrap">
                   <span className="font-semibold">{row.athlete.displayName}</span>{' '}
                   <span
-                    className={`inline-block px-1.5 py-0.2 rounded-full border text-[10px] font-bold ${getGroupPillClasses(
-                      row.athlete.trainingGroup
-                    )}`}
+                    style={pill.style}
+                    className={`inline-block px-1.5 py-0.2 rounded-full border text-[10px] font-bold ${pill.className}`}
                   >
-                    {row.athlete.trainingGroup}
+                    {getBandDisplayName(row.athlete.trainingGroup, trainingBands)}
                   </span>
                 </td>
                 {row.cells.map((cell) => (
@@ -134,7 +140,8 @@ export function AccountabilityMatrix({
                   {row.prev7dMiles}
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>

@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.7.0',
+    date: '2026-12-06',
+    title: 'Team Branding, Coaching Mode & Multi-Coach Workspaces',
+    highlights: [
+      'Added a dedicated Settings page (gear icon) to customize team/company name, brand colors, emblem or uploaded logo, light/dark theme, and custom Training Color Bands / Cohorts.',
+      'Added High School Team vs. Adult / Private 1-on-1 Coaching Mode: Adult mode enables individualized runner weekly plans, an All-Runners Overview matrix, Miles/Minutes Easy & Long toggles, Half/Marathon pace zones & road equivalencies, and personal Goal Races.',
+      'Added Coach-Fenced Multi-Tenant Workspaces (program_id) so outside High School and private coaches operate in isolated workspaces onboarded via coach setup codes or direct athlete adds.',
+    ],
+  },
+  {
     version: '1.6.0',
     date: '2026-12-06',
     title: 'Sortable & Sliceable Roster Manager',

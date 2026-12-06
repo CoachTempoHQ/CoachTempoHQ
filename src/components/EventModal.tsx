@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { CalendarPlus, Users, X } from 'lucide-react';
-import type { Athlete, TeamEvent } from '../types/domain';
+import type { Athlete, CoachingMode, TeamEvent } from '../types/domain';
 import { INDOOR_TRACK_EVENTS, OUTDOOR_TRACK_EVENTS, XC_MEET_EVENTS } from '../engine/meets';
+import { ADULT_RACE_DISTANCES } from '../engine/cellFormatter';
 
 interface EventModalProps {
   open: boolean;
@@ -9,6 +10,9 @@ interface EventModalProps {
   initialEvent: TeamEvent | null;
   athletes: Athlete[];
   defaultDate: string;
+  coachingMode?: CoachingMode;
+  currentAthleteId?: string | null;
+  isCoach?: boolean;
   onClose: () => void;
   onSave: (event: TeamEvent) => void;
 }
@@ -21,9 +25,13 @@ export function EventModal({
   initialEvent,
   athletes,
   defaultDate,
+  coachingMode = 'high_school',
+  currentAthleteId,
+  isCoach = true,
   onClose,
   onSave,
 }: EventModalProps) {
+  const isAdult = coachingMode === 'adult';
   const [draft, setDraft] = useState<TeamEvent | null>(null);
   const [activeRelaySlot, setActiveRelaySlot] = useState<string>('Girls 4x800m');
 
@@ -35,20 +43,23 @@ export function EventModal({
       setDraft({
         id: `EVT-${defaultDate}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
         seasonId,
+        athleteId: isAdult ? (isCoach ? athletes[0]?.id ?? null : currentAthleteId ?? null) : null,
         eventDate: defaultDate,
         eventType: 'Meet',
         title: '',
+        raceDistance: isAdult ? 'Half Marathon' : '',
+        goalTime: '',
         location: '',
         busTime: '',
         raceSchedule: '',
         isIndoor: false,
-        eventsOffered: ['3200m', '1600m', '800m', '4x800m'],
+        eventsOffered: isAdult ? [] : ['3200m', '1600m', '800m', '4x800m'],
         relayRosters: {},
         notes: '',
       });
     }
     setActiveRelaySlot('Girls 4x800m');
-  }, [open, initialEvent, seasonId, defaultDate]);
+  }, [open, initialEvent, seasonId, defaultDate, isAdult, isCoach, athletes, currentAthleteId]);
 
   if (!open || !draft) return null;
 
@@ -102,15 +113,19 @@ export function EventModal({
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-2xl max-h-[92vh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-[var(--bg-card)] border border-[var(--border-subtle)] shadow-2xl overflow-hidden"
       >
-        <div className="flex items-center justify-between px-5 py-4 bg-[#0B1D3A] text-white border-b-2 border-[#C8A951]">
+        <div className="flex items-center justify-between px-5 py-4 bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-b-2 border-[var(--brand-accent)]">
           <div className="flex items-center gap-2">
-            <CalendarPlus className="w-5 h-5 text-[#C8A951]" />
+            <CalendarPlus className="w-5 h-5 text-[var(--brand-accent)]" />
             <div>
-              <span className="text-[11px] uppercase tracking-wider text-[#C8A951] font-semibold">
-                Meet &amp; Team Event Editor
+              <span className="text-[11px] uppercase tracking-wider text-[var(--brand-accent)] font-semibold">
+                {isAdult ? 'Goal Race Editor' : 'Meet & Team Event Editor'}
               </span>
               <h3 className="text-base font-bold">
-                {initialEvent ? initialEvent.title : 'Create New Meet or Event'}
+                {initialEvent
+                  ? initialEvent.title
+                  : isAdult
+                    ? 'Add Goal Race'
+                    : 'Create New Meet or Event'}
               </h3>
             </div>
           </div>
@@ -125,6 +140,104 @@ export function EventModal({
         </div>
 
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
+          {isAdult ? (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {isCoach && (
+                  <div>
+                    <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+                      Runner
+                    </label>
+                    <select
+                      value={draft.athleteId ?? ''}
+                      onChange={(e) => setDraft({ ...draft, athleteId: e.target.value || null })}
+                      className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm"
+                    >
+                      <option value="">All Runners (Shared Race)</option>
+                      {activeAthletes.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.displayName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+                    Race Date
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={draft.eventDate}
+                    onChange={(e) => setDraft({ ...draft, eventDate: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+                    Race Name
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={draft.title}
+                    onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+                    placeholder="e.g. Carmel Marathon"
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+                    Distance
+                  </label>
+                  <select
+                    value={draft.raceDistance || 'Half Marathon'}
+                    onChange={(e) => setDraft({ ...draft, raceDistance: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm"
+                  >
+                    {ADULT_RACE_DISTANCES.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+                    Goal Finish Time (optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={draft.goalTime ?? ''}
+                    onChange={(e) => setDraft({ ...draft, goalTime: e.target.value })}
+                    placeholder="e.g. 3:12:00 or 1:28:30"
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+                    City / Location
+                  </label>
+                  <input
+                    type="text"
+                    value={draft.location}
+                    onChange={(e) => setDraft({ ...draft, location: e.target.value })}
+                    placeholder="e.g. Indianapolis, IN"
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm"
+                  />
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
@@ -246,7 +359,7 @@ export function EventModal({
                         onClick={() => toggleOffered(evt)}
                         className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${
                           active
-                            ? 'bg-[#0B1D3A] text-white border-[#0B1D3A]'
+                            ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-[var(--brand-primary)]'
                             : 'bg-[var(--bg-input)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
                         }`}
                       >
@@ -260,7 +373,7 @@ export function EventModal({
               <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-3.5 space-y-2.5">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="inline-flex items-center gap-1 text-xs font-bold text-[var(--text-secondary)] mr-1">
-                    <Users className="w-3.5 h-3.5 text-[#C8A951]" /> Relay Builder:
+                    <Users className="w-3.5 h-3.5 text-[var(--brand-accent)]" /> Relay Builder:
                   </span>
                   {RELAY_SLOTS.map((slot) => (
                     <button
@@ -269,7 +382,7 @@ export function EventModal({
                       onClick={() => setActiveRelaySlot(slot)}
                       className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${
                         activeRelaySlot === slot
-                          ? 'bg-[#C8A951] text-[#0B1D3A] border-[#C8A951]'
+                          ? 'bg-[var(--brand-accent)] text-[var(--brand-on-accent)] border-[var(--brand-accent)]'
                           : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
                       }`}
                     >
@@ -289,7 +402,7 @@ export function EventModal({
                         onClick={() => toggleRelayAthlete(a.id)}
                         className={`px-2.5 py-1.5 rounded-lg text-xs text-left border truncate ${
                           picked
-                            ? 'bg-[var(--gold-soft)] border-[#C8A951] font-bold'
+                            ? 'bg-[var(--gold-soft)] border-[var(--brand-accent)] font-bold'
                             : 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
                         }`}
                       >
@@ -302,10 +415,12 @@ export function EventModal({
               </div>
             </>
           )}
+            </>
+          )}
 
           <div>
             <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
-              Details &amp; Parent Notes
+              {isAdult ? 'Race Strategy & Notes' : 'Details & Parent Notes'}
             </label>
             <textarea
               rows={2}
@@ -326,9 +441,9 @@ export function EventModal({
           </button>
           <button
             type="submit"
-            className="flex-[2] py-2.5 rounded-xl bg-[#0B1D3A] text-white text-sm font-semibold hover:opacity-95"
+            className="flex-[2] py-2.5 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-sm font-semibold hover:opacity-95"
           >
-            Save Event
+            Save {isAdult ? 'Goal Race' : 'Event'}
           </button>
         </div>
       </form>

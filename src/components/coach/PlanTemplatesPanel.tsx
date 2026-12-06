@@ -90,7 +90,7 @@ export function PlanTemplatesPanel({
         className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3"
       >
         <div className="flex items-center gap-2">
-          <Save className="w-4 h-4 text-[#C8A951]" />
+          <Save className="w-4 h-4 text-[var(--brand-accent)]" />
           <h3 className="text-sm font-bold uppercase tracking-wide">
             Save Existing Week as Reusable Template
           </h3>
@@ -121,7 +121,7 @@ export function PlanTemplatesPanel({
         <button
           type="submit"
           disabled={weeks.length === 0}
-          className="px-4 py-2 rounded-xl bg-[#0B1D3A] text-white text-xs font-bold disabled:opacity-50"
+          className="px-4 py-2 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold disabled:opacity-50"
         >
           Save Week {sourceWeek} Template
         </button>
@@ -130,7 +130,7 @@ export function PlanTemplatesPanel({
       <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-bold uppercase tracking-wide flex items-center gap-2">
-            <CalendarRange className="w-4 h-4 text-[#C8A951]" />
+            <CalendarRange className="w-4 h-4 text-[var(--brand-accent)]" />
             Saved Plan Templates ({planTemplates.length})
           </h3>
         </div>
@@ -182,9 +182,9 @@ export function PlanTemplatesPanel({
                 <button
                   type="button"
                   onClick={() => handleApply(tpl)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0B1D3A] text-white text-xs font-bold"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold"
                 >
-                  <CopyPlus className="w-3.5 h-3.5 text-[#C8A951]" />
+                  <CopyPlus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
                   Apply to Wk {applyStartWeek}
                 </button>
               </div>

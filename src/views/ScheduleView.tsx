@@ -15,8 +15,11 @@ import {
 import type {
   AnyTrainingGroup,
   Athlete,
+  CoachingMode,
   Routine,
   Season,
+  TeamEvent,
+  TrainingBand,
   VdotEntry,
   WeatherForecastDay,
   Workout,
@@ -24,13 +27,19 @@ import type {
 } from '../types/domain';
 import {
   POSTSEASON_GROUPS,
-  TRAINING_GROUPS,
+  computeNextGoalRaceCountdown,
   computeSeasonPhase,
   getAutoStridesForWeek,
   resolveGroupPrescription,
 } from '../engine/schedule';
+import { INDIVIDUAL_RX_KEY, resolveAdultWorkoutPrescription } from '../engine/adultPlanner';
 import { computeWorkoutSplitText } from '../engine/vdot';
-import { getGroupPillClasses, getGroupToggleClasses } from '../lib/groupColors';
+import {
+  getBandDisplayName,
+  getBandPillProps,
+  getBandToggleProps,
+} from '../lib/groupColors';
+import { DEFAULT_TRAINING_BANDS } from '../lib/teamSettings';
 
 interface ScheduleViewProps {
   season: Season | null;
@@ -41,6 +50,9 @@ interface ScheduleViewProps {
   vdotEntry: VdotEntry;
   weatherByDate: Record<string, WeatherForecastDay>;
   todayIso: string;
+  events?: TeamEvent[];
+  trainingBands?: TrainingBand[];
+  coachingMode?: CoachingMode;
   isCoach?: boolean;
   onAddWorkout?: () => void;
   onEditWorkout?: (workout: Workout) => void;
@@ -65,6 +77,9 @@ export function ScheduleView({
   vdotEntry,
   weatherByDate,
   todayIso,
+  events = [],
+  trainingBands = DEFAULT_TRAINING_BANDS,
+  coachingMode = 'high_school',
   isCoach = false,
   onAddWorkout,
   onEditWorkout,
@@ -73,39 +88,66 @@ export function ScheduleView({
   onOpenLogModal,
   onOpenWatchExport,
 }: ScheduleViewProps) {
+  const isAdultMode = coachingMode === 'adult';
+  const bandIds = useMemo(() => trainingBands.map((b) => b.id), [trainingBands]);
+  const relevantWorkouts = useMemo(
+    () =>
+      isAdultMode
+        ? workouts.filter((w) => w.athleteId === athlete.id)
+        : workouts.filter((w) => !w.athleteId),
+    [workouts, isAdultMode, athlete.id]
+  );
+
   const weeks = useMemo(() => {
     const set = new Set<number>();
-    for (const w of workouts) set.add(w.weekNum);
+    for (const w of relevantWorkouts) set.add(w.weekNum);
     return Array.from(set).sort((a, b) => a - b);
-  }, [workouts]);
+  }, [relevantWorkouts]);
 
   const currentWeek = useMemo(() => {
-    const exactToday = workouts.find((w) => w.workoutDate === todayIso);
+    const exactToday = relevantWorkouts.find((w) => w.workoutDate === todayIso);
     if (exactToday) return exactToday.weekNum;
-    const upcoming = workouts.find((w) => w.workoutDate >= todayIso);
+    const upcoming = relevantWorkouts.find((w) => w.workoutDate >= todayIso);
     if (upcoming) return upcoming.weekNum;
     return weeks[0] ?? 1;
-  }, [workouts, todayIso, weeks]);
+  }, [relevantWorkouts, todayIso, weeks]);
 
   const [selectedWeek, setSelectedWeek] = useState<number>(currentWeek);
   const [selectedGroup, setSelectedGroup] = useState<AnyTrainingGroup>(athlete.trainingGroup);
 
+  const resolvedSelectedGroup = useMemo(() => {
+    if (
+      bandIds.includes(selectedGroup) ||
+      POSTSEASON_GROUPS.includes(selectedGroup as (typeof POSTSEASON_GROUPS)[number])
+    ) {
+      return selectedGroup;
+    }
+    return bandIds[0] ?? 'Blue';
+  }, [bandIds, selectedGroup]);
+
   const activeWeekNum = weeks.includes(selectedWeek) ? selectedWeek : currentWeek;
   const weekWorkouts = useMemo(
     () =>
-      workouts
+      relevantWorkouts
         .filter((w) => w.weekNum === activeWeekNum)
         .sort((a, b) => a.workoutDate.localeCompare(b.workoutDate)),
-    [workouts, activeWeekNum]
+    [relevantWorkouts, activeWeekNum]
   );
 
   const sampleDate = weekWorkouts[0]?.workoutDate ?? todayIso;
   const { phase, weeksToState } = computeSeasonPhase(sampleDate, season);
-  const isCompPhase = phase === 'Competition' || phase === 'Postseason';
+  const goalRaceCountdown = useMemo(
+    () =>
+      isAdultMode
+        ? computeNextGoalRaceCountdown(events, athlete.id, todayIso)
+        : null,
+    [isAdultMode, todayIso, events, athlete.id]
+  );
+  const isCompPhase = !isAdultMode && (phase === 'Competition' || phase === 'Postseason');
 
   const groupChoices: AnyTrainingGroup[] = isCompPhase
-    ? [...POSTSEASON_GROUPS, ...TRAINING_GROUPS]
-    : [...TRAINING_GROUPS];
+    ? [...POSTSEASON_GROUPS, ...bandIds]
+    : [...bandIds];
 
   const logsByDate = useMemo(() => {
     const map = new Map<string, WorkoutLog>();
@@ -124,12 +166,31 @@ export function ScheduleView({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#0B1D3A] text-[#C8A951]">
-                {season?.name ?? 'Season Schedule'}
+              <span className="text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[var(--brand-primary)] text-[var(--brand-accent)]">
+                {isAdultMode
+                  ? goalRaceCountdown
+                    ? `Goal Race • ${goalRaceCountdown.event.title}`
+                    : season?.name ?? 'Training Plan'
+                  : season?.name ?? 'Season Schedule'}
               </span>
               <span className="text-xs font-semibold text-[var(--text-secondary)]">
-                {phase}
-                {weeksToState != null ? ` • ${weeksToState} wks to State` : ''}
+                {isAdultMode ? (
+                  goalRaceCountdown ? (
+                    <>
+                      {goalRaceCountdown.weeksUntil === 0
+                        ? 'Race Week!'
+                        : `${goalRaceCountdown.weeksUntil} wk${goalRaceCountdown.weeksUntil === 1 ? '' : 's'} to ${goalRaceCountdown.event.title}`}
+                      {goalRaceCountdown.event.goalTime ? ` • Goal ${goalRaceCountdown.event.goalTime}` : ''}
+                    </>
+                  ) : (
+                    '1-on-1 Training Plan'
+                  )
+                ) : (
+                  <>
+                    {phase}
+                    {weeksToState != null ? ` • ${weeksToState} wks to State` : ''}
+                  </>
+                )}
               </span>
             </div>
           </div>
@@ -139,7 +200,7 @@ export function ScheduleView({
               <button
                 type="button"
                 onClick={() => onOpenWeekPlanner(activeWeekNum)}
-                className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg bg-[#C8A951] text-[#0B1D3A]"
+                className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg bg-[var(--brand-accent)] text-[var(--brand-on-accent)]"
               >
                 <CalendarRange className="w-3.5 h-3.5" />
                 Plan Week
@@ -150,9 +211,9 @@ export function ScheduleView({
               <button
                 type="button"
                 onClick={onAddWorkout}
-                className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg bg-[#0B1D3A] text-white"
+                className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg bg-[var(--brand-primary)] text-[var(--brand-on-primary)]"
               >
-                <Plus className="w-3.5 h-3.5 text-[#C8A951]" />
+                <Plus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
                 Add Workout
               </button>
             )}
@@ -160,9 +221,9 @@ export function ScheduleView({
             <button
               type="button"
               onClick={() => setSelectedWeek(currentWeek)}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[#C8A951]"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)]"
             >
-              <CalendarDays className="w-3.5 h-3.5 text-[#C8A951]" />
+              <CalendarDays className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
               Jump to Today (Wk {currentWeek})
             </button>
           </div>
@@ -178,7 +239,7 @@ export function ScheduleView({
                 onClick={() => setSelectedWeek(wk)}
                 className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold tabular-nums transition ${
                   wk === activeWeekNum
-                    ? 'bg-[#0B1D3A] text-white shadow-xs'
+                    ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] shadow-xs'
                     : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
@@ -188,26 +249,29 @@ export function ScheduleView({
           </div>
         )}
 
-        {/* Group selector bar */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1 border-t border-[var(--border-subtle)]">
-          <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)] mr-1 shrink-0">
-            Group:
-          </span>
-          {groupChoices.map((g) => (
-            <button
-              key={g}
-              type="button"
-              onClick={() => setSelectedGroup(g)}
-              className={`shrink-0 px-2.5 py-1 rounded-full text-xs font-semibold border transition ${getGroupToggleClasses(
-                g,
-                selectedGroup === g
-              )}`}
-            >
-              {g}
-              {g === athlete.trainingGroup ? ' ★' : ''}
-            </button>
-          ))}
-        </div>
+        {/* Group selector bar (HS only; Adult mode is strictly 1-on-1) */}
+        {!isAdultMode && (
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1 border-t border-[var(--border-subtle)]">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)] mr-1 shrink-0">
+              Group:
+            </span>
+            {groupChoices.map((g) => {
+              const toggle = getBandToggleProps(g, resolvedSelectedGroup === g, trainingBands);
+              return (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() => setSelectedGroup(g)}
+                  style={toggle.style}
+                  className={`shrink-0 px-2.5 py-1 rounded-full text-xs font-semibold border transition ${toggle.className}`}
+                >
+                  {getBandDisplayName(g, trainingBands)}
+                  {g === athlete.trainingGroup ? ' ★' : ''}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Daily Workout Cards */}
@@ -220,19 +284,32 @@ export function ScheduleView({
           {weekWorkouts.map((w) => {
             const { weekday, md } = formatShortDateHeader(w.workoutDate);
             const isToday = w.workoutDate === todayIso;
-            const rx = resolveGroupPrescription(w, selectedGroup, isCompPhase);
+            const effectiveGroup = isAdultMode ? INDIVIDUAL_RX_KEY : resolvedSelectedGroup;
+            const rx = isAdultMode
+              ? resolveAdultWorkoutPrescription(w)
+              : resolveGroupPrescription(w, resolvedSelectedGroup, isCompPhase, bandIds);
             const split = computeWorkoutSplitText(w, vdotEntry);
             const strides = w.stridesRx || getAutoStridesForWeek(w.weekNum, w.workoutCategory);
             const weather = weatherByDate[w.workoutDate];
             const existingLog = logsByDate.get(w.workoutDate) ?? null;
+            const badgePill = getBandPillProps(
+              isAdultMode ? athlete.trainingGroup : resolvedSelectedGroup,
+              trainingBands
+            );
 
             return (
               <article
                 key={w.id}
-                className={`rounded-2xl border bg-[var(--bg-card)] p-4 sm:p-5 space-y-3 shadow-xs transition ${
+                style={
                   isToday
-                    ? 'border-[#C8A951] ring-2 ring-[#C8A951]/25'
-                    : 'border-[var(--border-subtle)]'
+                    ? {
+                        borderColor: 'var(--brand-accent)',
+                        boxShadow: '0 0 0 2px var(--brand-accent-soft)',
+                      }
+                    : undefined
+                }
+                className={`rounded-2xl border bg-[var(--bg-card)] p-4 sm:p-5 space-y-3 shadow-xs transition ${
+                  isToday ? '' : 'border-[var(--border-subtle)]'
                 }`}
               >
                 {/* Top row: Date + Category */}
@@ -243,30 +320,34 @@ export function ScheduleView({
                         {weekday} <span className="font-normal text-[var(--text-muted)]">{md}</span>
                       </h3>
                       {isToday && (
-                        <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#C8A951] text-[#0B1D3A]">
+                        <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[var(--brand-accent)] text-[var(--brand-on-accent)]">
                           Today
                         </span>
                       )}
                     </div>
-                    <div className="flex flex-wrap items-center gap-2 mt-1.5 text-xs">
-                      <span
-                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-semibold ${
-                          w.isOyo
-                            ? 'bg-[var(--amber-soft)] text-[var(--amber)]'
-                            : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
-                        }`}
-                      >
-                        <MapPin className="w-3 h-3" />
-                        {w.isOyo ? 'On Your Own' : `${w.practiceTime || 'TBD'} • ${w.location || 'Track'}`}
-                      </span>
+                    {( !isAdultMode || weather ) && (
+                      <div className="flex flex-wrap items-center gap-2 mt-1.5 text-xs">
+                        {!isAdultMode && (
+                          <span
+                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-semibold ${
+                              w.isOyo
+                                ? 'bg-[var(--amber-soft)] text-[var(--amber)]'
+                                : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                            }`}
+                          >
+                            <MapPin className="w-3 h-3" />
+                            {w.isOyo ? 'On Your Own' : `${w.practiceTime || 'TBD'} • ${w.location || 'Track'}`}
+                          </span>
+                        )}
 
-                      {weather && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] font-medium">
-                          <CloudSun className="w-3 h-3" />
-                          {weather.tempF}° {weather.summary}
-                        </span>
-                      )}
-                    </div>
+                        {weather && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] font-medium">
+                            <CloudSun className="w-3 h-3" />
+                            {weather.tempF}° {weather.summary}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <span className="px-3 py-1 rounded-full text-xs font-semibold bg-[var(--navy-soft)] text-[var(--text-primary)]">
@@ -276,7 +357,7 @@ export function ScheduleView({
 
                 {/* Group Prescription Box */}
                 {w.workoutCategory !== 'Off' && (
-                  <div className="rounded-xl bg-[var(--bg-input)] border-l-4 border-[#0B1D3A] dark:border-[#C8A951] px-4 py-3">
+                  <div className="rounded-xl bg-[var(--bg-input)] border-l-4 border-[var(--brand-primary)] dark:border-[var(--brand-accent)] px-4 py-3">
                     <p className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
                       {rx.title || w.workoutCategory}
                     </p>
@@ -293,9 +374,9 @@ export function ScheduleView({
 
                 {/* Smart Pace Split Banner */}
                 {w.workoutCategory !== 'Off' && w.workoutCategory !== 'Recovery / XT' && (
-                  <div className="rounded-xl bg-[var(--gold-soft)] border border-[#C8A951]/35 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <div className="rounded-xl bg-[var(--gold-soft)] border border-[var(--brand-accent)]/35 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[var(--text-primary)]">
-                      <Target className="w-3.5 h-3.5 text-[#B8922E]" />
+                      <Target className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
                       {split.zoneLabel}
                     </span>
                     <div className="text-right">
@@ -316,7 +397,7 @@ export function ScheduleView({
                   <div className="space-y-2">
                     {strides && (
                       <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
-                        <Zap className="w-3.5 h-3.5 text-[#C8A951] shrink-0" />
+                        <Zap className="w-3.5 h-3.5 text-[var(--brand-accent)] shrink-0" />
                         <span>
                           <strong className="uppercase tracking-wide text-[11px] text-[var(--text-primary)]">
                             Strides:
@@ -333,9 +414,9 @@ export function ScheduleView({
                             key={rName}
                             type="button"
                             onClick={() => onOpenRoutine(rName, rName === 'Strides' ? strides : undefined)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[#C8A951] transition"
+                            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--brand-accent)] transition"
                           >
-                            <Dumbbell className="w-3 h-3 text-[#C8A951]" />
+                            <Dumbbell className="w-3 h-3 text-[var(--brand-accent)]" />
                             {rName} Checklist
                           </button>
                         ))}
@@ -344,14 +425,15 @@ export function ScheduleView({
                   </div>
                 )}
 
-                {/* Card Footer: Group Badge + Watch + Log CTA */}
+                {/* Card Footer: Group/Cohort Badge + Watch + Log CTA */}
                 <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
                   <span
-                    className={`text-xs font-bold px-2.5 py-1 rounded-full border ${getGroupPillClasses(
-                      selectedGroup
-                    )}`}
+                    style={badgePill.style}
+                    className={`text-xs font-bold px-2.5 py-1 rounded-full border ${badgePill.className}`}
                   >
-                    {selectedGroup} Group
+                    {isAdultMode
+                      ? `${getBandDisplayName(athlete.trainingGroup, trainingBands)} Cohort`
+                      : `${getBandDisplayName(resolvedSelectedGroup, trainingBands)} Group`}
                   </span>
 
                   <div className="flex items-center gap-2">
@@ -360,9 +442,9 @@ export function ScheduleView({
                         type="button"
                         onClick={() => onEditWorkout(w)}
                         aria-label={`Edit ${w.workoutDate} workout`}
-                        className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[#C8A951] text-xs font-semibold"
+                        className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-semibold"
                       >
-                        <Edit3 className="w-3.5 h-3.5 text-[#C8A951]" />
+                        <Edit3 className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
                         <span className="hidden sm:inline">Edit</span>
                       </button>
                     )}
@@ -370,11 +452,11 @@ export function ScheduleView({
                     {w.workoutCategory !== 'Off' && (
                       <button
                         type="button"
-                        onClick={() => onOpenWatchExport(w, selectedGroup)}
+                        onClick={() => onOpenWatchExport(w, effectiveGroup)}
                         aria-label={`Export ${w.workoutDate} workout to watch`}
-                        className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[#C8A951] text-xs font-semibold"
+                        className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-semibold"
                       >
-                        <Watch className="w-3.5 h-3.5 text-[#C8A951]" />
+                        <Watch className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
                         <span className="hidden sm:inline">Watch</span>
                       </button>
                     )}
@@ -385,7 +467,7 @@ export function ScheduleView({
                       className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition ${
                         existingLog
                           ? 'bg-[var(--emerald-soft)] text-[var(--emerald)] border border-[var(--emerald)]/40'
-                          : 'bg-[#0B1D3A] text-white hover:opacity-95'
+                          : 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] hover:opacity-95'
                       }`}
                     >
                     {existingLog ? (
@@ -401,7 +483,7 @@ export function ScheduleView({
                       </>
                     ) : (
                       <>
-                        <Plus className="w-3.5 h-3.5 text-[#C8A951]" />
+                        <Plus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
                         Log Workout
                       </>
                     )}

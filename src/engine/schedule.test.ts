@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { VDOT_TABLE } from '../data/vdotTable';
 import {
+  computeLeveledPrescription,
   computeSeasonPhase,
   estimatePrescribedMinutesAndMiles,
   getAutoStridesForWeek,
@@ -106,5 +107,34 @@ describe('Schedule engine', () => {
 
     expect(computeSeasonPhase('2026-10-20', xcSeason).phase).toBe('Postseason');
     expect(computeSeasonPhase('2026-12-04', xcSeason).phase).toBe('Pre-Season');
+  });
+
+  it('scales Easy (-3m) and Long (-5m) leveling cleanly across custom 3-band and 6-band rosters', () => {
+    const threeBands = ['VarsityA', 'VarsityB', 'Freshmen'];
+    const customEasy: Workout = {
+      ...SAMPLE_WORKOUT,
+      workoutCategory: 'Easy / Base Run',
+      groupPrescriptions: {
+        VarsityA: { title: '45 min Easy Run', details: '' },
+      },
+    };
+    expect(resolveGroupPrescription(customEasy, 'VarsityA', false, threeBands).title).toBe(
+      '45 min Easy Run'
+    );
+    expect(resolveGroupPrescription(customEasy, 'VarsityB', false, threeBands).title).toBe(
+      '42 min Easy Run'
+    );
+    expect(resolveGroupPrescription(customEasy, 'Freshmen', false, threeBands).title).toBe(
+      '39 min Easy Run'
+    );
+
+    const sixBands = ['B1', 'B2', 'B3', 'B4', 'B5', 'B6'];
+    const leveledLong = computeLeveledPrescription(
+      { title: '65 min Long Run', details: '' },
+      'B6',
+      'Long Run',
+      sixBands
+    );
+    expect(leveledLong.title).toBe('40 min Long Run');
   });
 });

@@ -15,24 +15,27 @@ import {
 } from 'lucide-react';
 import type {
   Athlete,
+  CoachingMode,
   PlanTemplate,
   RaceResult,
   Routine,
   Season,
   TeamEvent,
   TeamInviteCode,
+  TrainingBand,
   VdotEntry,
   Workout,
   WorkoutLog,
 } from '../types/domain';
-import { TRAINING_GROUPS } from '../engine/schedule';
 import { aggregateTeamBodyPartSoreness } from '../engine/progress';
 import { generateWeeklyTeamDigest } from '../engine/coachTools';
-import { getGroupPillClasses } from '../lib/groupColors';
+import { getBandDisplayName, getBandPillProps } from '../lib/groupColors';
+import { DEFAULT_TRAINING_BANDS } from '../lib/teamSettings';
 import { RunnerBodyMapSvg } from '../components/RunnerBodyMapSvg';
 import { AccountabilityMatrix } from '../components/coach/AccountabilityMatrix';
 import { TracksideSplitSheet } from '../components/coach/TracksideSplitSheet';
 import { WeeklyWorkoutPlanner } from '../components/coach/WeeklyWorkoutPlanner';
+import { AdultWeeklyPlanner } from '../components/coach/AdultWeeklyPlanner';
 import { ResultsManagerPanel } from '../components/coach/ResultsManagerPanel';
 import { RosterManagerPanel } from '../components/coach/RosterManagerPanel';
 
@@ -53,6 +56,9 @@ interface CoachViewProps {
   inviteCodes: TeamInviteCode[];
   activeSeasonId: string | null;
   todayIso: string;
+  trainingBands?: TrainingBand[];
+  coachingMode?: CoachingMode;
+  isAdmin?: boolean;
   initialSubtab?: CoachSubtab;
   initialPlannerWeek?: number | null;
   navNonce?: number;
@@ -61,6 +67,7 @@ interface CoachViewProps {
   onSaveWeekBatch: (workouts: Workout[], label?: string) => void;
   onSaveResults: (batch: RaceResult[]) => void;
   onUpdateAthlete: (athlete: Athlete) => void;
+  onAddAthlete?: (athlete: Athlete) => void;
   onSaveInviteCode: (invite: TeamInviteCode) => void;
 }
 
@@ -79,6 +86,9 @@ export function CoachView({
   inviteCodes,
   activeSeasonId,
   todayIso,
+  trainingBands = DEFAULT_TRAINING_BANDS,
+  coachingMode = 'high_school',
+  isAdmin = false,
   initialSubtab,
   initialPlannerWeek,
   navNonce,
@@ -87,8 +97,14 @@ export function CoachView({
   onSaveWeekBatch,
   onSaveResults,
   onUpdateAthlete,
+  onAddAthlete,
   onSaveInviteCode,
 }: CoachViewProps) {
+  const isAdultMode = coachingMode === 'adult';
+  const formatInjuryLabel = (flag: string) =>
+    isAdultMode && flag === 'Pain - Need Trainer' ? 'Pain / Injured' : flag;
+  const formatCompletionLabel = (status: string) =>
+    isAdultMode && status === 'OYO Completed' ? 'Completed' : status;
   const [subtab, setSubtab] = useState<CoachSubtab>(initialSubtab ?? 'watchlist');
   const [searchTerm, setSearchTerm] = useState('');
   const [groupFilter, setGroupFilter] = useState<string>('ALL');
@@ -191,11 +207,11 @@ export function CoachView({
               onClick={() => setSubtab(t.id)}
               className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${
                 active
-                  ? 'bg-[#0B1D3A] text-white shadow-xs'
+                  ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] shadow-xs'
                   : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface)]'
               }`}
             >
-              <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#C8A951]' : ''}`} />
+              <Icon className={`w-3.5 h-3.5 ${active ? 'text-[var(--brand-accent)]' : ''}`} />
               <span>{t.label}</span>
               {t.badge != null && (
                 <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-[var(--rose)] text-white tabular-nums">
@@ -226,12 +242,12 @@ export function CoachView({
                 <button
                   type="button"
                   onClick={() => void handleCopyDigest()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[#C8A951] text-xs font-semibold"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-semibold"
                 >
                   {digestCopied ? (
                     <Check className="w-3.5 h-3.5 text-[var(--emerald)]" />
                   ) : (
-                    <Copy className="w-3.5 h-3.5 text-[#C8A951]" />
+                    <Copy className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
                   )}
                   {digestCopied ? 'Digest Copied!' : 'Copy Weekly Digest'}
                 </button>
@@ -239,9 +255,9 @@ export function CoachView({
                 <button
                   type="button"
                   onClick={() => setShowBodyMap((v) => !v)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[#C8A951] text-xs font-semibold"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-semibold"
                 >
-                  <Activity className="w-3.5 h-3.5 text-[#C8A951]" />
+                  <Activity className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
                   {showBodyMap ? 'Hide Heat Map' : 'Team Heat Map'}
                 </button>
 
@@ -249,9 +265,9 @@ export function CoachView({
                   <button
                     type="button"
                     onClick={() => onAcknowledgeInjuries(unackedInjuries.map((l) => l.id))}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0B1D3A] text-white text-xs font-bold"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold"
                   >
-                    <CheckCheck className="w-3.5 h-3.5 text-[#C8A951]" />
+                    <CheckCheck className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
                     Acknowledge &amp; Clear All
                   </button>
                 )}
@@ -294,6 +310,7 @@ export function CoachView({
               <div className="space-y-2">
                 {unackedInjuries.map((item) => {
                   const ath = athleteMap.get(item.athleteId);
+                  const pill = getBandPillProps(item.trainingGroup, trainingBands);
                   return (
                     <div
                       key={item.id}
@@ -305,18 +322,17 @@ export function CoachView({
                             {ath?.displayName ?? item.athleteId}
                           </span>
                           <span
-                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${getGroupPillClasses(
-                              item.trainingGroup
-                            )}`}
+                            style={pill.style}
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${pill.className}`}
                           >
-                            {item.trainingGroup}
+                            {getBandDisplayName(item.trainingGroup, trainingBands)}
                           </span>
                           <span className="text-xs font-normal text-[var(--text-secondary)]">
                             • {item.logDate}
                           </span>
                         </div>
                         <p className="text-xs font-semibold text-[var(--rose)]">
-                          {item.injuryFlag}
+                          {formatInjuryLabel(item.injuryFlag)}
                           {item.injuryBodyParts.length > 0
                             ? ` — ${item.injuryBodyParts.join(', ')}`
                             : ''}
@@ -330,7 +346,7 @@ export function CoachView({
                       <button
                         type="button"
                         onClick={() => onAcknowledgeInjuries([item.id])}
-                        className="px-3 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-xs font-semibold hover:border-[#C8A951]"
+                        className="px-3 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-xs font-semibold hover:border-[var(--brand-accent)]"
                       >
                         Acknowledge
                       </button>
@@ -349,7 +365,7 @@ export function CoachView({
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Filter athlete, note, or body part..."
+                placeholder={isAdultMode ? 'Filter runner, note, or body part...' : 'Filter athlete, note, or body part...'}
                 className="w-full pl-9 pr-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm"
               />
             </div>
@@ -359,10 +375,10 @@ export function CoachView({
               onChange={(e) => setGroupFilter(e.target.value)}
               className="px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold"
             >
-              <option value="ALL">All Groups</option>
-              {TRAINING_GROUPS.map((g) => (
-                <option key={g} value={g}>
-                  {g}
+              <option value="ALL">{isAdultMode ? 'All Cohorts' : 'All Groups'}</option>
+              {trainingBands.map((band) => (
+                <option key={band.id} value={band.id}>
+                  {band.name}
                 </option>
               ))}
             </select>
@@ -373,8 +389,8 @@ export function CoachView({
               className="px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold"
             >
               <option value="ALL">All Gender</option>
-              <option value="F">Girls</option>
-              <option value="M">Boys</option>
+              <option value="F">{isAdultMode ? 'Women' : 'Girls'}</option>
+              <option value="M">{isAdultMode ? 'Men' : 'Boys'}</option>
             </select>
 
             <button
@@ -394,17 +410,20 @@ export function CoachView({
           <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-bold uppercase tracking-wide text-[var(--text-secondary)] flex items-center gap-2">
-                <Users className="w-4 h-4 text-[#C8A951]" />
-                Recent Athlete Logs ({filteredLogs.length})
+                <Users className="w-4 h-4 text-[var(--brand-accent)]" />
+                {isAdultMode ? 'Recent Runner Logs' : 'Recent Athlete Logs'} ({filteredLogs.length})
               </h2>
             </div>
 
             {filteredLogs.length === 0 ? (
-              <p className="text-xs text-[var(--text-muted)]">No matching athlete logs found.</p>
+              <p className="text-xs text-[var(--text-muted)]">
+                {isAdultMode ? 'No matching runner logs found.' : 'No matching athlete logs found.'}
+              </p>
             ) : (
               <div className="space-y-2">
                 {filteredLogs.slice(0, 40).map((log) => {
                   const ath = athleteMap.get(log.athleteId);
+                  const pill = getBandPillProps(log.trainingGroup, trainingBands);
                   return (
                     <div
                       key={log.id}
@@ -416,18 +435,17 @@ export function CoachView({
                             {ath?.displayName ?? log.athleteId}
                           </span>
                           <span
-                            className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${getGroupPillClasses(
-                              log.trainingGroup
-                            )}`}
+                            style={pill.style}
+                            className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${pill.className}`}
                           >
-                            {log.trainingGroup}
+                            {getBandDisplayName(log.trainingGroup, trainingBands)}
                           </span>
                           <span className="text-xs text-[var(--text-muted)] tabular-nums">
                             {log.logDate}
                           </span>
                         </div>
                         <p className="text-xs text-[var(--text-secondary)] mt-0.5 tabular-nums">
-                          {log.completionStatus}
+                          {formatCompletionLabel(log.completionStatus)}
                           {log.actualMiles != null ? ` • ${log.actualMiles} mi` : ''}
                           {log.actualMinutes != null ? ` • ${log.actualMinutes} min` : ''}
                           {log.rpe != null ? ` • RPE ${log.rpe}/10` : ''}
@@ -442,7 +460,7 @@ export function CoachView({
                       {log.injuryFlag !== 'None' && (
                         <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full bg-[var(--rose-soft)] text-[var(--rose)]">
                           <AlertTriangle className="w-3.5 h-3.5" />
-                          {log.injuryFlag}
+                          {formatInjuryLabel(log.injuryFlag)}
                         </span>
                       )}
                     </div>
@@ -462,6 +480,8 @@ export function CoachView({
               athletes={athletes}
               workoutLogs={workoutLogs}
               todayIso={todayIso}
+              trainingBands={trainingBands}
+              coachingMode={coachingMode}
             />
           </div>
           <TracksideSplitSheet
@@ -469,28 +489,50 @@ export function CoachView({
             results={results}
             activeSeasonId={activeSeasonId}
             vdotTable={vdotTable}
+            trainingBands={trainingBands}
+            coachingMode={coachingMode}
           />
         </div>
       )}
 
       {/* Subtab 3: Weekly Workout Planner Studio */}
       {subtab === 'templates' && (
-        <WeeklyWorkoutPlanner
-          season={season}
-          seasons={seasons}
-          allWorkouts={allWorkouts}
-          seasonWorkouts={workouts}
-          routines={routines}
-          vdotTable={vdotTable}
-          athletes={athletes}
-          results={results}
-          planTemplates={planTemplates}
-          todayIso={todayIso}
-          initialWeekNum={initialPlannerWeek}
-          navNonce={navNonce}
-          onSaveWeekBatch={onSaveWeekBatch}
-          onSaveTemplate={onSaveTemplate}
-        />
+        isAdultMode ? (
+          <AdultWeeklyPlanner
+            season={season}
+            allWorkouts={allWorkouts}
+            routines={routines}
+            vdotTable={vdotTable}
+            athletes={athletes}
+            results={results}
+            events={events}
+            planTemplates={planTemplates}
+            todayIso={todayIso}
+            trainingBands={trainingBands}
+            initialWeekNum={initialPlannerWeek}
+            navNonce={navNonce}
+            onSaveWeekBatch={onSaveWeekBatch}
+            onSaveTemplate={onSaveTemplate}
+          />
+        ) : (
+          <WeeklyWorkoutPlanner
+            season={season}
+            seasons={seasons}
+            allWorkouts={allWorkouts}
+            seasonWorkouts={workouts}
+            routines={routines}
+            vdotTable={vdotTable}
+            athletes={athletes}
+            results={results}
+            planTemplates={planTemplates}
+            todayIso={todayIso}
+            trainingBands={trainingBands}
+            initialWeekNum={initialPlannerWeek}
+            navNonce={navNonce}
+            onSaveWeekBatch={onSaveWeekBatch}
+            onSaveTemplate={onSaveTemplate}
+          />
+        )
       )}
 
       {/* Subtab 4: Results & Batch CSV Importer */}
@@ -512,7 +554,11 @@ export function CoachView({
           results={results}
           inviteCodes={inviteCodes}
           activeSeasonId={activeSeasonId}
+          trainingBands={trainingBands}
+          coachingMode={coachingMode}
+          isAdmin={isAdmin}
           onUpdateAthlete={onUpdateAthlete}
+          onAddAthlete={onAddAthlete}
           onSaveInviteCode={onSaveInviteCode}
         />
       )}

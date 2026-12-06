@@ -1,0 +1,312 @@
+import type { CoachingMode, TeamLogoIconId, TeamSettings, TrainingBand } from '../types/domain';
+
+export const ALLOWED_LOGO_ICONS: TeamLogoIconId[] = [
+  'Award',
+  'Flame',
+  'Shield',
+  'Trophy',
+  'Zap',
+  'Compass',
+  'Star',
+];
+
+export const DEFAULT_TRAINING_BANDS: TrainingBand[] = [
+  { id: 'Blue', name: 'Blue', color: '#2563EB' },
+  { id: 'Red', name: 'Red', color: '#DC2626' },
+  { id: 'Gold', name: 'Gold', color: '#C8A951' },
+  { id: 'Green', name: 'Green', color: '#059669' },
+  { id: 'Orange', name: 'Orange', color: '#F97316' },
+];
+
+export const ADULT_COHORT_PRESETS: TrainingBand[] = [
+  { id: 'Marathon', name: 'Marathon', color: '#2563EB' },
+  { id: 'HalfMarathon', name: 'Half Marathon', color: '#7C3AED' },
+  { id: 'TenKFiveK', name: '10K / 5K', color: '#059669' },
+  { id: 'BaseFitness', name: 'Base / Fitness', color: '#F97316' },
+];
+
+export const DEFAULT_TEAM_SETTINGS: TeamSettings = {
+  programId: 'cathedral',
+  coachingMode: 'high_school',
+  teamName: 'Cathedral Distance Hub',
+  teamSubtitle: 'Irish Cross Country & Distance Track',
+  primaryColor: '#0B1D3A',
+  accentColor: '#C8A951',
+  logoType: 'icon',
+  logoIcon: 'Award',
+  logoDataUrl: null,
+  trainingBands: DEFAULT_TRAINING_BANDS.map((b) => ({ ...b })),
+};
+
+export interface BrandColorPreset {
+  name: string;
+  primaryColor: string;
+  accentColor: string;
+}
+
+export const BRAND_COLOR_PRESETS: BrandColorPreset[] = [
+  { name: 'Cathedral Navy & Gold', primaryColor: '#0B1D3A', accentColor: '#C8A951' },
+  { name: 'Irish Emerald & Gold', primaryColor: '#064E3B', accentColor: '#D4AF37' },
+  { name: 'Crimson & Silver', primaryColor: '#7F1D1D', accentColor: '#CBD5E1' },
+  { name: 'Royal & Gold', primaryColor: '#1E3A8A', accentColor: '#F59E0B' },
+  { name: 'Midnight & Sky', primaryColor: '#0F172A', accentColor: '#38BDF8' },
+  { name: 'Purple & Gold', primaryColor: '#4C1D95', accentColor: '#FBBF24' },
+];
+
+export const BAND_COLOR_SWATCHES: { name: string; hex: string }[] = [
+  { name: 'Blue', hex: '#2563EB' },
+  { name: 'Red', hex: '#DC2626' },
+  { name: 'Gold', hex: '#C8A951' },
+  { name: 'Green', hex: '#059669' },
+  { name: 'Orange', hex: '#F97316' },
+  { name: 'Purple', hex: '#7C3AED' },
+  { name: 'Teal', hex: '#0891B2' },
+  { name: 'Pink', hex: '#DB2777' },
+  { name: 'Indigo', hex: '#4F46E5' },
+  { name: 'Lime', hex: '#65A30D' },
+  { name: 'Navy', hex: '#0F172A' },
+  { name: 'Slate', hex: '#64748B' },
+];
+
+const RESERVED_GROUP_KEYS = new Set(['Varsity', 'JV', 'Alt', 'ALL', 'NONE']);
+
+export function normalizeHexColor(input: string | undefined | null, fallback: string): string {
+  const cleaned = (input ?? '').trim();
+  const shortMatch = cleaned.match(/^#?([0-9a-fA-F]{3})$/);
+  if (shortMatch) {
+    const [r, g, b] = shortMatch[1].split('');
+    return `#${r}${r}${g}${g}${b}${b}`.toUpperCase();
+  }
+  const fullMatch = cleaned.match(/^#?([0-9a-fA-F]{6})$/);
+  if (fullMatch) {
+    return `#${fullMatch[1].toUpperCase()}`;
+  }
+  return fallback.toUpperCase();
+}
+
+export function hexToRgb(hex: string): { r: number; g: number; b: number } {
+  const normalized = normalizeHexColor(hex, '#0B1D3A');
+  const raw = normalized.slice(1);
+  return {
+    r: parseInt(raw.slice(0, 2), 16),
+    g: parseInt(raw.slice(2, 4), 16),
+    b: parseInt(raw.slice(4, 6), 16),
+  };
+}
+
+export function hexToRgba(hex: string, alpha: number): string {
+  const { r, g, b } = hexToRgb(hex);
+  const clamped = Math.max(0, Math.min(1, alpha));
+  return `rgba(${r}, ${g}, ${b}, ${clamped})`;
+}
+
+export function getContrastTextColor(hex: string): '#0B1D3A' | '#FFFFFF' {
+  const { r, g, b } = hexToRgb(hex);
+  const linearize = (channel: number) => {
+    const c = channel / 255;
+    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  };
+  const lum = 0.2126 * linearize(r) + 0.7152 * linearize(g) + 0.0722 * linearize(b);
+  return lum > 0.36 ? '#0B1D3A' : '#FFFFFF';
+}
+
+export function generateBandId(name: string, existingBands: TrainingBand[]): string {
+  const existingIds = new Set(existingBands.map((b) => b.id.toLowerCase()));
+  const cleanTitle = name.trim().replace(/\s+/g, ' ');
+  const slug = cleanTitle.replace(/[^a-zA-Z0-9]+/g, '');
+  if (
+    slug &&
+    !existingIds.has(slug.toLowerCase()) &&
+    !RESERVED_GROUP_KEYS.has(slug)
+  ) {
+    return slug;
+  }
+
+  const base = slug
+    ? `band-${slug.toLowerCase()}`
+    : `band-${existingBands.length + 1}`;
+  let candidate = base;
+  let counter = 2;
+  while (existingIds.has(candidate.toLowerCase()) || RESERVED_GROUP_KEYS.has(candidate)) {
+    candidate = `${base}-${counter}`;
+    counter++;
+  }
+  return candidate;
+}
+
+export function sanitizeTeamSettings(
+  raw: Partial<TeamSettings> | null | undefined
+): TeamSettings {
+  if (!raw || typeof raw !== 'object') {
+    return {
+      ...DEFAULT_TEAM_SETTINGS,
+      trainingBands: DEFAULT_TRAINING_BANDS.map((b) => ({ ...b })),
+    };
+  }
+
+  const teamName =
+    typeof raw.teamName === 'string' && raw.teamName.trim()
+      ? raw.teamName.trim()
+      : DEFAULT_TEAM_SETTINGS.teamName;
+  const teamSubtitle =
+    typeof raw.teamSubtitle === 'string' && raw.teamSubtitle.trim()
+      ? raw.teamSubtitle.trim()
+      : DEFAULT_TEAM_SETTINGS.teamSubtitle;
+
+  const primaryColor = normalizeHexColor(
+    raw.primaryColor,
+    DEFAULT_TEAM_SETTINGS.primaryColor
+  );
+  const accentColor = normalizeHexColor(
+    raw.accentColor,
+    DEFAULT_TEAM_SETTINGS.accentColor
+  );
+
+  const logoIcon: TeamLogoIconId =
+    typeof raw.logoIcon === 'string' &&
+    ALLOWED_LOGO_ICONS.includes(raw.logoIcon as TeamLogoIconId)
+      ? (raw.logoIcon as TeamLogoIconId)
+      : DEFAULT_TEAM_SETTINGS.logoIcon;
+
+  const rawDataUrl =
+    typeof raw.logoDataUrl === 'string' && raw.logoDataUrl.startsWith('data:image/')
+      ? raw.logoDataUrl
+      : null;
+
+  const logoType: 'icon' | 'image' =
+    raw.logoType === 'image' && rawDataUrl ? 'image' : 'icon';
+
+  const coachingMode: CoachingMode =
+    raw.coachingMode === 'adult' ? 'adult' : 'high_school';
+
+  const seenIds = new Set<string>();
+  const trainingBands: TrainingBand[] = [];
+  if (Array.isArray(raw.trainingBands)) {
+    for (const item of raw.trainingBands) {
+      if (!item || typeof item !== 'object') continue;
+      const rawName = typeof item.name === 'string' ? item.name.trim() : '';
+      const rawId = typeof item.id === 'string' ? item.id.trim() : '';
+      if (rawId && seenIds.has(rawId.toLowerCase())) continue;
+      const name = rawName || rawId;
+      if (!name) continue;
+      const id =
+        rawId && !RESERVED_GROUP_KEYS.has(rawId)
+          ? rawId
+          : generateBandId(name, trainingBands);
+      if (seenIds.has(id.toLowerCase())) continue;
+      seenIds.add(id.toLowerCase());
+      const color = normalizeHexColor(item.color, '#2563EB');
+      trainingBands.push({ id, name, color });
+    }
+  }
+
+  const programId =
+    typeof raw.programId === 'string' && raw.programId.trim()
+      ? raw.programId.trim()
+      : 'cathedral';
+
+  return {
+    programId,
+    coachingMode,
+    teamName,
+    teamSubtitle,
+    primaryColor,
+    accentColor,
+    logoType,
+    logoIcon,
+    logoDataUrl: rawDataUrl,
+    trainingBands:
+      trainingBands.length > 0
+        ? trainingBands
+        : DEFAULT_TRAINING_BANDS.map((b) => ({ ...b })),
+    ...(typeof raw.updatedAt === 'string' ? { updatedAt: raw.updatedAt } : {}),
+  };
+}
+
+export function applyTeamBrandingToDom(settings: TeamSettings): void {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  root.style.setProperty('--brand-primary', settings.primaryColor);
+  root.style.setProperty('--brand-accent', settings.accentColor);
+  root.style.setProperty('--brand-accent-soft', hexToRgba(settings.accentColor, 0.16));
+  root.style.setProperty('--brand-on-primary', getContrastTextColor(settings.primaryColor));
+  root.style.setProperty('--brand-on-accent', getContrastTextColor(settings.accentColor));
+
+  if (settings.teamName) {
+    document.title = settings.teamName;
+  }
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeMeta) {
+    themeMeta.setAttribute('content', settings.primaryColor);
+  }
+}
+
+const ALLOWED_IMAGE_MIME = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/svg+xml',
+]);
+
+export async function resizeLogoFileToDataUrl(
+  file: File,
+  maxSize = 160
+): Promise<string> {
+  if (!ALLOWED_IMAGE_MIME.has(file.type)) {
+    throw new Error('Please choose a PNG, JPG, WebP, or SVG image.');
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    throw new Error('Image file must be 5 MB or smaller.');
+  }
+
+  if (file.type === 'image/svg+xml') {
+    const text = await file.text();
+    if (text.length > 100_000) {
+      throw new Error('SVG file is too large (max 100 KB).');
+    }
+    if (/<script\b|\bon[a-z]+\s*=|javascript:/i.test(text)) {
+      throw new Error('SVG contains unsupported script content.');
+    }
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(text)}`;
+  }
+
+  const rawDataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result);
+      } else {
+        reject(new Error('Unable to read image file.'));
+      }
+    };
+    reader.onerror = () => reject(new Error('Unable to read image file.'));
+    reader.readAsDataURL(file);
+  });
+
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('Invalid or corrupted image file.'));
+    el.src = rawDataUrl;
+  });
+
+  const width = img.naturalWidth || img.width;
+  const height = img.naturalHeight || img.height;
+  if (!width || !height) {
+    throw new Error('Unable to read image dimensions.');
+  }
+
+  const scale = Math.min(1, maxSize / Math.max(width, height));
+  const targetW = Math.max(1, Math.round(width * scale));
+  const targetH = Math.max(1, Math.round(height * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = targetW;
+  canvas.height = targetH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    return rawDataUrl;
+  }
+  ctx.drawImage(img, 0, 0, targetW, targetH);
+  return canvas.toDataURL('image/png');
+}

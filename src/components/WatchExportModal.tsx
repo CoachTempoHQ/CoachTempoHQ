@@ -83,11 +83,11 @@ export function WatchExportModal({
         className="w-full max-w-lg max-h-[88vh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-[var(--bg-card)] border border-[var(--border-subtle)] shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-4 bg-[#0B1D3A] text-white border-b-2 border-[#C8A951]">
+        <div className="flex items-center justify-between px-5 py-4 bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-b-2 border-[var(--brand-accent)]">
           <div className="flex items-center gap-2">
-            <Watch className="w-5 h-5 text-[#C8A951]" />
+            <Watch className="w-5 h-5 text-[var(--brand-accent)]" />
             <div>
-              <span className="text-[11px] uppercase tracking-wider text-[#C8A951] font-semibold">
+              <span className="text-[11px] uppercase tracking-wider text-[var(--brand-accent)] font-semibold">
                 Send to Watch • VDOT {vdotEntry.vdot}
               </span>
               <h3 className="text-base font-bold">
@@ -114,9 +114,9 @@ export function WatchExportModal({
               node.kind === 'repeat' ? (
                 <div
                   key={i}
-                  className="rounded-xl border border-[#C8A951]/45 bg-[var(--gold-soft)] p-3 space-y-1.5"
+                  className="rounded-xl border border-[var(--brand-accent)]/45 bg-[var(--gold-soft)] p-3 space-y-1.5"
                 >
-                  <p className="text-xs font-bold uppercase text-[#0B1D3A] dark:text-[#C8A951]">
+                  <p className="text-xs font-bold uppercase text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">
                     {node.title} × {node.repeatCount}
                   </p>
                   {node.steps.map((ch, idx) => (
@@ -173,9 +173,9 @@ export function WatchExportModal({
           <button
             type="button"
             onClick={handleDownloadFit}
-            className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[#0B1D3A] text-white text-sm font-semibold hover:opacity-95"
+            className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-sm font-semibold hover:opacity-95"
           >
-            <Download className="w-4 h-4 text-[#C8A951]" />
+            <Download className="w-4 h-4 text-[var(--brand-accent)]" />
             Download Garmin .FIT
           </button>
           <button

@@ -37,7 +37,7 @@ export function MileageVdotCharts({ weeklySeries, vdotPoints }: MileageVdotChart
       <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-bold flex items-center gap-1.5">
-            <BarChart3 className="w-4 h-4 text-[#C8A951]" />
+            <BarChart3 className="w-4 h-4 text-[var(--brand-accent)]" />
             12-Week Mileage Volume
           </h3>
           <span className="text-xs font-semibold tabular-nums text-[var(--text-muted)]">
@@ -60,7 +60,7 @@ export function MileageVdotCharts({ weeklySeries, vdotPoints }: MileageVdotChart
                 <div
                   style={{ height: `${wk.miles > 0 ? pct : 3}%` }}
                   className={`w-full rounded-t-md transition-all ${
-                    wk.miles > 0 ? 'bg-[#0B1D3A] dark:bg-[#C8A951]' : 'bg-[var(--bg-surface)]'
+                    wk.miles > 0 ? 'bg-[var(--brand-primary)] dark:bg-[var(--brand-accent)]' : 'bg-[var(--bg-surface)]'
                   }`}
                 />
                 <span className="text-[9px] tabular-nums text-[var(--text-muted)]">{wk.label}</span>
@@ -117,7 +117,7 @@ export function MileageVdotCharts({ weeklySeries, vdotPoints }: MileageVdotChart
             {polylinePts.length >= 2 && (
               <polyline
                 fill="none"
-                stroke="#C8A951"
+                stroke="var(--brand-accent)"
                 strokeWidth="2.5"
                 strokeLinejoin="round"
                 strokeLinecap="round"
@@ -135,8 +135,8 @@ export function MileageVdotCharts({ weeklySeries, vdotPoints }: MileageVdotChart
                   cx={x}
                   cy={y}
                   r={4.5}
-                  fill={pt.countForVdot ? '#0B1D3A' : 'var(--bg-card)'}
-                  stroke={pt.countForVdot ? '#C8A951' : '#94a3b8'}
+                  fill={pt.countForVdot ? 'var(--brand-primary)' : 'var(--bg-card)'}
+                  stroke={pt.countForVdot ? 'var(--brand-accent)' : '#94a3b8'}
                   strokeWidth={2}
                 />
                 <text

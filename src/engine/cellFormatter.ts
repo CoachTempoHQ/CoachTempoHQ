@@ -50,6 +50,16 @@ export const RACE_DISTANCES = [
   'Invite / Meet',
 ] as const;
 
+export const ADULT_RACE_DISTANCES = [
+  'Marathon',
+  'Half Marathon',
+  '10 Mile',
+  '10K',
+  '5K',
+  'Trail / Ultra',
+  '1 Mile',
+] as const;
+
 export const PRACTICE_TIME_PRESETS = [
   '3:30 – 5:00p',
   '3:45 – 5:15p',
@@ -229,6 +239,11 @@ export function parsePrescriptionToStructured(
   }
 
   if (category === 'Easy / Base Run' || category === 'Long Run') {
+    const miMatch = title.match(/(\d+(?:\.\d+)?)\s*(?:mi|mile|miles)\b/i);
+    if (miMatch) {
+      const val = Math.round(Number(miMatch[1]) * 100) / 100;
+      return { miles: Number.isFinite(val) && val > 0 ? val : null };
+    }
     const minMatch = title.match(/(\d+(?:\.\d+)?)\s*(?:min|minutes|m\b)/i);
     const bareMatch = !minMatch && /^\d+$/.test(title) ? [title, title] : null;
     const val = minMatch ? Math.round(Number(minMatch[1])) : bareMatch ? Number(bareMatch[1]) : null;
@@ -307,8 +322,9 @@ export function parsePrescriptionToStructured(
   }
 
   if (category === 'Race / Meet') {
+    const allKnown = [...ADULT_RACE_DISTANCES, ...RACE_DISTANCES];
     const matchedRace =
-      RACE_DISTANCES.find((d) => combined.toLowerCase().includes(d.toLowerCase())) ??
+      allKnown.find((d) => combined.toLowerCase().includes(d.toLowerCase())) ??
       (title || '5K');
     return {
       warmupMin,
@@ -348,6 +364,14 @@ export function formatStructuredToPrescription(
   }
 
   if (category === 'Easy / Base Run') {
+    const miles = normalizePosNum(fields.miles);
+    if (miles != null) {
+      return {
+        title: `${miles} mi Easy Run`,
+        details: '',
+        structured: { miles, minutes: null },
+      };
+    }
     const min = normalizePosInt(fields.minutes);
     return {
       title: min != null ? `${min} min Easy Run` : '',
@@ -357,6 +381,14 @@ export function formatStructuredToPrescription(
   }
 
   if (category === 'Long Run') {
+    const miles = normalizePosNum(fields.miles);
+    if (miles != null) {
+      return {
+        title: `${miles} mi Long Run`,
+        details: '',
+        structured: { miles, minutes: null },
+      };
+    }
     const min = normalizePosInt(fields.minutes);
     return {
       title: min != null ? `${min} min Long Run` : '',
@@ -524,13 +556,14 @@ export function formatStructuredToPrescription(
 export function levelMinutesFromBlue(
   blueMinutes: number | null | undefined,
   group: TrainingGroup,
-  category: WorkoutCategory
+  category: WorkoutCategory,
+  groupIds: TrainingGroup[] = TRAINING_GROUPS
 ): number | null {
   if (blueMinutes == null || !Number.isFinite(blueMinutes) || blueMinutes <= 0) {
     return null;
   }
   const rounded = Math.round(blueMinutes);
-  const bandIndex = TRAINING_GROUPS.indexOf(group);
+  const bandIndex = groupIds.indexOf(group);
   if (bandIndex <= 0) return rounded;
 
   if (category === 'Long Run') {

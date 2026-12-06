@@ -9,6 +9,7 @@ import {
   relinkSingleGroup,
   resyncOrCopyBlueDown,
   updateGroupCellInDraft,
+  updateStructuredCellInDraft,
 } from './weeklyPlanner';
 import type { Athlete, Season, Workout } from '../types/domain';
 
@@ -277,5 +278,39 @@ describe('weeklyPlanner engine', () => {
     expect(totals.Blue.estMiles).toBeGreaterThan(13);
     expect(totals.Blue.hasJumpWarning).toBe(true);
     expect(totals.Orange.totalMinutes).toBeLessThan(totals.Blue.totalMinutes);
+  });
+
+  it('cascades and totals dynamically across a custom 6-band configuration', () => {
+    const customBands = ['Lead', 'Band2', 'Band3', 'Band4', 'Band5', 'Purple'];
+    const draft = buildDraftWeek({
+      targetMondayIso: '2027-03-08',
+      targetWeekNum: 4,
+      season: TRACK_SEASON,
+      seasonWorkouts: [],
+      groupIds: customBands,
+    });
+
+    const mon = updateStructuredCellInDraft(
+      draft[0],
+      'Lead',
+      { minutes: 48 },
+      customBands
+    );
+    expect(mon.workout.groupPrescriptions.Lead?.title).toBe('48 min Easy Run');
+    expect(mon.workout.groupPrescriptions.Band2?.title).toBe('45 min Easy Run');
+    expect(mon.workout.groupPrescriptions.Purple?.title).toBe('33 min Easy Run');
+
+    draft[0] = mon;
+    const totals = computeWeeklyGroupTotals(
+      draft,
+      [],
+      VDOT_TABLE,
+      SAMPLE_ATHLETES,
+      [],
+      TRACK_SEASON.id,
+      customBands
+    );
+    expect(totals.Lead.totalMinutes).toBe(48);
+    expect(totals.Purple.totalMinutes).toBe(33);
   });
 });

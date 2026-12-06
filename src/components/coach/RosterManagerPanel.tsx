@@ -11,12 +11,14 @@ import {
 } from 'lucide-react';
 import type {
   Athlete,
+  CoachingMode,
   PostseasonGroup,
   RaceResult,
   TeamInviteCode,
+  TrainingBand,
   TrainingGroup,
 } from '../../types/domain';
-import { POSTSEASON_GROUPS, TRAINING_GROUPS } from '../../engine/schedule';
+import { POSTSEASON_GROUPS } from '../../engine/schedule';
 import { resolveAthleteVdot } from '../../engine/vdot';
 import {
   computeGroupCounts,
@@ -28,17 +30,23 @@ import {
   type SortDir,
 } from '../../engine/roster';
 import {
-  getGroupAccentBorder,
-  getGroupPillClasses,
-  getGroupToggleClasses,
+  getBandAccentBorderProps,
+  getBandDisplayName,
+  getBandPillProps,
+  getBandToggleProps,
 } from '../../lib/groupColors';
+import { DEFAULT_TRAINING_BANDS } from '../../lib/teamSettings';
 
 interface RosterManagerPanelProps {
   athletes: Athlete[];
   results: RaceResult[];
   inviteCodes: TeamInviteCode[];
   activeSeasonId: string | null;
+  trainingBands?: TrainingBand[];
+  coachingMode?: CoachingMode;
+  isAdmin?: boolean;
   onUpdateAthlete: (athlete: Athlete) => void;
+  onAddAthlete?: (athlete: Athlete) => void;
   onSaveInviteCode: (invite: TeamInviteCode) => void;
 }
 
@@ -56,9 +64,15 @@ export function RosterManagerPanel({
   results,
   inviteCodes,
   activeSeasonId,
+  trainingBands = DEFAULT_TRAINING_BANDS,
+  coachingMode = 'high_school',
+  isAdmin = false,
   onUpdateAthlete,
+  onAddAthlete,
   onSaveInviteCode,
 }: RosterManagerPanelProps) {
+  const isAdult = coachingMode === 'adult';
+  const bandIds = useMemo(() => trainingBands.map((b) => b.id), [trainingBands]);
   const [search, setSearch] = useState('');
   const [showInactive, setShowInactive] = useState(false);
   const [groupFilter, setGroupFilter] = useState<'ALL' | TrainingGroup>('ALL');
@@ -69,7 +83,22 @@ export function RosterManagerPanel({
   const [sortDir, setSortDir] = useState<SortDir>('asc');
 
   const [newCode, setNewCode] = useState('');
-  const [newRole, setNewRole] = useState<'athlete' | 'coach'>('athlete');
+  const [newRole, setNewRole] = useState<'athlete' | 'coach' | 'program_owner'>('athlete');
+  const [showAddAthlete, setShowAddAthlete] = useState(false);
+  const [newFirst, setNewFirst] = useState('');
+  const [newLast, setNewLast] = useState('');
+  const [newGender, setNewGender] = useState<'F' | 'M' | 'X'>('F');
+  const [newGradYear, setNewGradYear] = useState('');
+  const [newBandId, setNewBandId] = useState<string>(() => trainingBands[0]?.id ?? 'Blue');
+  const [newManualVdot, setNewManualVdot] = useState('');
+
+  const visibleColumns = useMemo(
+    () =>
+      SORTABLE_COLUMNS.filter((c) => !(isAdult && c.key === 'postseason')).map((c) =>
+        isAdult && c.key === 'group' ? { ...c, label: 'Cohort' } : c
+      ),
+    [isAdult]
+  );
 
   const baseRows: RosterRow[] = useMemo(
     () =>
@@ -82,14 +111,23 @@ export function RosterManagerPanel({
 
   const groupCounts = useMemo(
     () =>
-      computeGroupCounts(baseRows, {
-        search,
-        genderFilter,
-        postseasonFilter,
-        showInactive,
-      }),
-    [baseRows, search, genderFilter, postseasonFilter, showInactive]
+      computeGroupCounts(
+        baseRows,
+        {
+          search,
+          genderFilter,
+          postseasonFilter,
+          showInactive,
+        },
+        bandIds
+      ),
+    [baseRows, search, genderFilter, postseasonFilter, showInactive, bandIds]
   );
+
+  const resolvedGroupFilter = useMemo(() => {
+    if (groupFilter === 'ALL') return 'ALL';
+    return bandIds.includes(groupFilter) ? groupFilter : 'ALL';
+  }, [bandIds, groupFilter]);
 
   const rows = useMemo(
     () =>
@@ -97,20 +135,34 @@ export function RosterManagerPanel({
         baseRows,
         {
           search,
-          groupFilter,
+          groupFilter: resolvedGroupFilter,
           genderFilter,
           postseasonFilter,
           showInactive,
         },
         sortKey,
-        sortDir
+        sortDir,
+        bandIds
       ),
-    [baseRows, search, groupFilter, genderFilter, postseasonFilter, showInactive, sortKey, sortDir]
+    [
+      baseRows,
+      search,
+      resolvedGroupFilter,
+      genderFilter,
+      postseasonFilter,
+      showInactive,
+      sortKey,
+      sortDir,
+      bandIds,
+    ]
   );
 
   const groupSlices = useMemo(
-    () => (sliceByGroup && groupFilter === 'ALL' ? groupRosterRowsByColor(rows) : null),
-    [sliceByGroup, groupFilter, rows]
+    () =>
+      sliceByGroup && resolvedGroupFilter === 'ALL'
+        ? groupRosterRowsByColor(rows, bandIds)
+        : null,
+    [sliceByGroup, resolvedGroupFilter, rows, bandIds]
   );
 
   const handleSortClick = (key: RosterSortKey) => {
@@ -129,7 +181,7 @@ export function RosterManagerPanel({
     onSaveInviteCode({
       code: cleaned,
       targetRole: newRole,
-      seasonId: activeSeasonId,
+      seasonId: newRole === 'program_owner' ? null : activeSeasonId,
       maxUses: null,
       usesCount: 0,
       expiresAt: null,
@@ -138,8 +190,38 @@ export function RosterManagerPanel({
     setNewCode('');
   };
 
+  const handleCreateAthlete = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onAddAthlete) return;
+    const firstName = newFirst.trim();
+    const lastName = newLast.trim();
+    if (!firstName || !lastName) return;
+    const resolvedBand = bandIds.includes(newBandId) ? newBandId : bandIds[0] ?? 'Blue';
+    const vdotNum = newManualVdot ? Number(newManualVdot) : null;
+    const gradNum = !isAdult && newGradYear ? Number(newGradYear) : null;
+
+    onAddAthlete({
+      id: `ATH-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
+      firstName,
+      lastName,
+      displayName: `${firstName} ${lastName}`,
+      aliases: [],
+      gradYear: gradNum && Number.isFinite(gradNum) ? gradNum : null,
+      gender: newGender,
+      trainingGroup: resolvedBand,
+      postseasonGroup: null,
+      manualVdot: vdotNum && Number.isFinite(vdotNum) ? vdotNum : null,
+      isActive: true,
+    });
+    setNewFirst('');
+    setNewLast('');
+    setNewGradYear('');
+    setNewManualVdot('');
+    setShowAddAthlete(false);
+  };
+
   const renderRow = ({ athlete, vdot }: RosterRow) => {
-    const gradShort = athlete.gradYear ? `'${String(athlete.gradYear).slice(-2)}` : null;
+    const gradShort = !isAdult && athlete.gradYear ? `'${String(athlete.gradYear).slice(-2)}` : null;
     const metaParts = [athlete.gender !== 'X' ? athlete.gender : null, gradShort].filter(Boolean);
 
     return (
@@ -154,51 +236,69 @@ export function RosterManagerPanel({
         </td>
 
         <td className="py-2 pr-2">
-          <select
-            value={athlete.trainingGroup}
-            aria-label={`${athlete.displayName} training group`}
-            onChange={(e) =>
-              onUpdateAthlete({
-                ...athlete,
-                trainingGroup: e.target.value as TrainingGroup,
-              })
-            }
-            className={`px-2 py-1 rounded-lg border font-bold ${getGroupPillClasses(
-              athlete.trainingGroup
-            )}`}
-          >
-            {TRAINING_GROUPS.map((g) => (
-              <option key={g} value={g}>
-                {g}
-              </option>
-            ))}
-          </select>
+          {(() => {
+            const pill = getBandPillProps(athlete.trainingGroup, trainingBands);
+            const hasKnownBand = bandIds.includes(athlete.trainingGroup);
+            return (
+              <select
+                value={athlete.trainingGroup}
+                aria-label={`${athlete.displayName} training group`}
+                onChange={(e) =>
+                  onUpdateAthlete({
+                    ...athlete,
+                    trainingGroup: e.target.value as TrainingGroup,
+                  })
+                }
+                style={pill.style}
+                className={`px-2 py-1 rounded-lg border font-bold ${pill.className}`}
+              >
+                {!hasKnownBand && (
+                  <option value={athlete.trainingGroup}>{athlete.trainingGroup}</option>
+                )}
+                {trainingBands.map((band) => (
+                  <option key={band.id} value={band.id}>
+                    {band.name}
+                  </option>
+                ))}
+              </select>
+            );
+          })()}
         </td>
 
+        {!isAdult && (
         <td className="py-2 pr-2">
-          <select
-            value={athlete.postseasonGroup ?? ''}
-            aria-label={`${athlete.displayName} postseason group`}
-            onChange={(e) =>
-              onUpdateAthlete({
-                ...athlete,
-                postseasonGroup: (e.target.value || null) as PostseasonGroup | null,
-              })
-            }
-            className={`px-2 py-1 rounded-lg border font-semibold ${
-              athlete.postseasonGroup
-                ? getGroupPillClasses(athlete.postseasonGroup)
-                : 'border-[var(--border-subtle)] bg-[var(--bg-input)] text-[var(--text-secondary)]'
-            }`}
-          >
-            <option value="">—</option>
-            {POSTSEASON_GROUPS.map((pg) => (
-              <option key={pg} value={pg}>
-                {pg}
-              </option>
-            ))}
-          </select>
+          {(() => {
+            const postPill = athlete.postseasonGroup
+              ? getBandPillProps(athlete.postseasonGroup, trainingBands)
+              : null;
+            return (
+              <select
+                value={athlete.postseasonGroup ?? ''}
+                aria-label={`${athlete.displayName} postseason group`}
+                onChange={(e) =>
+                  onUpdateAthlete({
+                    ...athlete,
+                    postseasonGroup: (e.target.value || null) as PostseasonGroup | null,
+                  })
+                }
+                style={postPill?.style}
+                className={`px-2 py-1 rounded-lg border font-semibold ${
+                  postPill
+                    ? postPill.className
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-input)] text-[var(--text-secondary)]'
+                }`}
+              >
+                <option value="">—</option>
+                {POSTSEASON_GROUPS.map((pg) => (
+                  <option key={pg} value={pg}>
+                    {pg}
+                  </option>
+                ))}
+              </select>
+            );
+          })()}
         </td>
+        )}
 
         <td className="py-2 pr-2">
           <input
@@ -242,7 +342,7 @@ export function RosterManagerPanel({
       {/* Team Invite Codes */}
       <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
         <div className="flex items-center gap-2">
-          <KeyRound className="w-4 h-4 text-[#C8A951]" />
+          <KeyRound className="w-4 h-4 text-[var(--brand-accent)]" />
           <h3 className="text-sm font-bold uppercase tracking-wide">
             Team Invite Codes ({inviteCodes.length})
           </h3>
@@ -258,17 +358,22 @@ export function RosterManagerPanel({
           />
           <select
             value={newRole}
-            onChange={(e) => setNewRole(e.target.value as 'athlete' | 'coach')}
+            onChange={(e) =>
+              setNewRole(e.target.value as 'athlete' | 'coach' | 'program_owner')
+            }
             className="px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold"
           >
-            <option value="athlete">Athlete Code</option>
-            <option value="coach">Coach Code</option>
+            <option value="athlete">{isAdult ? 'Runner Invite Code' : 'Athlete Code'}</option>
+            <option value="coach">Assistant Coach Code (This Workspace)</option>
+            {isAdmin && (
+              <option value="program_owner">New External Coach Workspace (Admin)</option>
+            )}
           </select>
           <button
             type="submit"
-            className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-[#0B1D3A] text-white text-xs font-bold"
+            className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold"
           >
-            <Plus className="w-3.5 h-3.5 text-[#C8A951]" /> Create Code
+            <Plus className="w-3.5 h-3.5 text-[var(--brand-accent)]" /> Create Code
           </button>
         </form>
 
@@ -296,10 +401,20 @@ export function RosterManagerPanel({
       <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Users className="w-4 h-4 text-[#C8A951]" />
+            <Users className="w-4 h-4 text-[var(--brand-accent)]" />
             <h3 className="text-sm font-bold uppercase tracking-wide">
-              Roster Manager ({rows.length})
+              {isAdult ? 'Client Roster' : 'Roster Manager'} ({rows.length})
             </h3>
+            {onAddAthlete && (
+              <button
+                type="button"
+                onClick={() => setShowAddAthlete((v) => !v)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold"
+              >
+                <Plus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                {isAdult ? 'Add Runner' : 'Add Athlete'}
+              </button>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -309,7 +424,7 @@ export function RosterManagerPanel({
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search athlete..."
+                placeholder={isAdult ? 'Search runner...' : 'Search athlete...'}
                 className="pl-8 pr-2.5 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs"
               />
             </div>
@@ -321,10 +436,11 @@ export function RosterManagerPanel({
               className="px-2.5 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold"
             >
               <option value="ALL">All Genders</option>
-              <option value="F">Girls</option>
-              <option value="M">Boys</option>
+              <option value="F">{isAdult ? 'Women' : 'Girls'}</option>
+              <option value="M">{isAdult ? 'Men' : 'Boys'}</option>
             </select>
 
+            {!isAdult && (
             <select
               value={postseasonFilter}
               aria-label="Filter roster by postseason tier"
@@ -341,6 +457,7 @@ export function RosterManagerPanel({
               ))}
               <option value="NONE">Unassigned</option>
             </select>
+            )}
 
             <label className="text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
               <input
@@ -353,6 +470,77 @@ export function RosterManagerPanel({
           </div>
         </div>
 
+        {showAddAthlete && onAddAthlete && (
+          <form
+            onSubmit={handleCreateAthlete}
+            className="rounded-xl border border-[var(--brand-accent)]/40 bg-[var(--bg-input)] p-3 grid grid-cols-2 sm:grid-cols-6 gap-2 items-end"
+          >
+            <input
+              type="text"
+              required
+              value={newFirst}
+              onChange={(e) => setNewFirst(e.target.value)}
+              placeholder="First name"
+              className="px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs"
+            />
+            <input
+              type="text"
+              required
+              value={newLast}
+              onChange={(e) => setNewLast(e.target.value)}
+              placeholder="Last name"
+              className="px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs"
+            />
+            <select
+              value={newGender}
+              onChange={(e) => setNewGender(e.target.value as 'F' | 'M' | 'X')}
+              className="px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs font-semibold"
+            >
+              <option value="F">{isAdult ? 'Woman' : 'Girl'}</option>
+              <option value="M">{isAdult ? 'Man' : 'Boy'}</option>
+              <option value="X">Other</option>
+            </select>
+            <select
+              value={bandIds.includes(newBandId) ? newBandId : bandIds[0] ?? 'Blue'}
+              onChange={(e) => setNewBandId(e.target.value)}
+              className="px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs font-semibold"
+            >
+              {trainingBands.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+            {!isAdult ? (
+              <input
+                type="number"
+                min={2025}
+                max={2038}
+                value={newGradYear}
+                onChange={(e) => setNewGradYear(e.target.value)}
+                placeholder="Grad Yr"
+                className="px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs tabular-nums"
+              />
+            ) : (
+              <input
+                type="number"
+                min={30}
+                max={85}
+                value={newManualVdot}
+                onChange={(e) => setNewManualVdot(e.target.value)}
+                placeholder="VDOT (opt)"
+                className="px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs tabular-nums"
+              />
+            )}
+            <button
+              type="submit"
+              className="px-3 py-1.5 rounded-lg bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold"
+            >
+              Save
+            </button>
+          </form>
+        )}
+
         {/* Group Filter Pills + Split-by-Group Toggle */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
@@ -360,41 +548,46 @@ export function RosterManagerPanel({
               type="button"
               onClick={() => setGroupFilter('ALL')}
               className={`shrink-0 px-2.5 py-1 rounded-full text-xs font-bold border transition ${
-                groupFilter === 'ALL'
-                  ? 'bg-[#0B1D3A] text-white border-[#0B1D3A]'
+                resolvedGroupFilter === 'ALL'
+                  ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-[var(--brand-primary)]'
                   : 'bg-[var(--bg-input)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
               }`}
             >
               All ({groupCounts.ALL})
             </button>
 
-            {TRAINING_GROUPS.map((grp) => (
-              <button
-                key={grp}
-                type="button"
-                onClick={() => setGroupFilter(grp)}
-                className={`shrink-0 px-2.5 py-1 rounded-full text-xs font-bold border transition tabular-nums ${getGroupToggleClasses(
-                  grp,
-                  groupFilter === grp
-                )}`}
-              >
-                {grp} ({groupCounts[grp]})
-              </button>
-            ))}
+            {trainingBands.map((band) => {
+              const toggle = getBandToggleProps(
+                band.id,
+                resolvedGroupFilter === band.id,
+                trainingBands
+              );
+              return (
+                <button
+                  key={band.id}
+                  type="button"
+                  onClick={() => setGroupFilter(band.id)}
+                  style={toggle.style}
+                  className={`shrink-0 px-2.5 py-1 rounded-full text-xs font-bold border transition tabular-nums ${toggle.className}`}
+                >
+                  {band.name} ({groupCounts[band.id] ?? 0})
+                </button>
+              );
+            })}
           </div>
 
-          {groupFilter === 'ALL' && (
+          {resolvedGroupFilter === 'ALL' && (
             <button
               type="button"
               onClick={() => setSliceByGroup((v) => !v)}
               className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-bold border transition ${
                 sliceByGroup
-                  ? 'bg-[#0B1D3A] text-[#C8A951] border-[#0B1D3A]'
-                  : 'bg-[var(--bg-input)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[#C8A951]'
+                  ? 'bg-[var(--brand-primary)] text-[var(--brand-accent)] border-[var(--brand-primary)]'
+                  : 'bg-[var(--bg-input)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--brand-accent)]'
               }`}
             >
               <Layers className="w-3.5 h-3.5" />
-              Split by Group
+              {isAdult ? 'Split by Cohort' : 'Split by Group'}
             </button>
           )}
         </div>
@@ -404,7 +597,7 @@ export function RosterManagerPanel({
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="border-b border-[var(--border-subtle)] text-[var(--text-muted)] uppercase">
-                {SORTABLE_COLUMNS.map((col, idx) => {
+                {visibleColumns.map((col, idx) => {
                   const isActive = sortKey === col.key;
                   const ariaSort = isActive
                     ? sortDir === 'asc'
@@ -415,7 +608,7 @@ export function RosterManagerPanel({
                     <th
                       key={col.key}
                       aria-sort={ariaSort}
-                      className={`py-2 ${idx < SORTABLE_COLUMNS.length - 1 ? 'pr-2' : ''}`}
+                      className={`py-2 ${idx < visibleColumns.length - 1 ? 'pr-2' : ''}`}
                     >
                       <button
                         type="button"
@@ -427,9 +620,9 @@ export function RosterManagerPanel({
                         <span>{col.label}</span>
                         {isActive ? (
                           sortDir === 'asc' ? (
-                            <ArrowUp className="w-3 h-3 text-[#C8A951]" />
+                            <ArrowUp className="w-3 h-3 text-[var(--brand-accent)]" />
                           ) : (
-                            <ArrowDown className="w-3 h-3 text-[#C8A951]" />
+                            <ArrowDown className="w-3 h-3 text-[var(--brand-accent)]" />
                           )
                         ) : (
                           <ArrowUpDown className="w-3 h-3 opacity-45" />
@@ -443,23 +636,28 @@ export function RosterManagerPanel({
             <tbody className="divide-y divide-[var(--border-subtle)]">
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-6 text-center text-xs text-[var(--text-muted)]">
+                  <td colSpan={visibleColumns.length} className="py-6 text-center text-xs text-[var(--text-muted)]">
                     No athletes match the selected filters.
                   </td>
                 </tr>
               ) : groupSlices ? (
-                groupSlices.map((slice) => (
+                groupSlices.map((slice) => {
+                  const borderProps = getBandAccentBorderProps(slice.group, trainingBands);
+                  const pillProps = getBandPillProps(slice.group, trainingBands);
+                  return (
                   <Fragment key={slice.group}>
-                    <tr className={`${getGroupAccentBorder(slice.group)} bg-[var(--bg-surface)]/75`}>
-                      <td colSpan={6} className="py-2 px-2.5">
+                    <tr
+                      style={borderProps.style}
+                      className={`${borderProps.className} bg-[var(--bg-surface)]/75`}
+                    >
+                      <td colSpan={visibleColumns.length} className="py-2 px-2.5">
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
                             <span
-                              className={`inline-block px-2 py-0.5 rounded-full border text-[11px] font-extrabold ${getGroupPillClasses(
-                                slice.group
-                              )}`}
+                              style={pillProps.style}
+                              className={`inline-block px-2 py-0.5 rounded-full border text-[11px] font-extrabold ${pillProps.className}`}
                             >
-                              {slice.group} Group
+                              {getBandDisplayName(slice.group, trainingBands)}{isAdult ? '' : ' Group'}
                             </span>
                             <span className="text-[11px] font-bold text-[var(--text-secondary)] tabular-nums">
                               {slice.rows.length} {slice.rows.length === 1 ? 'athlete' : 'athletes'}
@@ -473,7 +671,8 @@ export function RosterManagerPanel({
                     </tr>
                     {slice.rows.map(renderRow)}
                   </Fragment>
-                ))
+                  );
+                })
               ) : (
                 rows.map(renderRow)
               )}

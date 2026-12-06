@@ -4,6 +4,7 @@ import type {
   PostseasonGroup,
   Season,
   SeasonPhase,
+  TeamEvent,
   TrainingGroup,
   VdotEntry,
   Workout,
@@ -114,64 +115,74 @@ export function isAutoLevelCategory(category: WorkoutCategory): boolean {
 }
 
 export function computeLeveledPrescription(
-  blueRx: GroupPrescription,
+  leaderRx: GroupPrescription,
   group: TrainingGroup,
-  category: WorkoutCategory
+  category: WorkoutCategory,
+  groupIds: TrainingGroup[] = TRAINING_GROUPS
 ): GroupPrescription {
-  const bandIndex = TRAINING_GROUPS.indexOf(group);
+  const bandIndex = groupIds.indexOf(group);
   if (bandIndex <= 0 || !isAutoLevelCategory(category)) {
-    return { title: blueRx.title, details: blueRx.details };
+    return { title: leaderRx.title, details: leaderRx.details };
   }
   const isLongRun = category === 'Long Run';
   return {
-    title: stepDownNumericPrescription(blueRx.title, bandIndex, isLongRun),
-    details: blueRx.details,
+    title: stepDownNumericPrescription(leaderRx.title, bandIndex, isLongRun),
+    details: leaderRx.details,
   };
 }
 
 export function resolveGroupPrescription(
   workout: Workout,
   selectedGroup: AnyTrainingGroup,
-  isCompPhase = false
+  isCompPhase = false,
+  groupIds: TrainingGroup[] = TRAINING_GROUPS
 ): GroupPrescription {
   const direct = workout.groupPrescriptions[selectedGroup];
   if (direct && (direct.title || direct.details)) {
     return direct;
   }
 
-  // In competition/postseason, fall back Varsity -> Blue, JV -> Gold if explicit postseason tier is unset
+  const leaderGroup = groupIds[0] ?? 'Blue';
+  const midGroup = groupIds[Math.min(2, Math.max(0, groupIds.length - 1))] ?? leaderGroup;
+
+  // In competition/postseason, fall back Varsity -> leader band, JV -> mid band if explicit postseason tier is unset
   if (isCompPhase || selectedGroup === 'Varsity' || selectedGroup === 'JV' || selectedGroup === 'Alt') {
-    if (selectedGroup === 'Varsity' && workout.groupPrescriptions.Blue) {
-      return workout.groupPrescriptions.Blue;
+    if (selectedGroup === 'Varsity') {
+      const varsityFallback = workout.groupPrescriptions[leaderGroup] ?? workout.groupPrescriptions.Blue;
+      if (varsityFallback) return varsityFallback;
     }
-    if (selectedGroup === 'JV' && workout.groupPrescriptions.Gold) {
-      return workout.groupPrescriptions.Gold;
+    if (selectedGroup === 'JV') {
+      const jvFallback = workout.groupPrescriptions[midGroup] ?? workout.groupPrescriptions.Gold;
+      if (jvFallback) return jvFallback;
     }
   }
 
-  const blue = workout.groupPrescriptions.Blue;
-  if (!blue) {
-    // Return first populated group if Blue isn't defined
-    for (const g of TRAINING_GROUPS) {
+  const leader = workout.groupPrescriptions[leaderGroup] ?? workout.groupPrescriptions.Blue;
+  if (!leader) {
+    // Return first populated group if leader isn't defined
+    for (const g of groupIds) {
       const candidate = workout.groupPrescriptions[g];
+      if (candidate && (candidate.title || candidate.details)) return candidate;
+    }
+    for (const candidate of Object.values(workout.groupPrescriptions)) {
       if (candidate && (candidate.title || candidate.details)) return candidate;
     }
     return { title: workout.workoutCategory, details: '' };
   }
 
-  const bandIndex = TRAINING_GROUPS.indexOf(selectedGroup as TrainingGroup);
+  const bandIndex = groupIds.indexOf(selectedGroup as TrainingGroup);
   if (bandIndex <= 0) {
-    return blue;
+    return leader;
   }
 
   if (workout.workoutCategory === 'Off' || workout.workoutCategory === 'Race / Meet') {
-    return blue;
+    return leader;
   }
 
   const isLongRun = workout.workoutCategory === 'Long Run';
   return {
-    title: stepDownNumericPrescription(blue.title, bandIndex, isLongRun),
-    details: blue.details,
+    title: stepDownNumericPrescription(leader.title, bandIndex, isLongRun),
+    details: leader.details,
   };
 }
 
@@ -267,6 +278,11 @@ export function estimatePrescribedMinutesAndMiles(
   const s = prescription.structured;
 
   if (s) {
+    if (s.miles != null && Number.isFinite(s.miles) && s.miles > 0) {
+      const miles = Math.round(s.miles * 10) / 10;
+      const minutes = Math.round((miles * easyMidSecPerMile) / 60);
+      return { minutes, miles };
+    }
     if (s.minutes != null && Number.isFinite(s.minutes) && s.minutes > 0) {
       const minutes = Math.round(s.minutes);
       const miles = Math.round(((minutes * 60) / easyMidSecPerMile) * 10) / 10;
@@ -353,4 +369,29 @@ export function estimatePrescribedMinutesAndMiles(
   }
 
   return { minutes, miles };
+}
+
+export function computeNextGoalRaceCountdown(
+  events: TeamEvent[],
+  athleteId: string,
+  todayIso: string
+): { event: TeamEvent; weeksUntil: number } | null {
+  const upcoming = events
+    .filter((e) => e.eventDate >= todayIso)
+    .sort((a, b) => a.eventDate.localeCompare(b.eventDate));
+
+  const targetEvent =
+    upcoming.find((e) => e.athleteId === athleteId) ??
+    upcoming.find((e) => !e.athleteId) ??
+    null;
+
+  if (!targetEvent) return null;
+
+  const targetDt = new Date(`${targetEvent.eventDate}T12:00:00Z`);
+  const todayDt = new Date(`${todayIso}T12:00:00Z`);
+  const diffDays = Math.ceil((targetDt.getTime() - todayDt.getTime()) / 86400000);
+  return {
+    event: targetEvent,
+    weeksUntil: Math.max(0, Math.ceil(diffDays / 7)),
+  };
 }

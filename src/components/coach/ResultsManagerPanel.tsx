@@ -80,7 +80,7 @@ export function ResultsManagerPanel({
         className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3"
       >
         <div className="flex items-center gap-2">
-          <FileSpreadsheet className="w-4 h-4 text-[#C8A951]" />
+          <FileSpreadsheet className="w-4 h-4 text-[var(--brand-accent)]" />
           <h3 className="text-sm font-bold uppercase tracking-wide">
             Batch Meet Results Importer (CSV / Paste)
           </h3>
@@ -136,7 +136,7 @@ export function ResultsManagerPanel({
           <button
             type="submit"
             disabled={!rawCsv.trim()}
-            className="px-4 py-2 rounded-xl bg-[#0B1D3A] text-white text-xs font-bold disabled:opacity-50"
+            className="px-4 py-2 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold disabled:opacity-50"
           >
             Preview Matches
           </button>
@@ -145,7 +145,7 @@ export function ResultsManagerPanel({
             <button
               type="button"
               onClick={handleImport}
-              className="px-4 py-2 rounded-xl bg-[#C8A951] text-[#0B1D3A] text-xs font-extrabold"
+              className="px-4 py-2 rounded-xl bg-[var(--brand-accent)] text-[var(--brand-on-accent)] text-xs font-extrabold"
             >
               Import {preview.matched.length} Matched Result
               {preview.matched.length === 1 ? '' : 's'}

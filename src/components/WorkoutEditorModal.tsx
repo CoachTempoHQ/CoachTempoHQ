@@ -2,25 +2,29 @@ import { useEffect, useState } from 'react';
 import { Calendar, Plus, Repeat, Trash2, X } from 'lucide-react';
 import type {
   AnyTrainingGroup,
+  CoachingMode,
   PaceZone,
   Routine,
   Season,
   StructuredStepNode,
+  TrainingBand,
   Workout,
   WorkoutCategory,
 } from '../types/domain';
 import {
   POSTSEASON_GROUPS,
-  TRAINING_GROUPS,
   computeSeasonPhase,
   sanitizeWorkoutOnCategoryChange,
 } from '../engine/schedule';
 import { defaultPaceZoneForCategory } from '../engine/vdot';
 import { ALL_WORKOUT_CATEGORIES } from '../engine/cellFormatter';
-import { getGroupToggleClasses } from '../lib/groupColors';
+import { getBandDisplayName, getBandToggleProps } from '../lib/groupColors';
+import { DEFAULT_TRAINING_BANDS } from '../lib/teamSettings';
 
 const PACE_ZONES: { value: PaceZone; label: string }[] = [
   { value: 'Easy', label: 'Easy / Long' },
+  { value: 'Marathon', label: 'Marathon Pace' },
+  { value: 'Half_Marathon', label: 'Half Marathon Pace' },
   { value: 'Tempo_Low', label: 'Tempo Low' },
   { value: 'Tempo_25', label: '25m Tempo' },
   { value: 'Tempo_30', label: '30m Tempo' },
@@ -35,8 +39,6 @@ const PACE_ZONES: { value: PaceZone; label: string }[] = [
   { value: '800m', label: '800m' },
 ];
 
-const ALL_GROUP_TABS: AnyTrainingGroup[] = [...TRAINING_GROUPS, ...POSTSEASON_GROUPS];
-
 interface WorkoutEditorModalProps {
   open: boolean;
   season: Season | null;
@@ -46,6 +48,8 @@ interface WorkoutEditorModalProps {
   routines: Routine[];
   defaultDate: string;
   defaultWeekNum: number;
+  trainingBands?: TrainingBand[];
+  coachingMode?: CoachingMode;
   onClose: () => void;
   onSave: (workout: Workout) => void;
 }
@@ -59,11 +63,19 @@ export function WorkoutEditorModal({
   routines,
   defaultDate,
   defaultWeekNum,
+  trainingBands = DEFAULT_TRAINING_BANDS,
+  coachingMode = 'high_school',
   onClose,
   onSave,
 }: WorkoutEditorModalProps) {
+  const isAdult = coachingMode === 'adult';
+  const leaderId = isAdult ? 'Individual' : trainingBands[0]?.id ?? 'Blue';
+  const leaderName = isAdult ? 'Individual' : getBandDisplayName(leaderId, trainingBands);
+  const allGroupTabs: AnyTrainingGroup[] = isAdult
+    ? ['Individual']
+    : [...trainingBands.map((b) => b.id), ...POSTSEASON_GROUPS];
   const [draft, setDraft] = useState<Workout | null>(null);
-  const [activeGroupTab, setActiveGroupTab] = useState<AnyTrainingGroup>('Blue');
+  const [activeGroupTab, setActiveGroupTab] = useState<AnyTrainingGroup>(leaderId);
 
   useEffect(() => {
     if (!open) return;
@@ -76,13 +88,13 @@ export function WorkoutEditorModal({
         seasonId,
         weekNum: defaultWeekNum,
         phase: computeSeasonPhase(defaultDate, season).phase,
-        practiceTime: '3:30 – 5:00p',
-        location: 'Cathedral Track',
+        practiceTime: isAdult ? '' : '3:30 – 5:00p',
+        location: isAdult ? '' : 'Cathedral Track',
         isOyo: false,
         workoutCategory: 'Easy / Base Run',
         primaryPaceZone: 'Easy',
         repDistanceM: null,
-        groupPrescriptions: { Blue: { title: '40 min Easy Run', details: '' } },
+        groupPrescriptions: { [leaderId]: { title: '40 min Easy Run', details: '' } },
         structuredSteps: [],
         stridesRx: '',
         routines: ['Alpha Easy'],
@@ -90,8 +102,8 @@ export function WorkoutEditorModal({
         coachNotes: '',
       });
     }
-    setActiveGroupTab('Blue');
-  }, [open, initialWorkout, defaultDate, defaultWeekNum, season, seasonId]);
+    setActiveGroupTab(leaderId);
+  }, [open, initialWorkout, defaultDate, defaultWeekNum, season, seasonId, leaderId]);
 
   if (!open || !draft) return null;
 
@@ -208,11 +220,11 @@ export function WorkoutEditorModal({
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-2xl max-h-[92vh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-[var(--bg-card)] border border-[var(--border-subtle)] shadow-2xl overflow-hidden"
       >
-        <div className="flex items-center justify-between px-5 py-4 bg-[#0B1D3A] text-white border-b-2 border-[#C8A951]">
+        <div className="flex items-center justify-between px-5 py-4 bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-b-2 border-[var(--brand-accent)]">
           <div className="flex items-center gap-2">
-            <Calendar className="w-5 h-5 text-[#C8A951]" />
+            <Calendar className="w-5 h-5 text-[var(--brand-accent)]" />
             <div>
-              <span className="text-[11px] uppercase tracking-wider text-[#C8A951] font-semibold">
+              <span className="text-[11px] uppercase tracking-wider text-[var(--brand-accent)] font-semibold">
                 Coach Workout Builder
               </span>
               <h3 className="text-base font-bold">
@@ -262,6 +274,7 @@ export function WorkoutEditorModal({
               />
             </div>
 
+            {!isAdult && (
             <div className="flex items-end">
               <label className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold cursor-pointer">
                 <input
@@ -279,8 +292,10 @@ export function WorkoutEditorModal({
                 OYO Day
               </label>
             </div>
+            )}
           </div>
 
+          {!isAdult && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
@@ -305,6 +320,7 @@ export function WorkoutEditorModal({
               />
             </div>
           </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
@@ -368,33 +384,34 @@ export function WorkoutEditorModal({
               <span className="text-xs font-bold uppercase tracking-wide text-[var(--text-muted)] mr-1">
                 Group Rx:
               </span>
-              {ALL_GROUP_TABS.map((grp) => (
-                <button
-                  key={grp}
-                  type="button"
-                  onClick={() => setActiveGroupTab(grp)}
-                  className={`px-2.5 py-1 rounded-full text-xs font-semibold border transition ${getGroupToggleClasses(
-                    grp,
-                    activeGroupTab === grp
-                  )}`}
-                >
-                  {grp}
-                </button>
-              ))}
+              {allGroupTabs.map((grp) => {
+                const toggle = getBandToggleProps(grp, activeGroupTab === grp, trainingBands);
+                return (
+                  <button
+                    key={grp}
+                    type="button"
+                    onClick={() => setActiveGroupTab(grp)}
+                    style={toggle.style}
+                    className={`px-2.5 py-1 rounded-full text-xs font-semibold border transition ${toggle.className}`}
+                  >
+                    {getBandDisplayName(grp, trainingBands)}
+                  </button>
+                );
+              })}
             </div>
 
             <input
               type="text"
               value={currentRx.title}
               onChange={(e) => updateGroupField('title', e.target.value)}
-              placeholder={`${activeGroupTab} headline (e.g. 40 min Easy Run or 4 x 1K Repeats)`}
+              placeholder={`${getBandDisplayName(activeGroupTab, trainingBands)} headline (e.g. 40 min Easy Run or 4 x 1K Repeats)`}
               className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-sm font-medium"
             />
             <input
               type="text"
               value={currentRx.details}
               onChange={(e) => updateGroupField('details', e.target.value)}
-              placeholder={`${activeGroupTab} details (leave empty on Red–Orange to auto step-down from Blue)`}
+              placeholder={`${getBandDisplayName(activeGroupTab, trainingBands)} details (leave empty on lower bands to auto step-down from ${leaderName})`}
               className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs"
             />
           </div>
@@ -423,9 +440,9 @@ export function WorkoutEditorModal({
                 <button
                   type="button"
                   onClick={addRepeatBlock}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0B1D3A] text-white text-xs font-semibold"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-semibold"
                 >
-                  <Repeat className="w-3 h-3 text-[#C8A951]" /> Repeat Nx
+                  <Repeat className="w-3 h-3 text-[var(--brand-accent)]" /> Repeat Nx
                 </button>
                 <button
                   type="button"
@@ -612,7 +629,7 @@ export function WorkoutEditorModal({
                       onClick={() => toggleRoutine(r.name)}
                       className={`px-2.5 py-1 rounded-lg text-xs font-semibold border ${
                         selected
-                          ? 'bg-[#0B1D3A] text-white border-[#0B1D3A]'
+                          ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-[var(--brand-primary)]'
                           : 'bg-[var(--bg-input)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
                       }`}
                     >
@@ -647,7 +664,7 @@ export function WorkoutEditorModal({
           </button>
           <button
             type="submit"
-            className="flex-[2] py-2.5 rounded-xl bg-[#0B1D3A] text-white text-sm font-semibold hover:opacity-95"
+            className="flex-[2] py-2.5 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-sm font-semibold hover:opacity-95"
           >
             Save Workout to Cloud
           </button>

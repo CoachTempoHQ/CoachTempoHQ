@@ -1,6 +1,29 @@
-export type TrainingGroup = 'Blue' | 'Red' | 'Gold' | 'Green' | 'Orange';
+export type TrainingGroup = string;
 export type PostseasonGroup = 'Varsity' | 'JV' | 'Alt';
 export type AnyTrainingGroup = TrainingGroup | PostseasonGroup;
+
+export type TeamLogoIconId = 'Award' | 'Flame' | 'Shield' | 'Trophy' | 'Zap' | 'Compass' | 'Star';
+export type CoachingMode = 'high_school' | 'adult';
+
+export interface TrainingBand {
+  id: string;
+  name: string;
+  color: string;
+}
+
+export interface TeamSettings {
+  programId?: string;
+  coachingMode: CoachingMode;
+  teamName: string;
+  teamSubtitle: string;
+  primaryColor: string;
+  accentColor: string;
+  logoType: 'icon' | 'image';
+  logoIcon: TeamLogoIconId;
+  logoDataUrl: string | null;
+  trainingBands: TrainingBand[];
+  updatedAt?: string;
+}
 
 export type SeasonSport = 'XC' | 'Track';
 export type SeasonPhase = 'Pre-Season' | 'In Season' | 'Competition' | 'Postseason';
@@ -31,7 +54,9 @@ export type PaceZone =
   | 'vVO2_1K'
   | '3200m'
   | '1600m'
-  | '800m';
+  | '800m'
+  | 'Half_Marathon'
+  | 'Marathon';
 
 export type CompletionStatus =
   | 'Completed'
@@ -48,6 +73,7 @@ export type ThemeMode = 'light' | 'dark';
 
 export interface Season {
   id: string;
+  programId?: string;
   name: string;
   sport: SeasonSport;
   startDate: string;
@@ -63,6 +89,7 @@ export interface Season {
 
 export interface Coach {
   id: string;
+  programId?: string;
   firstName: string;
   lastName: string;
   displayName: string;
@@ -73,6 +100,7 @@ export interface Coach {
 
 export interface Athlete {
   id: string;
+  programId?: string;
   firstName: string;
   lastName: string;
   displayName: string;
@@ -89,6 +117,7 @@ export interface UserProfile {
   userId: string;
   email: string;
   role: UserRole;
+  programId?: string | null;
   athleteId: string | null;
   coachId: string | null;
   displayName: string;
@@ -142,6 +171,7 @@ export type RecoveryUnit = 'min' | 'sec' | 'm';
 
 export interface StructuredCellFields {
   minutes?: number | null;
+  miles?: number | null;
   warmupMin?: number | null;
   cooldownMin?: number | null;
   mainValue?: number | null;
@@ -178,8 +208,10 @@ export interface StructuredStepNode {
 
 export interface Workout {
   id: string;
+  programId?: string;
   workoutDate: string; // YYYY-MM-DD
   seasonId: string;
+  athleteId?: string | null;
   weekNum: number;
   phase: SeasonPhase | string;
   practiceTime: string;
@@ -198,6 +230,7 @@ export interface Workout {
 
 export interface RaceResult {
   id: string;
+  programId?: string;
   raceDate: string;
   seasonId: string;
   meetName: string;
@@ -215,6 +248,7 @@ export interface RaceResult {
 
 export interface WorkoutLog {
   id: string;
+  programId?: string;
   logDate: string; // YYYY-MM-DD
   seasonId: string;
   workoutId: string | null;
@@ -240,10 +274,14 @@ export interface WorkoutLog {
 
 export interface TeamEvent {
   id: string;
+  programId?: string;
   seasonId: string;
+  athleteId?: string | null;
   eventDate: string;
   eventType: 'Meet' | 'Team Event';
   title: string;
+  raceDistance?: string;
+  goalTime?: string;
   location: string;
   busTime: string;
   raceSchedule: string;
@@ -282,6 +320,7 @@ export interface PlanTemplateDay {
 
 export interface PlanTemplate {
   id: string;
+  programId?: string;
   name: string;
   sport: SeasonSport;
   durationWeeks: number;
@@ -291,7 +330,8 @@ export interface PlanTemplate {
 
 export interface TeamInviteCode {
   code: string;
-  targetRole: 'athlete' | 'coach';
+  programId?: string;
+  targetRole: 'athlete' | 'coach' | 'program_owner';
   seasonId: string | null;
   maxUses: number | null;
   usesCount: number;
@@ -327,4 +367,5 @@ export interface AppDataset {
   eventRsvps: EventRsvp[];
   planTemplates: PlanTemplate[];
   inviteCodes: TeamInviteCode[];
+  teamSettings?: TeamSettings;
 }

@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest';
+import {
+  DEFAULT_TEAM_SETTINGS,
+  DEFAULT_TRAINING_BANDS,
+  generateBandId,
+  getContrastTextColor,
+  normalizeHexColor,
+  sanitizeTeamSettings,
+} from './teamSettings';
+import {
+  getBandColor,
+  getBandDisplayName,
+  getBandPillProps,
+  getBandToggleProps,
+} from './groupColors';
+
+describe('teamSettings & dynamic group colors', () => {
+  it('normalizes 3-digit and 6-digit hex colors and falls back cleanly on invalid input', () => {
+    expect(normalizeHexColor('#abc', '#0B1D3A')).toBe('#AABBCC');
+    expect(normalizeHexColor('c8a951', '#0B1D3A')).toBe('#C8A951');
+    expect(normalizeHexColor('not-a-color', '#0B1D3A')).toBe('#0B1D3A');
+  });
+
+  it('chooses accessible contrast text colors based on WCAG luminance', () => {
+    expect(getContrastTextColor('#0B1D3A')).toBe('#FFFFFF');
+    expect(getContrastTextColor('#2563EB')).toBe('#FFFFFF');
+    expect(getContrastTextColor('#C8A951')).toBe('#0B1D3A');
+    expect(getContrastTextColor('#F8FAFC')).toBe('#0B1D3A');
+  });
+
+  it('sanitizes partial team settings, rejects invalid data URLs, and deduplicates band IDs', () => {
+    const clean = sanitizeTeamSettings({
+      teamName: '   ',
+      primaryColor: '#123',
+      accentColor: 'not-a-color',
+      logoType: 'image',
+      logoDataUrl: 'javascript:alert(1)',
+      trainingBands: [
+        { id: 'Blue', name: 'Varsity 1', color: '#1d4ed8' },
+        { id: 'Blue', name: 'Duplicate Blue', color: '#000000' },
+        { id: 'Purple', name: 'Purple', color: '#7c3aed' },
+      ],
+    });
+
+    expect(clean.teamName).toBe(DEFAULT_TEAM_SETTINGS.teamName);
+    expect(clean.primaryColor).toBe('#112233');
+    expect(clean.accentColor).toBe(DEFAULT_TEAM_SETTINGS.accentColor);
+    expect(clean.logoType).toBe('icon');
+    expect(clean.logoDataUrl).toBeNull();
+    expect(clean.trainingBands).toEqual([
+      { id: 'Blue', name: 'Varsity 1', color: '#1D4ED8' },
+      { id: 'Purple', name: 'Purple', color: '#7C3AED' },
+    ]);
+
+    const emptyFallback = sanitizeTeamSettings({ trainingBands: [] });
+    expect(emptyFallback.trainingBands).toEqual(DEFAULT_TRAINING_BANDS);
+    expect(emptyFallback.coachingMode).toBe('high_school');
+    expect(emptyFallback.programId).toBe('cathedral');
+
+    const adultCustom = sanitizeTeamSettings({
+      programId: 'demo-adult-coach',
+      coachingMode: 'adult',
+    });
+    expect(adultCustom.programId).toBe('demo-adult-coach');
+    expect(adultCustom.coachingMode).toBe('adult');
+
+    const invalidModeFallback = sanitizeTeamSettings({
+      coachingMode: 'invalid' as never,
+      programId: '   ',
+    });
+    expect(invalidModeFallback.coachingMode).toBe('high_school');
+    expect(invalidModeFallback.programId).toBe('cathedral');
+  });
+
+  it('generates collision-free band IDs avoiding existing bands and reserved keys', () => {
+    const bands = [
+      { id: 'Blue', name: 'Blue', color: '#2563EB' },
+      { id: 'Purple', name: 'Purple', color: '#7C3AED' },
+    ];
+    expect(generateBandId('Teal', bands)).toBe('Teal');
+    expect(generateBandId('Purple', bands)).toBe('band-purple');
+    expect(generateBandId('Varsity', bands)).toBe('band-varsity');
+  });
+
+  it('computes dynamic band display names, pill styles, and active toggle contrast styles', () => {
+    const customBands = [
+      { id: 'Blue', name: 'Emerald 1', color: '#059669' },
+      { id: 'band-gold', name: 'Sunburst', color: '#FACC15' },
+    ];
+
+    expect(getBandDisplayName('Blue', customBands)).toBe('Emerald 1');
+    expect(getBandColor('band-gold', customBands)).toBe('#FACC15');
+
+    const pill = getBandPillProps('Blue', customBands);
+    expect(pill.className).toBe('band-pill');
+    expect((pill.style as Record<string, string>)['--band-color']).toBe('#059669');
+
+    const activeToggle = getBandToggleProps('band-gold', true, customBands);
+    expect(activeToggle.className).toContain('band-toggle-active');
+    expect((activeToggle.style as Record<string, string>)['--band-contrast']).toBe('#0B1D3A');
+  });
+});

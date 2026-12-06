@@ -5,12 +5,21 @@ import {
   CalendarPlus,
   Download,
   Edit3,
+  Flag,
   MapPin,
   Table,
   Users,
 } from 'lucide-react';
-import type { Athlete, EventRsvp, TeamEvent } from '../types/domain';
+import type {
+  Athlete,
+  CoachingMode,
+  EventRsvp,
+  TeamEvent,
+  TrainingBand,
+} from '../types/domain';
 import { generateEventIcs, generateMeetReportCsv } from '../engine/meets';
+import { getBandDisplayName, getBandPillProps } from '../lib/groupColors';
+import { DEFAULT_TRAINING_BANDS } from '../lib/teamSettings';
 
 interface EventsViewProps {
   athlete: Athlete;
@@ -18,6 +27,8 @@ interface EventsViewProps {
   events: TeamEvent[];
   eventRsvps: EventRsvp[];
   isCoach: boolean;
+  coachingMode?: CoachingMode;
+  trainingBands?: TrainingBand[];
   onSaveRsvp: (rsvp: EventRsvp) => void;
   onOpenNewEvent: () => void;
   onEditEvent: (evt: TeamEvent) => void;
@@ -29,11 +40,15 @@ export function EventsView({
   events,
   eventRsvps,
   isCoach,
+  coachingMode = 'high_school',
+  trainingBands = DEFAULT_TRAINING_BANDS,
   onSaveRsvp,
   onOpenNewEvent,
   onEditEvent,
 }: EventsViewProps) {
+  const isAdult = coachingMode === 'adult';
   const [expandedGridId, setExpandedGridId] = useState<string | null>(null);
+  const [runnerFilter, setRunnerFilter] = useState<string>('ALL');
 
   const athleteMap = useMemo(() => {
     const map = new Map<string, Athlete>();
@@ -41,10 +56,16 @@ export function EventsView({
     return map;
   }, [athletes]);
 
-  const sortedEvents = useMemo(
-    () => [...events].sort((a, b) => a.eventDate.localeCompare(b.eventDate)),
-    [events]
-  );
+  const sortedEvents = useMemo(() => {
+    const list = events.filter((e) => {
+      if (!isAdult) return true;
+      if (isCoach) {
+        return runnerFilter === 'ALL' || e.athleteId === runnerFilter;
+      }
+      return e.athleteId === athlete.id || !e.athleteId;
+    });
+    return [...list].sort((a, b) => a.eventDate.localeCompare(b.eventDate));
+  }, [events, isAdult, isCoach, runnerFilter, athlete.id]);
 
   const myRsvpMap = useMemo(() => {
     const map = new Map<string, EventRsvp>();
@@ -86,25 +107,47 @@ export function EventsView({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-sm font-bold uppercase tracking-wide text-[var(--text-secondary)]">
-            Meets, Relays &amp; Team Events ({sortedEvents.length})
+            {isAdult
+              ? `Goal Races (${sortedEvents.length})`
+              : `Meets, Relays & Team Events (${sortedEvents.length})`}
           </h2>
         </div>
 
-        {isCoach && (
-          <button
-            type="button"
-            onClick={onOpenNewEvent}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B1D3A] text-white text-xs font-bold"
-          >
-            <CalendarPlus className="w-3.5 h-3.5 text-[#C8A951]" />
-            New Meet / Event
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {isAdult && isCoach && (
+            <select
+              value={runnerFilter}
+              onChange={(e) => setRunnerFilter(e.target.value)}
+              aria-label="Filter goal races by runner"
+              className="px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold"
+            >
+              <option value="ALL">All Runners</option>
+              {athletes.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.displayName}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {(isCoach || isAdult) && (
+            <button
+              type="button"
+              onClick={onOpenNewEvent}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold"
+            >
+              <CalendarPlus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+              {isAdult ? 'Add Goal Race' : 'New Meet / Event'}
+            </button>
+          )}
+        </div>
       </div>
 
       {sortedEvents.length === 0 ? (
         <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-8 text-center text-sm text-[var(--text-muted)]">
-          No upcoming meets or team events scheduled yet.
+          {isAdult
+            ? 'No goal races scheduled yet. Add a target race to track countdowns!'
+            : 'No upcoming meets or team events scheduled yet.'}
         </div>
       ) : (
         <div className="space-y-4">
@@ -116,6 +159,14 @@ export function EventsView({
               ([, ids]) => Array.isArray(ids) && ids.length > 0
             );
             const showGrid = expandedGridId === evt.id;
+            const targetRunner = evt.athleteId ? athleteMap.get(evt.athleteId) : null;
+            const runnerPill = targetRunner
+              ? getBandPillProps(targetRunner.trainingGroup, trainingBands)
+              : null;
+            const diffDays = Math.ceil(
+              (new Date(`${evt.eventDate}T12:00:00Z`).getTime() - Date.now()) / 86400000
+            );
+            const weeksUntil = diffDays >= 0 ? Math.max(0, Math.ceil(diffDays / 7)) : null;
 
             return (
               <article
@@ -125,10 +176,29 @@ export function EventsView({
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-[#0B1D3A] text-[#C8A951]">
-                        {evt.eventType}
-                        {evt.isIndoor ? ' • Indoor' : ''}
+                      <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-[var(--brand-primary)] text-[var(--brand-accent)]">
+                        {isAdult ? evt.raceDistance || 'Goal Race' : `${evt.eventType}${evt.isIndoor ? ' • Indoor' : ''}`}
                       </span>
+                      {isAdult && evt.goalTime && (
+                        <span className="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-[var(--gold-soft)] text-[var(--brand-primary)] dark:text-[var(--brand-accent)] tabular-nums">
+                          Goal: {evt.goalTime}
+                        </span>
+                      )}
+                      {isAdult && weeksUntil != null && (
+                        <span className="inline-flex items-center gap-1 text-xs font-bold px-2 py-0.5 rounded-full bg-[var(--emerald-soft)] text-[var(--emerald)] tabular-nums">
+                          <Flag className="w-3 h-3" />
+                          {weeksUntil} wks out
+                        </span>
+                      )}
+                      {isAdult && targetRunner && runnerPill && (
+                        <span
+                          style={runnerPill.style}
+                          className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${runnerPill.className}`}
+                        >
+                          {targetRunner.displayName} •{' '}
+                          {getBandDisplayName(targetRunner.trainingGroup, trainingBands)}
+                        </span>
+                      )}
                       <span className="text-xs font-bold tabular-nums text-[var(--text-muted)]">
                         {evt.eventDate}
                       </span>
@@ -137,17 +207,17 @@ export function EventsView({
                     <div className="flex flex-wrap gap-3 mt-1 text-xs text-[var(--text-secondary)]">
                       {evt.location && (
                         <span className="inline-flex items-center gap-1">
-                          <MapPin className="w-3.5 h-3.5 text-[#C8A951]" /> {evt.location}
+                          <MapPin className="w-3.5 h-3.5 text-[var(--brand-accent)]" /> {evt.location}
                         </span>
                       )}
-                      {evt.busTime && (
+                      {!isAdult && evt.busTime && (
                         <span className="inline-flex items-center gap-1">
-                          <Bus className="w-3.5 h-3.5 text-[#C8A951]" /> {evt.busTime}
+                          <Bus className="w-3.5 h-3.5 text-[var(--brand-accent)]" /> {evt.busTime}
                         </span>
                       )}
-                      {evt.raceSchedule && (
+                      {!isAdult && evt.raceSchedule && (
                         <span className="inline-flex items-center gap-1">
-                          <Calendar className="w-3.5 h-3.5 text-[#C8A951]" /> {evt.raceSchedule}
+                          <Calendar className="w-3.5 h-3.5 text-[var(--brand-accent)]" /> {evt.raceSchedule}
                         </span>
                       )}
                     </div>
@@ -163,43 +233,44 @@ export function EventsView({
                           'text/calendar;charset=utf-8'
                         )
                       }
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold hover:border-[#C8A951]"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold hover:border-[var(--brand-accent)]"
                     >
-                      <Download className="w-3.5 h-3.5 text-[#C8A951]" /> .ICS
+                      <Download className="w-3.5 h-3.5 text-[var(--brand-accent)]" /> .ICS
                     </button>
 
-                    {isCoach && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => onEditEvent(evt)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" /> Edit
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            downloadFile(
-                              `${evt.eventDate}-meet-report.csv`,
-                              generateMeetReportCsv(evt, athletes, eventRsvps),
-                              'text/csv;charset=utf-8'
-                            )
-                          }
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#0B1D3A] text-white text-xs font-semibold"
-                        >
-                          <Download className="w-3.5 h-3.5 text-[#C8A951]" /> CSV
-                        </button>
-                      </>
+                    {(isCoach || (isAdult && evt.athleteId === athlete.id)) && (
+                      <button
+                        type="button"
+                        onClick={() => onEditEvent(evt)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" /> Edit
+                      </button>
+                    )}
+
+                    {isCoach && !isAdult && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          downloadFile(
+                            `${evt.eventDate}-meet-report.csv`,
+                            generateMeetReportCsv(evt, athletes, eventRsvps),
+                            'text/csv;charset=utf-8'
+                          )
+                        }
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-semibold"
+                      >
+                        <Download className="w-3.5 h-3.5 text-[var(--brand-accent)]" /> CSV
+                      </button>
                     )}
                   </div>
                 </div>
 
                 {evt.notes && <p className="text-xs text-[var(--text-secondary)]">{evt.notes}</p>}
 
-                {/* Relay Rosters */}
-                {relayEntries.length > 0 && (
-                  <div className="rounded-xl bg-[var(--gold-soft)] border border-[#C8A951]/40 p-3 space-y-1.5">
+                {/* Relay Rosters (HS only) */}
+                {!isAdult && relayEntries.length > 0 && (
+                  <div className="rounded-xl bg-[var(--gold-soft)] border border-[var(--brand-accent)]/40 p-3 space-y-1.5">
                     <p className="text-xs font-bold uppercase tracking-wide flex items-center gap-1.5">
                       <Users className="w-3.5 h-3.5 text-[#B8922E]" /> Relay Lineups
                     </p>
@@ -214,7 +285,8 @@ export function EventsView({
                   </div>
                 )}
 
-                {/* Athlete RSVP & Event Registration */}
+                {/* Athlete RSVP & Event Registration (HS only) */}
+                {!isAdult && (
                 <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-3.5 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-bold uppercase tracking-wide text-[var(--text-secondary)]">
@@ -228,7 +300,7 @@ export function EventsView({
                           onClick={() => updateMyRsvp(evt, { rsvpStatus: st })}
                           className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${
                             myRsvp?.rsvpStatus === st
-                              ? 'bg-[#0B1D3A] text-white border-[#0B1D3A]'
+                              ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-[var(--brand-primary)]'
                               : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
                           }`}
                         >
@@ -268,7 +340,7 @@ export function EventsView({
                                 }}
                                 className={`px-2 py-0.5 rounded-full border font-semibold ${
                                   selected
-                                    ? 'bg-[#C8A951] text-[#0B1D3A] border-[#C8A951]'
+                                    ? 'bg-[var(--brand-accent)] text-[var(--brand-on-accent)] border-[var(--brand-accent)]'
                                     : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
                                 }`}
                               >
@@ -295,9 +367,10 @@ export function EventsView({
                     </div>
                   )}
                 </div>
+                )}
 
-                {/* Coach Registration Grid Toggle */}
-                {isCoach && (
+                {/* Coach Registration Grid Toggle (HS only) */}
+                {isCoach && !isAdult && (
                   <div className="space-y-2">
                     <button
                       type="button"
