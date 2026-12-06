@@ -67,9 +67,17 @@ describe('teamSettings & dynamic group colors', () => {
     const invalidModeFallback = sanitizeTeamSettings({
       coachingMode: 'invalid' as never,
       programId: '   ',
+      weatherLat: 200,
+      weatherLon: -400,
+      weatherLabel: '  Boulder, CO  ',
+      practiceLocations: [' Track ', '', 'Track', 'Trail'],
     });
     expect(invalidModeFallback.coachingMode).toBe('high_school');
     expect(invalidModeFallback.programId).toBe('cathedral');
+    expect(invalidModeFallback.weatherLat).toBeNull();
+    expect(invalidModeFallback.weatherLon).toBeNull();
+    expect(invalidModeFallback.weatherLabel).toBe('Boulder, CO');
+    expect(invalidModeFallback.practiceLocations).toEqual(['Track', 'Trail']);
   });
 
   it('generates collision-free band IDs avoiding existing bands and reserved keys', () => {

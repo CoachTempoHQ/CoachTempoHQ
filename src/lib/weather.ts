@@ -1,7 +1,7 @@
 import type { WeatherForecastDay } from '../types/domain';
 
-const WEATHER_CACHE_KEY = 'cdh_weather_indy_v1';
 const WEATHER_TTL_MS = 60 * 60 * 1000;
+const LEGACY_CACHE_KEY = 'cdh_weather_indy_v1';
 
 interface CachedWeather {
   fetchedAt: number;
@@ -20,10 +20,20 @@ function wmoCodeSummary(code: number): string {
   return 'Storms';
 }
 
-export function loadCachedWeather(): Record<string, WeatherForecastDay> {
-  if (typeof localStorage === 'undefined') return {};
+function getWeatherCacheKey(programId: string, lat: number, lon: number): string {
+  return `cdh_weather_v2:${programId}:${lat.toFixed(2)},${lon.toFixed(2)}`;
+}
+
+export function loadCachedWeather(
+  programId = 'cathedral',
+  lat: number | null | undefined = 39.8528,
+  lon: number | null | undefined = -86.0853
+): Record<string, WeatherForecastDay> {
+  if (typeof localStorage === 'undefined' || lat == null || lon == null) return {};
   try {
-    const raw = localStorage.getItem(WEATHER_CACHE_KEY);
+    const raw =
+      localStorage.getItem(getWeatherCacheKey(programId, lat, lon)) ??
+      (programId === 'cathedral' ? localStorage.getItem(LEGACY_CACHE_KEY) : null);
     if (!raw) return {};
     const parsed = JSON.parse(raw) as CachedWeather;
     return parsed?.days ?? {};
@@ -32,11 +42,20 @@ export function loadCachedWeather(): Record<string, WeatherForecastDay> {
   }
 }
 
-export async function fetchCathedralWeather(): Promise<Record<string, WeatherForecastDay>> {
-  const existing = loadCachedWeather();
+export async function fetchProgramWeather(
+  lat: number | null | undefined,
+  lon: number | null | undefined,
+  programId = 'cathedral'
+): Promise<Record<string, WeatherForecastDay>> {
+  if (lat == null || lon == null || !Number.isFinite(lat) || !Number.isFinite(lon)) {
+    return {};
+  }
+
+  const cacheKey = getWeatherCacheKey(programId, lat, lon);
+  const existing = loadCachedWeather(programId, lat, lon);
   if (typeof localStorage !== 'undefined') {
     try {
-      const raw = localStorage.getItem(WEATHER_CACHE_KEY);
+      const raw = localStorage.getItem(cacheKey);
       if (raw) {
         const parsed = JSON.parse(raw) as CachedWeather;
         if (parsed?.fetchedAt && Date.now() - parsed.fetchedAt < WEATHER_TTL_MS) {
@@ -53,9 +72,11 @@ export async function fetchCathedralWeather(): Promise<Record<string, WeatherFor
   }
 
   try {
-    // Cathedral High School (Indianapolis, IN) 7-day daily forecast
-    const url =
-      'https://api.open-meteo.com/v1/forecast?latitude=39.8528&longitude=-86.0853&daily=temperature_2m_max,precipitation_probability_max,weather_code&temperature_unit=fahrenheit&timezone=America%2FIndiana%2FIndianapolis&forecast_days=10';
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(
+      String(lat)
+    )}&longitude=${encodeURIComponent(
+      String(lon)
+    )}&daily=temperature_2m_max,precipitation_probability_max,weather_code&temperature_unit=fahrenheit&timezone=auto&forecast_days=10`;
     const res = await fetch(url);
     if (!res.ok) return existing;
 
@@ -90,10 +111,52 @@ export async function fetchCathedralWeather(): Promise<Record<string, WeatherFor
 
     if (typeof localStorage !== 'undefined') {
       const payload: CachedWeather = { fetchedAt: Date.now(), days: map };
-      localStorage.setItem(WEATHER_CACHE_KEY, JSON.stringify(payload));
+      localStorage.setItem(cacheKey, JSON.stringify(payload));
     }
     return map;
   } catch {
     return existing;
+  }
+}
+
+export async function geocodeWeatherLocation(query: string): Promise<{
+  label: string;
+  lat: number;
+  lon: number;
+} | null> {
+  const q = query.trim();
+  if (!q || typeof fetch === 'undefined') return null;
+
+  try {
+    const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(
+      q
+    )}&count=1&language=en&format=json`;
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const json = (await res.json()) as {
+      results?: Array<{
+        name?: string;
+        admin1?: string;
+        country_code?: string;
+        latitude?: number;
+        longitude?: number;
+      }>;
+    };
+    const first = json.results?.[0];
+    if (
+      !first ||
+      typeof first.latitude !== 'number' ||
+      typeof first.longitude !== 'number'
+    ) {
+      return null;
+    }
+    const labelParts = [first.name, first.admin1 || first.country_code].filter(Boolean);
+    return {
+      label: labelParts.join(', ') || q,
+      lat: Math.round(first.latitude * 10000) / 10000,
+      lon: Math.round(first.longitude * 10000) / 10000,
+    };
+  } catch {
+    return null;
   }
 }

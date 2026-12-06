@@ -84,9 +84,11 @@ export function RosterManagerPanel({
 
   const [newCode, setNewCode] = useState('');
   const [newRole, setNewRole] = useState<'athlete' | 'coach' | 'program_owner'>('athlete');
+  const [newTargetAthleteId, setNewTargetAthleteId] = useState<string>('');
   const [showAddAthlete, setShowAddAthlete] = useState(false);
   const [newFirst, setNewFirst] = useState('');
   const [newLast, setNewLast] = useState('');
+  const [newEmail, setNewEmail] = useState('');
   const [newGender, setNewGender] = useState<'F' | 'M' | 'X'>('F');
   const [newGradYear, setNewGradYear] = useState('');
   const [newBandId, setNewBandId] = useState<string>(() => trainingBands[0]?.id ?? 'Blue');
@@ -174,20 +176,29 @@ export function RosterManagerPanel({
     }
   };
 
+  const athleteNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const a of athletes) map.set(a.id, a.displayName);
+    return map;
+  }, [athletes]);
+
   const handleCreateCode = (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = newCode.trim().toUpperCase();
     if (!cleaned) return;
+    const assignedAthleteId = newRole === 'athlete' && newTargetAthleteId ? newTargetAthleteId : null;
     onSaveInviteCode({
       code: cleaned,
       targetRole: newRole,
+      targetAthleteId: assignedAthleteId,
       seasonId: newRole === 'program_owner' ? null : activeSeasonId,
-      maxUses: null,
+      maxUses: assignedAthleteId ? 1 : null,
       usesCount: 0,
       expiresAt: null,
       isActive: true,
     });
     setNewCode('');
+    setNewTargetAthleteId('');
   };
 
   const handleCreateAthlete = (e: React.FormEvent) => {
@@ -199,6 +210,7 @@ export function RosterManagerPanel({
     const resolvedBand = bandIds.includes(newBandId) ? newBandId : bandIds[0] ?? 'Blue';
     const vdotNum = newManualVdot ? Number(newManualVdot) : null;
     const gradNum = !isAdult && newGradYear ? Number(newGradYear) : null;
+    const cleanEmail = newEmail.trim().toLowerCase();
 
     onAddAthlete({
       id: `ATH-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
@@ -212,9 +224,11 @@ export function RosterManagerPanel({
       postseasonGroup: null,
       manualVdot: vdotNum && Number.isFinite(vdotNum) ? vdotNum : null,
       isActive: true,
+      ...(cleanEmail ? { email: cleanEmail } : {}),
     });
     setNewFirst('');
     setNewLast('');
+    setNewEmail('');
     setNewGradYear('');
     setNewManualVdot('');
     setShowAddAthlete(false);
@@ -369,6 +383,25 @@ export function RosterManagerPanel({
               <option value="program_owner">New External Coach Workspace (Admin)</option>
             )}
           </select>
+          {newRole === 'athlete' && athletes.length > 0 && (
+            <select
+              value={newTargetAthleteId}
+              aria-label="Assign invite code to specific runner"
+              onChange={(e) => setNewTargetAthleteId(e.target.value)}
+              className="px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold"
+            >
+              <option value="">
+                {isAdult ? 'Assign to specific runner (recommended)' : 'Any roster athlete'}
+              </option>
+              {athletes
+                .filter((a) => a.isActive)
+                .map((a) => (
+                  <option key={a.id} value={a.id}>
+                    1-to-1: {a.displayName}
+                  </option>
+                ))}
+            </select>
+          )}
           <button
             type="submit"
             className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold"
@@ -391,6 +424,11 @@ export function RosterManagerPanel({
             >
               <span className="font-mono font-bold">{ic.code}</span>
               <span>({ic.targetRole})</span>
+              {ic.targetAthleteId && (
+                <span className="px-1.5 py-0.5 rounded bg-white/40 dark:bg-black/20 text-[10px]">
+                  {athleteNameById.get(ic.targetAthleteId) ?? ic.targetAthleteId}
+                </span>
+              )}
               <span className="tabular-nums opacity-80">uses: {ic.usesCount}</span>
             </button>
           ))}
@@ -473,7 +511,7 @@ export function RosterManagerPanel({
         {showAddAthlete && onAddAthlete && (
           <form
             onSubmit={handleCreateAthlete}
-            className="rounded-xl border border-[var(--brand-accent)]/40 bg-[var(--bg-input)] p-3 grid grid-cols-2 sm:grid-cols-6 gap-2 items-end"
+            className="rounded-xl border border-[var(--brand-accent)]/40 bg-[var(--bg-input)] p-3 grid grid-cols-2 sm:grid-cols-7 gap-2 items-end"
           >
             <input
               type="text"
@@ -490,6 +528,13 @@ export function RosterManagerPanel({
               onChange={(e) => setNewLast(e.target.value)}
               placeholder="Last name"
               className="px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs"
+            />
+            <input
+              type="email"
+              value={newEmail}
+              onChange={(e) => setNewEmail(e.target.value)}
+              placeholder="Email (auto-link, opt)"
+              className="col-span-2 sm:col-span-1 px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs"
             />
             <select
               value={newGender}

@@ -4,6 +4,7 @@ import type {
   EventRsvp,
   PlanTemplate,
   RaceResult,
+  Season,
   TeamEvent,
   TeamInviteCode,
   TeamSettings,
@@ -106,6 +107,22 @@ export type SyncOp =
       enqueuedAt: string;
       type: 'upsert_team_settings';
       payload: TeamSettings;
+    }
+  | {
+      id: string;
+      enqueuedAt: string;
+      type: 'upsert_season';
+      payload: Season;
+    }
+  | {
+      id: string;
+      enqueuedAt: string;
+      type: 'save_coach_feedback';
+      payload: {
+        logId: string;
+        coachFeedback: string;
+        coachFeedbackAt: string;
+      };
     };
 
 export interface CachedBundle {
@@ -171,16 +188,18 @@ export function saveSyncQueue(queue: SyncOp[]): void {
   }
 }
 
-export function loadLastSyncedAt(): string | null {
-  const storage = getStorage();
-  if (!storage) return null;
-  return storage.getItem(LAST_SYNC_KEY);
-}
-
 export function saveLastSyncedAt(iso: string): void {
   const storage = getStorage();
   if (!storage) return;
   storage.setItem(LAST_SYNC_KEY, iso);
+}
+
+export function clearLocalCacheAndQueue(): void {
+  const storage = getStorage();
+  if (!storage) return;
+  storage.removeItem(CACHE_KEY);
+  storage.removeItem(SYNC_QUEUE_KEY);
+  storage.removeItem(LAST_SYNC_KEY);
 }
 
 export function loadTheme(): ThemeMode {

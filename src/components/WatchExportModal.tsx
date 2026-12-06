@@ -11,6 +11,7 @@ interface WatchExportModalProps {
   workout: Workout | null;
   selectedGroup: AnyTrainingGroup;
   vdotEntry: VdotEntry;
+  teamName?: string;
   onClose: () => void;
 }
 
@@ -18,6 +19,7 @@ export function WatchExportModal({
   workout,
   selectedGroup,
   vdotEntry,
+  teamName = 'Distance Hub',
   onClose,
 }: WatchExportModalProps) {
   const [copied, setCopied] = useState(false);
@@ -47,7 +49,17 @@ export function WatchExportModal({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${workout.workoutDate}-cathedral-${selectedGroup.toLowerCase()}.fit`;
+    const teamSlug =
+      teamName
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '')
+        .slice(0, 24) || 'training';
+    const groupSlug =
+      selectedGroup === 'Individual'
+        ? 'workout'
+        : selectedGroup.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    a.download = `${workout.workoutDate}-${teamSlug}-${groupSlug}.fit`;
     document.body.appendChild(a);
     a.click();
     a.remove();

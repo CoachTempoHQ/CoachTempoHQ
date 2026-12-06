@@ -29,6 +29,7 @@ interface EventsViewProps {
   isCoach: boolean;
   coachingMode?: CoachingMode;
   trainingBands?: TrainingBand[];
+  teamName?: string;
   onSaveRsvp: (rsvp: EventRsvp) => void;
   onOpenNewEvent: () => void;
   onEditEvent: (evt: TeamEvent) => void;
@@ -42,6 +43,7 @@ export function EventsView({
   isCoach,
   coachingMode = 'high_school',
   trainingBands = DEFAULT_TRAINING_BANDS,
+  teamName,
   onSaveRsvp,
   onOpenNewEvent,
   onEditEvent,
@@ -229,7 +231,7 @@ export function EventsView({
                       onClick={() =>
                         downloadFile(
                           `${evt.eventDate}-${evt.id}.ics`,
-                          generateEventIcs(evt),
+                          generateEventIcs(evt, teamName),
                           'text/calendar;charset=utf-8'
                         )
                       }

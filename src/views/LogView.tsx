@@ -1,12 +1,13 @@
 import { useMemo } from 'react';
 import { AlertTriangle, Clock, Edit3, Flame, Footprints, Plus } from 'lucide-react';
-import type { Athlete, WorkoutLog } from '../types/domain';
+import type { Athlete, CoachingMode, WorkoutLog } from '../types/domain';
 import { formatSeconds } from '../engine/vdot';
 
 interface LogViewProps {
   athlete: Athlete;
   workoutLogs: WorkoutLog[];
   todayIso: string;
+  coachingMode?: CoachingMode;
   onLogAdHoc: () => void;
   onEditLog: (log: WorkoutLog) => void;
 }
@@ -15,9 +16,15 @@ export function LogView({
   athlete,
   workoutLogs,
   todayIso,
+  coachingMode = 'high_school',
   onLogAdHoc,
   onEditLog,
 }: LogViewProps) {
+  const isAdult = coachingMode === 'adult';
+  const formatStatus = (status: string) =>
+    isAdult && status === 'OYO Completed' ? 'Completed' : status;
+  const formatInjury = (flag: string) =>
+    isAdult && flag === 'Pain - Need Trainer' ? 'Pain / Injured' : flag;
   const myLogs = useMemo(
     () =>
       workoutLogs
@@ -97,7 +104,7 @@ export function LogView({
           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold"
         >
           <Plus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
-          Log Ad-Hoc / OYO Run
+          {isAdult ? 'Log Ad-Hoc Run' : 'Log Ad-Hoc / OYO Run'}
         </button>
       </div>
 
@@ -122,12 +129,12 @@ export function LogView({
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-bold tabular-nums">{log.logDate}</span>
                     <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--bg-surface)] text-[var(--text-secondary)]">
-                      {log.completionStatus}
+                      {formatStatus(log.completionStatus)}
                     </span>
                     {log.injuryFlag !== 'None' && (
                       <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--rose-soft)] text-[var(--rose)]">
                         <AlertTriangle className="w-3 h-3" />
-                        {log.injuryFlag}
+                        {formatInjury(log.injuryFlag)}
                         {log.injuryBodyParts.length > 0 ? `: ${log.injuryBodyParts.join(', ')}` : ''}
                       </span>
                     )}
@@ -149,6 +156,15 @@ export function LogView({
 
                   {log.notes && (
                     <p className="text-xs text-[var(--text-secondary)] italic">{log.notes}</p>
+                  )}
+
+                  {log.coachFeedback && (
+                    <div className="mt-1.5 rounded-xl bg-[var(--gold-soft)] border border-[var(--brand-accent)]/40 px-3 py-2 text-xs text-[var(--text-primary)]">
+                      <span className="font-bold uppercase tracking-wide text-[10px] text-[var(--brand-accent)] mr-1.5">
+                        Coach Note:
+                      </span>
+                      {log.coachFeedback}
+                    </div>
                   )}
                 </div>
 

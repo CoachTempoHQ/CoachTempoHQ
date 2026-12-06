@@ -14,6 +14,8 @@ interface InvitePreview {
   teamName: string | null;
   teamSubtitle: string | null;
   coachingMode: CoachingMode;
+  rosterPrivate?: boolean;
+  autoLinkAthleteId?: string | null;
   athletes: Array<{
     id: string;
     displayName: string;
@@ -422,6 +424,21 @@ export function AuthView({
                     <div className="rounded-xl bg-[var(--emerald-soft)] p-3 text-xs text-[var(--text-primary)]">
                       Staff invite verified for <strong>{invitePreview.teamName}</strong>. Click
                       below to join as a coach in this workspace.
+                    </div>
+                  ) : invitePreview?.autoLinkAthleteId ? (
+                    <div className="rounded-xl bg-[var(--emerald-soft)] p-3 text-xs text-[var(--text-primary)]">
+                      Personal invite verified for{' '}
+                      <strong>
+                        {previewAthletes.find((a) => a.id === invitePreview.autoLinkAthleteId)
+                          ?.displayName ?? 'your runner profile'}
+                      </strong>{' '}
+                      in <strong>{invitePreview.teamName}</strong>. Click below to finish setup.
+                    </div>
+                  ) : invitePreview?.rosterPrivate && previewAthletes.length === 0 ? (
+                    <div className="rounded-xl bg-[var(--amber-soft)] p-3 text-xs text-[var(--text-primary)]">
+                      <strong>{invitePreview.teamName}</strong> keeps client rosters private.
+                      Ask your coach for your personal 1-to-1 invite code, or sign in with the email
+                      address your coach added to your profile.
                     </div>
                   ) : (
                     previewAthletes.length > 0 && (

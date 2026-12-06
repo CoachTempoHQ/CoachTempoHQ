@@ -23,6 +23,7 @@ import { estimatePrescribedMinutesAndMiles, resolveGroupPrescription } from './e
 import { getVdotEntry, resolveAthleteVdot } from './engine/vdot';
 import { applyServiceWorkerUpdate } from './lib/pwa';
 import {
+  clearLocalCacheAndQueue,
   loadCachedBundle,
   loadDemoIdentity,
   loadSeenReleaseVersion,
@@ -35,7 +36,11 @@ import {
   saveTeamSettings,
   saveTheme,
 } from './lib/storage';
-import { applyTeamBrandingToDom, sanitizeTeamSettings } from './lib/teamSettings';
+import {
+  DEFAULT_TEAM_SETTINGS,
+  applyTeamBrandingToDom,
+  sanitizeTeamSettings,
+} from './lib/teamSettings';
 import { getSupabaseClient } from './lib/supabase';
 import { isSupabaseConfigured } from './lib/supabaseConfig';
 import {
@@ -44,7 +49,7 @@ import {
   pullCloudDataset,
   type SyncStatus,
 } from './lib/sync';
-import { fetchCathedralWeather, loadCachedWeather } from './lib/weather';
+import { fetchProgramWeather, loadCachedWeather } from './lib/weather';
 import type {
   AnyTrainingGroup,
   AppDataset,
@@ -53,6 +58,7 @@ import type {
   PlanTemplate,
   RaceResult,
   Routine,
+  Season,
   TeamEvent,
   TeamInviteCode,
   TeamSettings,
@@ -68,14 +74,19 @@ import { RoutineDrawer } from './components/RoutineDrawer';
 import { TeamLogo } from './components/TeamLogo';
 import { WhatsNewModal } from './components/WhatsNewModal';
 import { WorkoutLogModal } from './components/WorkoutLogModal';
-import { CoachView, type CoachSubtab } from './views/CoachView';
+import type { CoachSubtab } from './views/CoachView';
 import { EventsView } from './views/EventsView';
 import { LogView } from './views/LogView';
 import { PacesView } from './views/PacesView';
 import { ProgressView } from './views/ProgressView';
 import { ScheduleView } from './views/ScheduleView';
-import { SettingsView } from './views/SettingsView';
 
+const CoachView = lazy(() =>
+  import('./views/CoachView').then((m) => ({ default: m.CoachView }))
+);
+const SettingsView = lazy(() =>
+  import('./views/SettingsView').then((m) => ({ default: m.SettingsView }))
+);
 const WatchExportModal = lazy(() =>
   import('./components/WatchExportModal').then((m) => ({ default: m.WatchExportModal }))
 );
@@ -170,7 +181,7 @@ export default function App() {
   );
   const [pendingOpsCount, setPendingOpsCount] = useState<number>(() => loadSyncQueue().length);
   const [weatherByDate, setWeatherByDate] = useState<Record<string, WeatherForecastDay>>(() =>
-    loadCachedWeather()
+    loadCachedWeather(initialProgramId, teamSettings.weatherLat, teamSettings.weatherLon)
   );
 
   // VDOT display preference
@@ -234,9 +245,21 @@ export default function App() {
     applyTeamBrandingToDom(teamSettings);
   }, [teamSettings]);
 
+  const activeProgramId = isSupabaseConfigured
+    ? (userProfile?.programId ?? 'cathedral')
+    : demoProgramId;
+
   useEffect(() => {
-    fetchCathedralWeather().then(setWeatherByDate).catch(() => {});
-  }, []);
+    let cancelled = false;
+    fetchProgramWeather(teamSettings.weatherLat, teamSettings.weatherLon, activeProgramId)
+      .then((days) => {
+        if (!cancelled) setWeatherByDate(days);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [teamSettings.weatherLat, teamSettings.weatherLon, activeProgramId]);
 
   useEffect(() => {
     const onSwUpdate = () => setSwUpdateReady(true);
@@ -269,7 +292,7 @@ export default function App() {
       setSyncStatus(navigator.onLine ? 'synced' : 'offline');
     } catch (err) {
       setSyncStatus(navigator.onLine ? 'error' : 'offline');
-      setSyncError(extractErrorMessage(err, 'Unable to sync with Cathedral cloud'));
+      setSyncError(extractErrorMessage(err, 'Unable to sync with cloud'));
     } finally {
       setProfileLoaded(true);
     }
@@ -327,10 +350,6 @@ export default function App() {
       window.removeEventListener('offline', handleOffline);
     };
   }, [session]);
-
-  const activeProgramId = isSupabaseConfigured
-    ? (userProfile?.programId ?? 'cathedral')
-    : demoProgramId;
 
   const isAdmin = isSupabaseConfigured ? userProfile?.role === 'admin' : false;
   const isCoach = isSupabaseConfigured
@@ -853,12 +872,71 @@ export default function App() {
     setDrawerRoutine({ routine: match, stridesOverride });
   };
 
+  const handleSaveCoachFeedback = (logId: string, coachFeedback: string) => {
+    const coachFeedbackAt = new Date().toISOString();
+    const nextLogs = dataset.workoutLogs.map((l) =>
+      l.id === logId ? { ...l, coachFeedback, coachFeedbackAt } : l
+    );
+    const nextDataset: AppDataset = { ...dataset, workoutLogs: nextLogs };
+    setDataset(nextDataset);
+    persistLocalBundle(nextDataset);
+
+    if (isSupabaseConfigured && session?.user && isCoach) {
+      const queue = enqueueSyncOp({
+        type: 'save_coach_feedback',
+        payload: { logId, coachFeedback, coachFeedbackAt },
+      });
+      setPendingOpsCount(queue.length);
+      syncAfterQueue();
+    }
+
+    showToast(coachFeedback ? 'Coach note saved' : 'Coach note cleared');
+  };
+
+  const handleSaveSeason = (savedSeason: Season) => {
+    const stamped: Season = {
+      ...savedSeason,
+      programId: savedSeason.programId ?? activeProgramId,
+    };
+    const exists = dataset.seasons.some((s) => s.id === stamped.id);
+    const updatedOtherDeactivated = dataset.seasons.map((s) => {
+      if ((s.programId ?? 'cathedral') !== activeProgramId) return s;
+      if (s.id === stamped.id) return stamped;
+      return stamped.isActive ? { ...s, isActive: false } : s;
+    });
+    const nextSeasons = exists ? updatedOtherDeactivated : [stamped, ...updatedOtherDeactivated];
+    const nextDataset: AppDataset = { ...dataset, seasons: nextSeasons };
+    setDataset(nextDataset);
+    persistLocalBundle(nextDataset);
+
+    if (isSupabaseConfigured && session?.user && isCoach) {
+      for (const s of nextSeasons) {
+        if ((s.programId ?? 'cathedral') !== activeProgramId) continue;
+        if (s.id === stamped.id || stamped.isActive) {
+          enqueueSyncOp({ type: 'upsert_season', payload: s });
+        }
+      }
+      setPendingOpsCount(loadSyncQueue().length);
+      syncAfterQueue();
+    }
+
+    showToast(`Saved season "${stamped.name}"`);
+  };
+
   const handleSignOut = async () => {
     const sb = getSupabaseClient();
     if (sb) {
       await sb.auth.signOut();
     }
+    clearLocalCacheAndQueue();
+    setUserProfile(null);
+    setSession(null);
+    setPendingOpsCount(0);
+    setSyncError(null);
+    setDataset(buildDemoDataset());
+    setTeamSettings(sanitizeTeamSettings({ ...DEFAULT_TEAM_SETTINGS }));
     setHasEnteredDemo(false);
+    setActiveTab('schedule');
   };
 
   // Loading gate only while checking Supabase session
@@ -1212,6 +1290,7 @@ export default function App() {
             isCoach={isCoach}
             trainingBands={teamSettings.trainingBands}
             coachingMode={teamSettings.coachingMode}
+            teamName={teamSettings.teamName}
             onSaveRsvp={handleSaveEventRsvp}
             onOpenNewEvent={() => setEventModalState({ open: true, event: null })}
             onEditEvent={(evt) => setEventModalState({ open: true, event: evt })}
@@ -1223,6 +1302,7 @@ export default function App() {
             athlete={currentAthlete}
             workoutLogs={programLogs}
             todayIso={todayIso}
+            coachingMode={teamSettings.coachingMode}
             onLogAdHoc={() =>
               setLogModalState({ open: true, workout: null, existingLog: null })
             }
@@ -1233,48 +1313,71 @@ export default function App() {
         )}
 
         {activeTab === 'coach' && isCoach && (
-          <CoachView
-            season={activeSeason}
-            seasons={programSeasons}
-            athletes={programAthletes}
-            workouts={seasonWorkouts}
-            allWorkouts={programWorkouts}
-            routines={dataset.routines}
-            results={programResults}
-            workoutLogs={programLogs}
-            events={programEvents}
-            vdotTable={dataset.vdotTable}
-            planTemplates={programTemplates}
-            inviteCodes={programInviteCodes}
-            activeSeasonId={activeSeason?.id ?? null}
-            todayIso={todayIso}
-            trainingBands={teamSettings.trainingBands}
-            coachingMode={teamSettings.coachingMode}
-            isAdmin={isAdmin}
-            initialSubtab={coachNavIntent?.subtab}
-            initialPlannerWeek={coachNavIntent?.weekNum}
-            navNonce={coachNavIntent?.nonce}
-            onAcknowledgeInjuries={handleAcknowledgeInjuries}
-            onSaveTemplate={handleSavePlanTemplate}
-            onSaveWeekBatch={handleApplyWorkoutsBatch}
-            onSaveResults={handleSaveResultsBatch}
-            onUpdateAthlete={handleUpdateAthlete}
-            onAddAthlete={handleAddAthlete}
-            onSaveInviteCode={handleSaveInviteCode}
-          />
+          <Suspense
+            fallback={
+              <div className="p-8 text-center text-xs text-[var(--text-muted)]">
+                Loading Coach Command...
+              </div>
+            }
+          >
+            <CoachView
+              season={activeSeason}
+              seasons={programSeasons}
+              athletes={programAthletes}
+              workouts={seasonWorkouts}
+              allWorkouts={programWorkouts}
+              routines={dataset.routines}
+              results={programResults}
+              workoutLogs={programLogs}
+              events={programEvents}
+              vdotTable={dataset.vdotTable}
+              planTemplates={programTemplates}
+              inviteCodes={programInviteCodes}
+              activeSeasonId={activeSeason?.id ?? null}
+              todayIso={todayIso}
+              trainingBands={teamSettings.trainingBands}
+              coachingMode={teamSettings.coachingMode}
+              teamName={teamSettings.teamName}
+              practiceLocations={teamSettings.practiceLocations}
+              practiceTimes={teamSettings.practiceTimes}
+              isAdmin={isAdmin}
+              initialSubtab={coachNavIntent?.subtab}
+              initialPlannerWeek={coachNavIntent?.weekNum}
+              navNonce={coachNavIntent?.nonce}
+              onAcknowledgeInjuries={handleAcknowledgeInjuries}
+              onSaveCoachFeedback={handleSaveCoachFeedback}
+              onSaveTemplate={handleSavePlanTemplate}
+              onSaveWeekBatch={handleApplyWorkoutsBatch}
+              onSaveResults={handleSaveResultsBatch}
+              onUpdateAthlete={handleUpdateAthlete}
+              onAddAthlete={handleAddAthlete}
+              onSaveInviteCode={handleSaveInviteCode}
+            />
+          </Suspense>
         )}
 
         {activeTab === 'settings' && (
-          <SettingsView
-            settings={teamSettings}
-            theme={theme}
-            athletes={programAthletes}
-            canEditTeamSettings={!isSupabaseConfigured || isCoach}
-            demoProgramId={!isSupabaseConfigured ? demoProgramId : undefined}
-            onSwitchDemoProgram={!isSupabaseConfigured ? handleSwitchDemoProgram : undefined}
-            onChangeTheme={setTheme}
-            onSaveSettings={handleSaveTeamSettings}
-          />
+          <Suspense
+            fallback={
+              <div className="p-8 text-center text-xs text-[var(--text-muted)]">
+                Loading Settings...
+              </div>
+            }
+          >
+            <SettingsView
+              settings={teamSettings}
+              theme={theme}
+              athletes={programAthletes}
+              seasons={programSeasons}
+              canEditTeamSettings={!isSupabaseConfigured || isCoach}
+              isAdmin={isAdmin}
+              demoProgramId={!isSupabaseConfigured ? demoProgramId : undefined}
+              onSwitchDemoProgram={!isSupabaseConfigured ? handleSwitchDemoProgram : undefined}
+              onChangeTheme={setTheme}
+              onSaveSettings={handleSaveTeamSettings}
+              onSaveSeason={handleSaveSeason}
+            />
+          </Suspense>
         )}
       </main>
 
@@ -1362,6 +1465,8 @@ export default function App() {
             defaultWeekNum={seasonWorkouts[seasonWorkouts.length - 1]?.weekNum ?? 1}
             trainingBands={teamSettings.trainingBands}
             coachingMode={teamSettings.coachingMode}
+            practiceLocations={teamSettings.practiceLocations}
+            practiceTimes={teamSettings.practiceTimes}
             onClose={() => setWorkoutEditorState({ open: false, workout: null })}
             onSave={handleSaveWorkout}
           />
@@ -1390,6 +1495,7 @@ export default function App() {
             workout={watchExportTarget.workout}
             selectedGroup={watchExportTarget.group}
             vdotEntry={activeVdotEntry}
+            teamName={teamSettings.teamName}
             onClose={() => setWatchExportTarget(null)}
           />
         </Suspense>

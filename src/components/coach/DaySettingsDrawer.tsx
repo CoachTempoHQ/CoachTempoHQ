@@ -40,6 +40,8 @@ interface DaySettingsDrawerProps {
   day: WeeklyDraftDay | null;
   routines: Routine[];
   coachingMode?: CoachingMode;
+  practiceLocations?: string[];
+  practiceTimes?: string[];
   onChangeDay: (updated: WeeklyDraftDay) => void;
   onClose: () => void;
 }
@@ -69,10 +71,20 @@ export function DaySettingsDrawer({
   day,
   routines,
   coachingMode = 'high_school',
+  practiceLocations,
+  practiceTimes,
   onChangeDay,
   onClose,
 }: DaySettingsDrawerProps) {
   const isAdult = coachingMode === 'adult';
+  const locChoices =
+    practiceLocations && practiceLocations.length > 0
+      ? practiceLocations
+      : [...LOCATION_PRESETS];
+  const timeChoices =
+    practiceTimes && practiceTimes.length > 0
+      ? practiceTimes
+      : [...PRACTICE_TIME_PRESETS];
   const [forceCustomTime, setForceCustomTime] = useState(false);
   const [forceCustomLocation, setForceCustomLocation] = useState(false);
   // Track per-step display unit override ('min' | 'sec') when editing time nodes
@@ -104,10 +116,10 @@ export function DaySettingsDrawer({
     patchWorkout({ routines: next });
   };
 
-  const isPresetTime = (PRACTICE_TIME_PRESETS as readonly string[]).includes(w.practiceTime);
+  const isPresetTime = timeChoices.includes(w.practiceTime);
   const showCustomTimeInput = forceCustomTime || (Boolean(w.practiceTime) && !isPresetTime);
 
-  const isPresetLocation = (LOCATION_PRESETS as readonly string[]).includes(w.location);
+  const isPresetLocation = locChoices.includes(w.location);
   const showCustomLocationInput = forceCustomLocation || (Boolean(w.location) && !isPresetLocation);
 
   const showRepDistanceField =
@@ -228,7 +240,7 @@ export function DaySettingsDrawer({
                 }}
                 className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm font-medium"
               >
-                {PRACTICE_TIME_PRESETS.map((t) => (
+                {timeChoices.map((t) => (
                   <option key={t} value={t}>
                     {t}
                   </option>
@@ -263,7 +275,7 @@ export function DaySettingsDrawer({
                 }}
                 className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm font-medium"
               >
-                {LOCATION_PRESETS.map((loc) => (
+                {locChoices.map((loc) => (
                   <option key={loc} value={loc}>
                     {loc}
                   </option>
@@ -291,8 +303,8 @@ export function DaySettingsDrawer({
                     setForceCustomLocation(false);
                     patchWorkout({
                       isOyo: e.target.checked,
-                      practiceTime: e.target.checked ? 'On Your Own' : '3:30 – 5:00p',
-                      location: e.target.checked ? 'OYO' : 'Cathedral Track',
+                      practiceTime: e.target.checked ? 'On Your Own' : (timeChoices[0] ?? '3:30 – 5:00p'),
+                      location: e.target.checked ? 'OYO' : (locChoices[0] ?? 'Track'),
                     });
                   }}
                 />

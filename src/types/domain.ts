@@ -22,7 +22,22 @@ export interface TeamSettings {
   logoIcon: TeamLogoIconId;
   logoDataUrl: string | null;
   trainingBands: TrainingBand[];
+  weatherLabel?: string;
+  weatherLat?: number | null;
+  weatherLon?: number | null;
+  practiceLocations?: string[];
+  practiceTimes?: string[];
   updatedAt?: string;
+}
+
+export interface AdminProgramSummary {
+  programId: string;
+  teamName: string;
+  coachingMode: CoachingMode;
+  coachCount: number;
+  athleteCount: number;
+  workoutCount: number;
+  updatedAt: string;
 }
 
 export type SeasonSport = 'XC' | 'Track';
@@ -111,6 +126,7 @@ export interface Athlete {
   postseasonGroup: PostseasonGroup | null;
   manualVdot: number | null;
   isActive: boolean;
+  email?: string;
 }
 
 export interface UserProfile {
@@ -266,6 +282,8 @@ export interface WorkoutLog {
   injuryAcknowledgedAt: string | null;
   injuryAcknowledgedBy: string | null;
   notes: string;
+  coachFeedback?: string;
+  coachFeedbackAt?: string | null;
   source: 'manual' | 'strava' | 'garmin' | 'intervals';
   externalActivityId: string | null;
   checkInPending: boolean;
@@ -332,6 +350,7 @@ export interface TeamInviteCode {
   code: string;
   programId?: string;
   targetRole: 'athlete' | 'coach' | 'program_owner';
+  targetAthleteId?: string | null;
   seasonId: string | null;
   maxUses: number | null;
   usesCount: number;
