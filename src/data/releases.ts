@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.8.1',
+    date: '2026-12-06',
+    title: 'Athlete Weather Override & General Location Fallback',
+    highlights: [
+      'Added a My Weather Location control in Settings so athletes and remote runners can enter their own ZIP code or city to override the coach default forecast.',
+      'Added 1-tap General Location detection (using coarse browser or IP city-level location with automatic fallback when a coach has not configured a city).',
+      'Made SQL policy migrations fully idempotent so database updates can be safely re-run in any order.',
+    ],
+  },
+  {
     version: '1.8.0',
     date: '2026-12-06',
     title: 'Multi-Coach Self-Service, Privacy Guards & Road Race VDOT',

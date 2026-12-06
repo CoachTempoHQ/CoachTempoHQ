@@ -512,6 +512,7 @@ $$;
 
 -- team_settings
 DROP POLICY IF EXISTS team_settings_read_authenticated ON public.team_settings;
+DROP POLICY IF EXISTS team_settings_read_program ON public.team_settings;
 CREATE POLICY team_settings_read_program ON public.team_settings
   FOR SELECT TO authenticated
   USING (program_id = (SELECT private.current_program_id()));
@@ -534,6 +535,7 @@ DROP POLICY IF EXISTS seasons_select_auth ON public.seasons;
 DROP POLICY IF EXISTS seasons_coach_insert ON public.seasons;
 DROP POLICY IF EXISTS seasons_coach_update ON public.seasons;
 DROP POLICY IF EXISTS seasons_coach_delete ON public.seasons;
+DROP POLICY IF EXISTS seasons_select_program ON public.seasons;
 CREATE POLICY seasons_select_program ON public.seasons
   FOR SELECT TO authenticated
   USING (program_id = (SELECT private.current_program_id()));
@@ -553,6 +555,7 @@ DROP POLICY IF EXISTS coaches_select_auth ON public.coaches;
 DROP POLICY IF EXISTS coaches_coach_insert ON public.coaches;
 DROP POLICY IF EXISTS coaches_coach_update ON public.coaches;
 DROP POLICY IF EXISTS coaches_coach_delete ON public.coaches;
+DROP POLICY IF EXISTS coaches_select_program ON public.coaches;
 CREATE POLICY coaches_select_program ON public.coaches
   FOR SELECT TO authenticated
   USING (program_id = (SELECT private.current_program_id()));
@@ -572,6 +575,7 @@ DROP POLICY IF EXISTS athletes_select_auth ON public.athletes;
 DROP POLICY IF EXISTS athletes_coach_insert ON public.athletes;
 DROP POLICY IF EXISTS athletes_coach_update ON public.athletes;
 DROP POLICY IF EXISTS athletes_coach_delete ON public.athletes;
+DROP POLICY IF EXISTS athletes_select_program ON public.athletes;
 CREATE POLICY athletes_select_program ON public.athletes
   FOR SELECT TO authenticated
   USING (
@@ -594,6 +598,7 @@ DROP POLICY IF EXISTS athlete_contacts_select_self_or_coach ON public.athlete_co
 DROP POLICY IF EXISTS athlete_contacts_coach_insert ON public.athlete_contacts;
 DROP POLICY IF EXISTS athlete_contacts_update_self_or_coach ON public.athlete_contacts;
 DROP POLICY IF EXISTS athlete_contacts_coach_delete ON public.athlete_contacts;
+DROP POLICY IF EXISTS athlete_contacts_select_program ON public.athlete_contacts;
 CREATE POLICY athlete_contacts_select_program ON public.athlete_contacts
   FOR SELECT TO authenticated
   USING (
@@ -617,6 +622,7 @@ CREATE POLICY athlete_contacts_coach_insert ON public.athlete_contacts
         AND a.program_id = (SELECT private.current_program_id())
     )
   );
+DROP POLICY IF EXISTS athlete_contacts_update_program ON public.athlete_contacts;
 CREATE POLICY athlete_contacts_update_program ON public.athlete_contacts
   FOR UPDATE TO authenticated
   USING (
@@ -655,12 +661,14 @@ CREATE POLICY athlete_contacts_coach_delete ON public.athlete_contacts
 -- user_profiles
 DROP POLICY IF EXISTS user_profiles_select_self_or_coach ON public.user_profiles;
 DROP POLICY IF EXISTS user_profiles_update_self_or_coach ON public.user_profiles;
+DROP POLICY IF EXISTS user_profiles_select_self_or_program_coach ON public.user_profiles;
 CREATE POLICY user_profiles_select_self_or_program_coach ON public.user_profiles
   FOR SELECT TO authenticated
   USING (
     user_id = (SELECT auth.uid())
     OR ((SELECT private.is_coach()) AND program_id = (SELECT private.current_program_id()))
   );
+DROP POLICY IF EXISTS user_profiles_update_self_or_program_coach ON public.user_profiles;
 CREATE POLICY user_profiles_update_self_or_program_coach ON public.user_profiles
   FOR UPDATE TO authenticated
   USING (
@@ -674,18 +682,21 @@ CREATE POLICY user_profiles_update_self_or_program_coach ON public.user_profiles
 
 -- team_invite_codes (program coaches manage athlete/coach codes in their own workspace; admins can also issue program_owner codes)
 DROP POLICY IF EXISTS team_invite_codes_coach_all ON public.team_invite_codes;
+DROP POLICY IF EXISTS team_invite_codes_select_program ON public.team_invite_codes;
 CREATE POLICY team_invite_codes_select_program ON public.team_invite_codes
   FOR SELECT TO authenticated
   USING (
     (SELECT private.is_admin())
     OR ((SELECT private.is_coach()) AND program_id = (SELECT private.current_program_id()))
   );
+DROP POLICY IF EXISTS team_invite_codes_insert_program ON public.team_invite_codes;
 CREATE POLICY team_invite_codes_insert_program ON public.team_invite_codes
   FOR INSERT TO authenticated
   WITH CHECK (
     (target_role IN ('athlete', 'coach') AND (SELECT private.is_coach()) AND program_id = (SELECT private.current_program_id()))
     OR (target_role = 'program_owner' AND (SELECT private.is_admin()))
   );
+DROP POLICY IF EXISTS team_invite_codes_update_program ON public.team_invite_codes;
 CREATE POLICY team_invite_codes_update_program ON public.team_invite_codes
   FOR UPDATE TO authenticated
   USING (
@@ -696,6 +707,7 @@ CREATE POLICY team_invite_codes_update_program ON public.team_invite_codes
     (target_role IN ('athlete', 'coach') AND (SELECT private.is_coach()) AND program_id = (SELECT private.current_program_id()))
     OR (target_role = 'program_owner' AND (SELECT private.is_admin()))
   );
+DROP POLICY IF EXISTS team_invite_codes_delete_program ON public.team_invite_codes;
 CREATE POLICY team_invite_codes_delete_program ON public.team_invite_codes
   FOR DELETE TO authenticated
   USING (
@@ -709,6 +721,7 @@ DROP POLICY IF EXISTS workouts_coach_write ON public.workouts;
 DROP POLICY IF EXISTS workouts_coach_insert ON public.workouts;
 DROP POLICY IF EXISTS workouts_coach_update ON public.workouts;
 DROP POLICY IF EXISTS workouts_coach_delete ON public.workouts;
+DROP POLICY IF EXISTS workouts_select_program ON public.workouts;
 CREATE POLICY workouts_select_program ON public.workouts
   FOR SELECT TO authenticated
   USING (
@@ -732,6 +745,7 @@ DROP POLICY IF EXISTS results_coach_write ON public.results;
 DROP POLICY IF EXISTS results_coach_insert ON public.results;
 DROP POLICY IF EXISTS results_coach_update ON public.results;
 DROP POLICY IF EXISTS results_coach_delete ON public.results;
+DROP POLICY IF EXISTS results_select_program ON public.results;
 CREATE POLICY results_select_program ON public.results
   FOR SELECT TO authenticated
   USING (program_id = (SELECT private.current_program_id()));
@@ -751,18 +765,21 @@ DROP POLICY IF EXISTS workout_logs_select_self_or_coach ON public.workout_logs;
 DROP POLICY IF EXISTS workout_logs_insert_self_or_coach ON public.workout_logs;
 DROP POLICY IF EXISTS workout_logs_update_self_or_coach ON public.workout_logs;
 DROP POLICY IF EXISTS workout_logs_delete_self_or_coach ON public.workout_logs;
+DROP POLICY IF EXISTS workout_logs_select_program ON public.workout_logs;
 CREATE POLICY workout_logs_select_program ON public.workout_logs
   FOR SELECT TO authenticated
   USING (
     program_id = (SELECT private.current_program_id())
     AND (athlete_id = (SELECT private.current_athlete_id()) OR (SELECT private.is_coach()))
   );
+DROP POLICY IF EXISTS workout_logs_insert_program ON public.workout_logs;
 CREATE POLICY workout_logs_insert_program ON public.workout_logs
   FOR INSERT TO authenticated
   WITH CHECK (
     program_id = (SELECT private.current_program_id())
     AND (athlete_id = (SELECT private.current_athlete_id()) OR (SELECT private.is_coach()))
   );
+DROP POLICY IF EXISTS workout_logs_update_program ON public.workout_logs;
 CREATE POLICY workout_logs_update_program ON public.workout_logs
   FOR UPDATE TO authenticated
   USING (
@@ -773,6 +790,7 @@ CREATE POLICY workout_logs_update_program ON public.workout_logs
     program_id = (SELECT private.current_program_id())
     AND (athlete_id = (SELECT private.current_athlete_id()) OR (SELECT private.is_coach()))
   );
+DROP POLICY IF EXISTS workout_logs_delete_program ON public.workout_logs;
 CREATE POLICY workout_logs_delete_program ON public.workout_logs
   FOR DELETE TO authenticated
   USING (
@@ -788,12 +806,14 @@ DROP POLICY IF EXISTS events_coach_update ON public.events;
 DROP POLICY IF EXISTS events_coach_delete ON public.events;
 DROP POLICY IF EXISTS events_athlete_own_goal_insert ON public.events;
 DROP POLICY IF EXISTS events_athlete_own_goal_update ON public.events;
+DROP POLICY IF EXISTS events_select_program ON public.events;
 CREATE POLICY events_select_program ON public.events
   FOR SELECT TO authenticated
   USING (
     program_id = (SELECT private.current_program_id())
     AND (athlete_id IS NULL OR athlete_id = (SELECT private.current_athlete_id()) OR (SELECT private.is_coach()))
   );
+DROP POLICY IF EXISTS events_insert_program ON public.events;
 CREATE POLICY events_insert_program ON public.events
   FOR INSERT TO authenticated
   WITH CHECK (
@@ -803,6 +823,7 @@ CREATE POLICY events_insert_program ON public.events
       OR (athlete_id IS NOT NULL AND athlete_id = (SELECT private.current_athlete_id()))
     )
   );
+DROP POLICY IF EXISTS events_update_program ON public.events;
 CREATE POLICY events_update_program ON public.events
   FOR UPDATE TO authenticated
   USING (
@@ -828,6 +849,7 @@ DROP POLICY IF EXISTS event_rsvps_select_self_or_coach ON public.event_rsvps;
 DROP POLICY IF EXISTS event_rsvps_insert_self_or_coach ON public.event_rsvps;
 DROP POLICY IF EXISTS event_rsvps_update_self_or_coach ON public.event_rsvps;
 DROP POLICY IF EXISTS event_rsvps_delete_self_or_coach ON public.event_rsvps;
+DROP POLICY IF EXISTS event_rsvps_select_program ON public.event_rsvps;
 CREATE POLICY event_rsvps_select_program ON public.event_rsvps
   FOR SELECT TO authenticated
   USING (
@@ -838,6 +860,7 @@ CREATE POLICY event_rsvps_select_program ON public.event_rsvps
     )
     AND (athlete_id = (SELECT private.current_athlete_id()) OR (SELECT private.is_coach()))
   );
+DROP POLICY IF EXISTS event_rsvps_insert_program ON public.event_rsvps;
 CREATE POLICY event_rsvps_insert_program ON public.event_rsvps
   FOR INSERT TO authenticated
   WITH CHECK (
@@ -848,6 +871,7 @@ CREATE POLICY event_rsvps_insert_program ON public.event_rsvps
     )
     AND (athlete_id = (SELECT private.current_athlete_id()) OR (SELECT private.is_coach()))
   );
+DROP POLICY IF EXISTS event_rsvps_update_program ON public.event_rsvps;
 CREATE POLICY event_rsvps_update_program ON public.event_rsvps
   FOR UPDATE TO authenticated
   USING (
@@ -866,6 +890,7 @@ CREATE POLICY event_rsvps_update_program ON public.event_rsvps
     )
     AND (athlete_id = (SELECT private.current_athlete_id()) OR (SELECT private.is_coach()))
   );
+DROP POLICY IF EXISTS event_rsvps_delete_program ON public.event_rsvps;
 CREATE POLICY event_rsvps_delete_program ON public.event_rsvps
   FOR DELETE TO authenticated
   USING (
@@ -879,16 +904,20 @@ CREATE POLICY event_rsvps_delete_program ON public.event_rsvps
 
 -- plan_templates
 DROP POLICY IF EXISTS plan_templates_coach_all ON public.plan_templates;
+DROP POLICY IF EXISTS plan_templates_select_program ON public.plan_templates;
 CREATE POLICY plan_templates_select_program ON public.plan_templates
   FOR SELECT TO authenticated
   USING ((SELECT private.is_coach()) AND program_id = (SELECT private.current_program_id()));
+DROP POLICY IF EXISTS plan_templates_insert_program ON public.plan_templates;
 CREATE POLICY plan_templates_insert_program ON public.plan_templates
   FOR INSERT TO authenticated
   WITH CHECK ((SELECT private.is_coach()) AND program_id = (SELECT private.current_program_id()));
+DROP POLICY IF EXISTS plan_templates_update_program ON public.plan_templates;
 CREATE POLICY plan_templates_update_program ON public.plan_templates
   FOR UPDATE TO authenticated
   USING ((SELECT private.is_coach()) AND program_id = (SELECT private.current_program_id()))
   WITH CHECK ((SELECT private.is_coach()) AND program_id = (SELECT private.current_program_id()));
+DROP POLICY IF EXISTS plan_templates_delete_program ON public.plan_templates;
 CREATE POLICY plan_templates_delete_program ON public.plan_templates
   FOR DELETE TO authenticated
   USING ((SELECT private.is_coach()) AND program_id = (SELECT private.current_program_id()));

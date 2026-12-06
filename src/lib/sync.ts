@@ -24,6 +24,7 @@ import type {
   TrainingGroup,
   UserProfile,
   VdotEntry,
+  WeatherLocationPreference,
   Workout,
   WorkoutCategory,
   WorkoutLog,
@@ -40,6 +41,7 @@ import {
 } from './storage';
 import { sanitizeTeamSettings } from './teamSettings';
 import { getSupabaseClient } from './supabase';
+import { sanitizeWeatherLocation } from './weather';
 
 function isMissingTableError(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
@@ -211,15 +213,30 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
 
   if (op.type === 'upsert_user_preferences') {
     const p = op.payload;
+    const basePrefs = {
+      theme: p.theme,
+      preferred_vdot_mode: p.preferredVdotMode,
+      custom_vdot: p.customVdot,
+    };
+    const fullPrefs =
+      p.weatherOverride !== undefined
+        ? { ...basePrefs, weather_override: p.weatherOverride }
+        : basePrefs;
     const { error } = await sb
       .from('user_profiles')
-      .update({
-        theme: p.theme,
-        preferred_vdot_mode: p.preferredVdotMode,
-        custom_vdot: p.customVdot,
-      })
+      .update(fullPrefs)
       .eq('user_id', p.userId);
-    if (error) throw error;
+    if (error) {
+      if (isMissingColumnError(error)) {
+        const { error: retryErr } = await sb
+          .from('user_profiles')
+          .update(basePrefs)
+          .eq('user_id', p.userId);
+        if (retryErr) throw retryErr;
+        return;
+      }
+      throw error;
+    }
     return;
   }
 
@@ -646,6 +663,9 @@ export async function pullCloudDataset(userId: string): Promise<{
         theme: pRow.theme === 'dark' ? 'dark' : 'light',
         preferredVdotMode: pRow.preferred_vdot_mode ?? 'recent',
         customVdot: pRow.custom_vdot != null ? Number(pRow.custom_vdot) : null,
+        weatherOverride: sanitizeWeatherLocation(
+          pRow.weather_override as Partial<WeatherLocationPreference> | null | undefined
+        ),
       }
     : null;
 

@@ -30,11 +30,13 @@ import {
   loadSyncQueue,
   loadTeamSettings,
   loadTheme,
+  loadUserWeatherOverride,
   saveCachedBundle,
   saveDemoIdentity,
   saveSeenReleaseVersion,
   saveTeamSettings,
   saveTheme,
+  saveUserWeatherOverride,
 } from './lib/storage';
 import {
   DEFAULT_TEAM_SETTINGS,
@@ -49,7 +51,12 @@ import {
   pullCloudDataset,
   type SyncStatus,
 } from './lib/sync';
-import { fetchProgramWeather, loadCachedWeather } from './lib/weather';
+import {
+  fetchApproxIpLocation,
+  fetchProgramWeather,
+  loadCachedWeather,
+  resolveWeatherTarget,
+} from './lib/weather';
 import type {
   AnyTrainingGroup,
   AppDataset,
@@ -66,6 +73,7 @@ import type {
   UserProfile,
   VdotPreferenceMode,
   WeatherForecastDay,
+  WeatherLocationPreference,
   Workout,
   WorkoutLog,
 } from './types/domain';
@@ -180,8 +188,20 @@ export default function App() {
     typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'synced'
   );
   const [pendingOpsCount, setPendingOpsCount] = useState<number>(() => loadSyncQueue().length);
+  const [userWeatherOverride, setUserWeatherOverride] = useState<WeatherLocationPreference | null>(
+    () => initialCache?.userProfile?.weatherOverride ?? loadUserWeatherOverride()
+  );
+  const [approxLocation, setApproxLocation] = useState<WeatherLocationPreference | null>(null);
+  const resolvedWeather = useMemo(
+    () => resolveWeatherTarget(userWeatherOverride, teamSettings, approxLocation),
+    [userWeatherOverride, teamSettings, approxLocation]
+  );
   const [weatherByDate, setWeatherByDate] = useState<Record<string, WeatherForecastDay>>(() =>
-    loadCachedWeather(initialProgramId, teamSettings.weatherLat, teamSettings.weatherLon)
+    loadCachedWeather(
+      initialProgramId,
+      resolvedWeather.location?.lat ?? teamSettings.weatherLat,
+      resolvedWeather.location?.lon ?? teamSettings.weatherLon
+    )
   );
 
   // VDOT display preference
@@ -250,8 +270,34 @@ export default function App() {
     : demoProgramId;
 
   useEffect(() => {
+    if (
+      userWeatherOverride ||
+      (teamSettings.weatherLat != null && teamSettings.weatherLon != null) ||
+      approxLocation
+    ) {
+      return;
+    }
     let cancelled = false;
-    fetchProgramWeather(teamSettings.weatherLat, teamSettings.weatherLon, activeProgramId)
+    fetchApproxIpLocation()
+      .then((loc) => {
+        if (!cancelled && loc) setApproxLocation(loc);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [userWeatherOverride, teamSettings.weatherLat, teamSettings.weatherLon, approxLocation]);
+
+  const weatherLat = resolvedWeather.location?.lat ?? null;
+  const weatherLon = resolvedWeather.location?.lon ?? null;
+
+  useEffect(() => {
+    let cancelled = false;
+    if (weatherLat == null || weatherLon == null) {
+      setWeatherByDate({});
+      return;
+    }
+    fetchProgramWeather(weatherLat, weatherLon, activeProgramId)
       .then((days) => {
         if (!cancelled) setWeatherByDate(days);
       })
@@ -259,7 +305,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [teamSettings.weatherLat, teamSettings.weatherLon, activeProgramId]);
+  }, [weatherLat, weatherLon, activeProgramId]);
 
   useEffect(() => {
     const onSwUpdate = () => setSwUpdateReady(true);
@@ -287,6 +333,10 @@ export default function App() {
       if (remoteProfile) {
         setVdotMode(remoteProfile.preferredVdotMode);
         setCustomVdot(remoteProfile.customVdot);
+        if (remoteProfile.weatherOverride !== undefined) {
+          setUserWeatherOverride(remoteProfile.weatherOverride ?? null);
+          saveUserWeatherOverride(remoteProfile.weatherOverride ?? null);
+        }
       }
       setPendingOpsCount(loadSyncQueue().length);
       setSyncStatus(navigator.onLine ? 'synced' : 'offline');
@@ -864,6 +914,31 @@ export default function App() {
     }
   };
 
+  const handleSaveUserWeatherOverride = (next: WeatherLocationPreference | null) => {
+    setUserWeatherOverride(next);
+    saveUserWeatherOverride(next);
+    if (isSupabaseConfigured && session?.user && userProfile) {
+      const nextProfile: UserProfile = {
+        ...userProfile,
+        weatherOverride: next,
+      };
+      setUserProfile(nextProfile);
+      persistLocalBundle(dataset, nextProfile);
+      enqueueSyncOp({
+        type: 'upsert_user_preferences',
+        payload: {
+          userId: userProfile.userId,
+          theme,
+          preferredVdotMode: vdotMode,
+          customVdot: customVdot,
+          weatherOverride: next,
+        },
+      });
+      void flushSyncQueue().then((res) => setPendingOpsCount(res.remaining));
+    }
+    showToast(next ? `Weather location set to ${next.label}` : 'Using coach default weather');
+  };
+
   const handleOpenRoutine = (routineName: string, stridesOverride?: string) => {
     const match =
       dataset.routines.find((r) => r.name.toLowerCase() === routineName.toLowerCase()) ??
@@ -933,6 +1008,8 @@ export default function App() {
     setSession(null);
     setPendingOpsCount(0);
     setSyncError(null);
+    setUserWeatherOverride(null);
+    setApproxLocation(null);
     setDataset(buildDemoDataset());
     setTeamSettings(sanitizeTeamSettings({ ...DEFAULT_TEAM_SETTINGS }));
     setHasEnteredDemo(false);
@@ -1242,6 +1319,7 @@ export default function App() {
             events={programEvents}
             trainingBands={teamSettings.trainingBands}
             coachingMode={teamSettings.coachingMode}
+            weatherLocationLabel={resolvedWeather.location?.label ?? ''}
             isCoach={isCoach}
             onAddWorkout={() => setWorkoutEditorState({ open: true, workout: null })}
             onEditWorkout={(w) => setWorkoutEditorState({ open: true, workout: w })}
@@ -1371,9 +1449,13 @@ export default function App() {
               seasons={programSeasons}
               canEditTeamSettings={!isSupabaseConfigured || isCoach}
               isAdmin={isAdmin}
+              userWeatherOverride={userWeatherOverride}
+              activeWeatherLabel={resolvedWeather.location?.label ?? ''}
+              activeWeatherSource={resolvedWeather.source}
               demoProgramId={!isSupabaseConfigured ? demoProgramId : undefined}
               onSwitchDemoProgram={!isSupabaseConfigured ? handleSwitchDemoProgram : undefined}
               onChangeTheme={setTheme}
+              onSaveUserWeatherOverride={handleSaveUserWeatherOverride}
               onSaveSettings={handleSaveTeamSettings}
               onSaveSeason={handleSaveSeason}
             />

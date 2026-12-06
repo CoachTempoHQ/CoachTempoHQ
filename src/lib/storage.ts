@@ -11,10 +11,12 @@ import type {
   ThemeMode,
   UserProfile,
   VdotPreferenceMode,
+  WeatherLocationPreference,
   Workout,
   WorkoutLog,
 } from '../types/domain';
 import { sanitizeTeamSettings } from './teamSettings';
+import { sanitizeWeatherLocation } from './weather';
 
 const CACHE_KEY = 'cdh_cache_v1';
 const SYNC_QUEUE_KEY = 'cdh_sync_queue_v1';
@@ -23,6 +25,7 @@ const THEME_KEY = 'cdh_theme';
 const SEEN_RELEASE_KEY = 'cdh_seen_release';
 const DEMO_IDENTITY_KEY = 'cdh_demo_identity_v1';
 const TEAM_SETTINGS_KEY = 'cdh_team_settings_v1';
+const WEATHER_OVERRIDE_KEY = 'cdh_user_weather_override_v1';
 
 export type SyncOp =
   | {
@@ -46,6 +49,7 @@ export type SyncOp =
         theme: ThemeMode;
         preferredVdotMode: VdotPreferenceMode;
         customVdot: number | null;
+        weatherOverride?: WeatherLocationPreference | null;
       };
     }
   | {
@@ -200,6 +204,36 @@ export function clearLocalCacheAndQueue(): void {
   storage.removeItem(CACHE_KEY);
   storage.removeItem(SYNC_QUEUE_KEY);
   storage.removeItem(LAST_SYNC_KEY);
+  storage.removeItem(WEATHER_OVERRIDE_KEY);
+}
+
+export function loadUserWeatherOverride(): WeatherLocationPreference | null {
+  const storage = getStorage();
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(WEATHER_OVERRIDE_KEY);
+    if (!raw) return null;
+    return sanitizeWeatherLocation(JSON.parse(raw) as Partial<WeatherLocationPreference>);
+  } catch {
+    return null;
+  }
+}
+
+export function saveUserWeatherOverride(
+  override: WeatherLocationPreference | null
+): void {
+  const storage = getStorage();
+  if (!storage) return;
+  try {
+    const clean = sanitizeWeatherLocation(override);
+    if (clean) {
+      storage.setItem(WEATHER_OVERRIDE_KEY, JSON.stringify(clean));
+    } else {
+      storage.removeItem(WEATHER_OVERRIDE_KEY);
+    }
+  } catch {
+    // ignore quota errors
+  }
 }
 
 export function loadTheme(): ThemeMode {

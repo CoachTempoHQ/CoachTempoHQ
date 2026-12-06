@@ -53,6 +53,7 @@ interface ScheduleViewProps {
   events?: TeamEvent[];
   trainingBands?: TrainingBand[];
   coachingMode?: CoachingMode;
+  weatherLocationLabel?: string;
   isCoach?: boolean;
   onAddWorkout?: () => void;
   onEditWorkout?: (workout: Workout) => void;
@@ -80,6 +81,7 @@ export function ScheduleView({
   events = [],
   trainingBands = DEFAULT_TRAINING_BANDS,
   coachingMode = 'high_school',
+  weatherLocationLabel = '',
   isCoach = false,
   onAddWorkout,
   onEditWorkout,
@@ -341,7 +343,14 @@ export function ScheduleView({
                         )}
 
                         {weather && (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] font-medium">
+                          <span
+                            title={
+                              weatherLocationLabel
+                                ? `Forecast for ${weatherLocationLabel}`
+                                : undefined
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] font-medium"
+                          >
                             <CloudSun className="w-3 h-3" />
                             {weather.tempF}° {weather.summary}
                           </span>

@@ -7,6 +7,7 @@ import {
   Lock,
   MapPin,
   Moon,
+  Navigation,
   Palette,
   Plus,
   RotateCcw,
@@ -17,7 +18,14 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import type { Athlete, Season, TeamSettings, ThemeMode, TrainingBand } from '../types/domain';
+import type {
+  Athlete,
+  Season,
+  TeamSettings,
+  ThemeMode,
+  TrainingBand,
+  WeatherLocationPreference,
+} from '../types/domain';
 import {
   ADULT_COHORT_PRESETS,
   ALLOWED_LOGO_ICONS,
@@ -33,7 +41,11 @@ import {
   sanitizeTeamSettings,
 } from '../lib/teamSettings';
 import { getBandPillProps } from '../lib/groupColors';
-import { geocodeWeatherLocation } from '../lib/weather';
+import {
+  detectGeneralLocation,
+  geocodeWeatherLocation,
+  type WeatherTargetSource,
+} from '../lib/weather';
 import { TeamLogo, renderTeamLogoGlyph } from '../components/TeamLogo';
 import { SeasonManagerPanel } from '../components/coach/SeasonManagerPanel';
 import { AdminProgramsPanel } from '../components/coach/AdminProgramsPanel';
@@ -45,9 +57,13 @@ interface SettingsViewProps {
   seasons?: Season[];
   canEditTeamSettings: boolean;
   isAdmin?: boolean;
+  userWeatherOverride?: WeatherLocationPreference | null;
+  activeWeatherLabel?: string;
+  activeWeatherSource?: WeatherTargetSource;
   demoProgramId?: string;
   onSwitchDemoProgram?: (programId: string) => void;
   onChangeTheme: (theme: ThemeMode) => void;
+  onSaveUserWeatherOverride?: (override: WeatherLocationPreference | null) => void;
   onSaveSettings: (
     nextSettings: TeamSettings,
     bandReassignments: Record<string, string>
@@ -79,9 +95,13 @@ export function SettingsView({
   seasons = [],
   canEditTeamSettings,
   isAdmin = false,
+  userWeatherOverride = null,
+  activeWeatherLabel = '',
+  activeWeatherSource = 'none',
   demoProgramId,
   onSwitchDemoProgram,
   onChangeTheme,
+  onSaveUserWeatherOverride,
   onSaveSettings,
   onSaveSeason,
 }: SettingsViewProps) {
@@ -93,6 +113,9 @@ export function SettingsView({
   const [weatherQuery, setWeatherQuery] = useState('');
   const [weatherBusy, setWeatherBusy] = useState(false);
   const [weatherError, setWeatherError] = useState<string | null>(null);
+  const [myWeatherQuery, setMyWeatherQuery] = useState('');
+  const [myWeatherBusy, setMyWeatherBusy] = useState(false);
+  const [myWeatherError, setMyWeatherError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -372,8 +395,8 @@ export function SettingsView({
               Coaches manage team-wide branding and training bands
             </p>
             <p className="text-[var(--text-secondary)] mt-0.5">
-              You can toggle Light/Dark theme below. Sign in with a coach account to customize team
-              colors, logo, or training groups.
+              You can set your personal Weather Location and Light/Dark theme below. Sign in with a
+              coach account to customize team colors, logo, or training groups.
             </p>
           </div>
         </div>
@@ -525,6 +548,123 @@ export function SettingsView({
           </button>
         </div>
       </section>
+
+      {/* Personal Weather Location Override (available to all Athletes & Coaches) */}
+      {onSaveUserWeatherOverride && (
+        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <MapPin className="w-4 h-4 text-[var(--brand-accent)]" />
+              <div>
+                <h3 className="text-sm font-bold">My Weather Location</h3>
+                <p className="text-xs text-[var(--text-muted)]">
+                  Override the coach forecast if you train in another city or ZIP code.
+                </p>
+              </div>
+            </div>
+            <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[var(--blue-soft)] text-[var(--blue)]">
+              {activeWeatherSource === 'personal'
+                ? 'Personal Override'
+                : activeWeatherSource === 'program'
+                  ? 'Coach Default'
+                  : activeWeatherSource === 'general'
+                    ? 'General Location'
+                    : 'Not Set'}
+              {activeWeatherLabel ? ` • ${activeWeatherLabel}` : ''}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <input
+              type="text"
+              value={myWeatherQuery}
+              onChange={(e) => setMyWeatherQuery(e.target.value)}
+              onKeyDown={async (e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  const q = myWeatherQuery.trim();
+                  if (!q) return;
+                  setMyWeatherBusy(true);
+                  setMyWeatherError(null);
+                  try {
+                    const hit = await geocodeWeatherLocation(q);
+                    if (!hit) {
+                      setMyWeatherError('Could not find that ZIP code or city.');
+                      return;
+                    }
+                    onSaveUserWeatherOverride(hit);
+                    setMyWeatherQuery('');
+                  } finally {
+                    setMyWeatherBusy(false);
+                  }
+                }
+              }}
+              placeholder="Enter ZIP code or city (e.g. 80302 or Chicago, IL)..."
+              className="flex-1 min-w-[200px] px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs"
+            />
+            <button
+              type="button"
+              disabled={myWeatherBusy || !myWeatherQuery.trim()}
+              onClick={async () => {
+                const q = myWeatherQuery.trim();
+                if (!q) return;
+                setMyWeatherBusy(true);
+                setMyWeatherError(null);
+                try {
+                  const hit = await geocodeWeatherLocation(q);
+                  if (!hit) {
+                    setMyWeatherError('Could not find that ZIP code or city.');
+                    return;
+                  }
+                  onSaveUserWeatherOverride(hit);
+                  setMyWeatherQuery('');
+                } finally {
+                  setMyWeatherBusy(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold disabled:opacity-50"
+            >
+              <Search className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+              {myWeatherBusy ? 'Looking up...' : 'Set'}
+            </button>
+            <button
+              type="button"
+              disabled={myWeatherBusy}
+              onClick={async () => {
+                setMyWeatherBusy(true);
+                setMyWeatherError(null);
+                try {
+                  const detected = await detectGeneralLocation();
+                  if (!detected) {
+                    setMyWeatherError('Unable to detect general location.');
+                    return;
+                  }
+                  onSaveUserWeatherOverride(detected);
+                } finally {
+                  setMyWeatherBusy(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-semibold disabled:opacity-50"
+            >
+              <Navigation className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+              Use General Location
+            </button>
+            {userWeatherOverride && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMyWeatherError(null);
+                  onSaveUserWeatherOverride(null);
+                }}
+                className="px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold hover:border-[var(--brand-accent)]"
+              >
+                Use Coach Default
+              </button>
+            )}
+          </div>
+          {myWeatherError && <p className="text-xs text-[var(--rose)]">{myWeatherError}</p>}
+        </section>
+      )}
 
       {/* Brand Identity, Coaching Mode & Colors */}
       <fieldset disabled={!canEditTeamSettings} className="space-y-4 disabled:opacity-75">

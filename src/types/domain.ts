@@ -129,6 +129,12 @@ export interface Athlete {
   email?: string;
 }
 
+export interface WeatherLocationPreference {
+  label: string;
+  lat: number;
+  lon: number;
+}
+
 export interface UserProfile {
   userId: string;
   email: string;
@@ -140,6 +146,7 @@ export interface UserProfile {
   theme: ThemeMode;
   preferredVdotMode: VdotPreferenceMode;
   customVdot: number | null;
+  weatherOverride?: WeatherLocationPreference | null;
 }
 
 export interface VdotEntry {
