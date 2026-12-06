@@ -62,6 +62,38 @@ export function formatSeconds(totalSeconds: number, showTenths = false): string 
   return `${mins}:${String(secs).padStart(2, '0')}`;
 }
 
+export function formatDurationHms(totalSeconds: number): string {
+  if (!Number.isFinite(totalSeconds) || totalSeconds <= 0) return '—';
+  const rounded = Math.round(totalSeconds);
+  if (rounded < 3600) return formatSeconds(rounded);
+  const hours = Math.floor(rounded / 3600);
+  const mins = Math.floor((rounded % 3600) / 60);
+  const secs = rounded % 60;
+  return `${hours}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+export function deriveRoadRaceTimesAndPaces(entry: VdotEntry): {
+  race10kSec: number;
+  raceHalfSec: number;
+  raceMarathonSec: number;
+  pace10kMileSec: number;
+  paceHalfMileSec: number;
+  paceMarathonMileSec: number;
+} {
+  const base5k = entry.race5kSec > 0 ? entry.race5kSec : entry.pace5kMileSec * 3.10686;
+  const race10kSec = Math.round(base5k * Math.pow(10 / 5, 1.06));
+  const raceHalfSec = Math.round(base5k * Math.pow(21.0975 / 5, 1.06));
+  const raceMarathonSec = Math.round(base5k * Math.pow(42.195 / 5, 1.06));
+  return {
+    race10kSec,
+    raceHalfSec,
+    raceMarathonSec,
+    pace10kMileSec: Math.round(race10kSec / 6.21371),
+    paceHalfMileSec: Math.round(raceHalfSec / 13.109375),
+    paceMarathonMileSec: Math.round(raceMarathonSec / 26.21875),
+  };
+}
+
 /**
  * Parses mixed timing strings from manual input and Google Sheets exports:
  * - "19:56.4" -> 1196.4
@@ -273,6 +305,18 @@ export function computeCustomSplit(
       splitSeconds = entry.race800mSec * (distanceMeters / 800);
       paceLabel = `${formatSeconds(entry.pace800mSec)} /mi`;
       break;
+    case 'Half_Marathon': {
+      const road = deriveRoadRaceTimesAndPaces(entry);
+      splitSeconds = road.paceHalfMileSec * (distanceMeters / 1609.344);
+      paceLabel = `${formatSeconds(road.paceHalfMileSec)} /mi`;
+      break;
+    }
+    case 'Marathon': {
+      const road = deriveRoadRaceTimesAndPaces(entry);
+      splitSeconds = road.paceMarathonMileSec * (distanceMeters / 1609.344);
+      paceLabel = `${formatSeconds(road.paceMarathonMileSec)} /mi`;
+      break;
+    }
   }
 
   return {
@@ -303,9 +347,12 @@ export function computeWorkoutSplitText(
     '3200m': '3200M RACE PACE',
     '1600m': '1600M RACE PACE',
     '800m': '800M RACE PACE',
+    Half_Marathon: 'HALF MARATHON PACE',
+    Marathon: 'MARATHON PACE',
   };
 
   let paceDisplay = '';
+  const road = deriveRoadRaceTimesAndPaces(entry);
   switch (zone) {
     case 'Easy':
       paceDisplay = `${formatSeconds(entry.easyLowSec)} – ${formatSeconds(entry.easyHighSec)} /mi`;
@@ -345,6 +392,12 @@ export function computeWorkoutSplitText(
       break;
     case '800m':
       paceDisplay = `${formatSeconds(entry.race800mSec)} /800m`;
+      break;
+    case 'Half_Marathon':
+      paceDisplay = `${formatSeconds(road.paceHalfMileSec)} /mi`;
+      break;
+    case 'Marathon':
+      paceDisplay = `${formatSeconds(road.paceMarathonMileSec)} /mi`;
       break;
   }
 

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { AlertTriangle, Check, X } from 'lucide-react';
 import type {
   Athlete,
+  CoachingMode,
   CompletionStatus,
   InjuryFlag,
   Workout,
@@ -40,6 +41,7 @@ interface WorkoutLogModalProps {
   prefillMinutes: number | null;
   prefillMiles: number | null;
   availableRoutines: string[];
+  coachingMode?: CoachingMode;
   onClose: () => void;
   onSave: (log: WorkoutLog) => void;
 }
@@ -54,9 +56,14 @@ export function WorkoutLogModal({
   prefillMinutes,
   prefillMiles,
   availableRoutines,
+  coachingMode = 'high_school',
   onClose,
   onSave,
 }: WorkoutLogModalProps) {
+  const isAdult = coachingMode === 'adult';
+  const visibleStatuses = isAdult
+    ? STATUS_OPTIONS.filter((s) => s !== 'OYO Completed')
+    : STATUS_OPTIONS;
   const [logDate, setLogDate] = useState(defaultDate);
   const [status, setStatus] = useState<CompletionStatus>('Completed');
   const [minutesStr, setMinutesStr] = useState('');
@@ -87,7 +94,7 @@ export function WorkoutLogModal({
     }
 
     setLogDate(workout?.workoutDate ?? defaultDate);
-    setStatus(workout?.isOyo ? 'OYO Completed' : 'Completed');
+    setStatus(!isAdult && workout?.isOyo ? 'OYO Completed' : 'Completed');
     setMinutesStr(prefillMinutes != null ? String(prefillMinutes) : '');
     setMilesStr(prefillMiles != null ? String(prefillMiles) : '');
     setRpe(5);
@@ -164,9 +171,9 @@ export function WorkoutLogModal({
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-lg max-h-[92vh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-[var(--bg-card)] border border-[var(--border-subtle)] shadow-2xl overflow-hidden"
       >
-        <div className="flex items-center justify-between px-5 py-4 bg-[#0B1D3A] text-white border-b-2 border-[#C8A951]">
+        <div className="flex items-center justify-between px-5 py-4 bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-b-2 border-[var(--brand-accent)]">
           <div>
-            <span className="text-[11px] uppercase tracking-wider text-[#C8A951] font-semibold">
+            <span className="text-[11px] uppercase tracking-wider text-[var(--brand-accent)] font-semibold">
               {existingLog ? 'Edit Daily Log' : 'Log Workout'}
             </span>
             <h3 className="text-base font-bold">
@@ -204,14 +211,14 @@ export function WorkoutLogModal({
               Completion Status
             </label>
             <div className="flex flex-wrap gap-1.5">
-              {STATUS_OPTIONS.map((opt) => (
+              {visibleStatuses.map((opt) => (
                 <button
                   key={opt}
                   type="button"
                   onClick={() => setStatus(opt)}
                   className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition ${
                     status === opt
-                      ? 'bg-[#0B1D3A] text-white border-[#0B1D3A]'
+                      ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-[var(--brand-primary)]'
                       : 'bg-[var(--bg-input)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
                   }`}
                 >
@@ -278,7 +285,7 @@ export function WorkoutLogModal({
                   onClick={() => setRpe(val)}
                   className={`py-1.5 rounded-lg text-xs font-bold tabular-nums border transition ${
                     rpe === val
-                      ? 'bg-[#C8A951] text-[#0B1D3A] border-[#C8A951]'
+                      ? 'bg-[var(--brand-accent)] text-[var(--brand-on-accent)] border-[var(--brand-accent)]'
                       : 'bg-[var(--bg-input)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
                   }`}
                 >
@@ -300,7 +307,7 @@ export function WorkoutLogModal({
                   onClick={() => setFeelRating(item.rating)}
                   className={`py-2 px-1 rounded-xl text-[11px] font-semibold border transition ${
                     feelRating === item.rating
-                      ? 'bg-[#0B1D3A] text-white border-[#0B1D3A]'
+                      ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-[var(--brand-primary)]'
                       : 'bg-[var(--bg-input)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
                   }`}
                 >
@@ -359,7 +366,7 @@ export function WorkoutLogModal({
                       : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
                   }`}
                 >
-                  {flag}
+                  {isAdult && flag === 'Pain - Need Trainer' ? 'Pain / Injured' : flag}
                 </button>
               ))}
             </div>
@@ -437,7 +444,7 @@ export function WorkoutLogModal({
           </button>
           <button
             type="submit"
-            className="flex-[2] py-2.5 rounded-xl bg-[#0B1D3A] text-white text-sm font-semibold hover:opacity-95"
+            className="flex-[2] py-2.5 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-sm font-semibold hover:opacity-95"
           >
             {existingLog ? 'Update Log' : 'Save Workout Log'}
           </button>

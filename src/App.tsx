@@ -1,7 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import {
-  Award,
   Calendar,
   CheckCircle2,
   ClipboardList,
@@ -10,14 +9,16 @@ import {
   LogOut,
   Moon,
   RefreshCw,
+  Settings as SettingsIcon,
   ShieldCheck,
   Sparkles,
   Sun,
   TrendingUp,
   WifiOff,
 } from 'lucide-react';
-import { buildDemoDataset } from './data/demoSeed';
+import { DEMO_PROGRAM_SETTINGS, buildDemoDataset } from './data/demoSeed';
 import { LATEST_RELEASE } from './data/releases';
+import { resolveAdultWorkoutPrescription } from './engine/adultPlanner';
 import { estimatePrescribedMinutesAndMiles, resolveGroupPrescription } from './engine/schedule';
 import { getVdotEntry, resolveAthleteVdot } from './engine/vdot';
 import { applyServiceWorkerUpdate } from './lib/pwa';
@@ -26,12 +27,15 @@ import {
   loadDemoIdentity,
   loadSeenReleaseVersion,
   loadSyncQueue,
+  loadTeamSettings,
   loadTheme,
   saveCachedBundle,
   saveDemoIdentity,
   saveSeenReleaseVersion,
+  saveTeamSettings,
   saveTheme,
 } from './lib/storage';
+import { applyTeamBrandingToDom, sanitizeTeamSettings } from './lib/teamSettings';
 import { getSupabaseClient } from './lib/supabase';
 import { isSupabaseConfigured } from './lib/supabaseConfig';
 import {
@@ -51,6 +55,7 @@ import type {
   Routine,
   TeamEvent,
   TeamInviteCode,
+  TeamSettings,
   ThemeMode,
   UserProfile,
   VdotPreferenceMode,
@@ -60,6 +65,7 @@ import type {
 } from './types/domain';
 import { AuthView } from './components/AuthView';
 import { RoutineDrawer } from './components/RoutineDrawer';
+import { TeamLogo } from './components/TeamLogo';
 import { WhatsNewModal } from './components/WhatsNewModal';
 import { WorkoutLogModal } from './components/WorkoutLogModal';
 import { CoachView, type CoachSubtab } from './views/CoachView';
@@ -68,6 +74,7 @@ import { LogView } from './views/LogView';
 import { PacesView } from './views/PacesView';
 import { ProgressView } from './views/ProgressView';
 import { ScheduleView } from './views/ScheduleView';
+import { SettingsView } from './views/SettingsView';
 
 const WatchExportModal = lazy(() =>
   import('./components/WatchExportModal').then((m) => ({ default: m.WatchExportModal }))
@@ -79,7 +86,7 @@ const EventModal = lazy(() =>
   import('./components/EventModal').then((m) => ({ default: m.EventModal }))
 );
 
-type TabId = 'schedule' | 'paces' | 'progress' | 'meets' | 'log' | 'coach';
+type TabId = 'schedule' | 'paces' | 'progress' | 'meets' | 'log' | 'coach' | 'settings';
 
 function extractErrorMessage(err: unknown, fallback: string): string {
   if (err instanceof Error && err.message) return err.message;
@@ -112,6 +119,12 @@ export default function App() {
   const [dataset, setDataset] = useState<AppDataset>(() => {
     const cached = initialCache?.dataset;
     if (!cached) return buildDemoDataset();
+    if (!isSupabaseConfigured) {
+      const hasAdultDemo = (cached.athletes ?? []).some(
+        (a) => a.programId === 'demo-adult-coach'
+      );
+      if (!hasAdultDemo) return buildDemoDataset();
+    }
     return {
       ...cached,
       planTemplates: cached.planTemplates ?? [],
@@ -131,10 +144,27 @@ export default function App() {
   const [syncError, setSyncError] = useState<string | null>(null);
   const [demoRole, setDemoRole] = useState<'athlete' | 'coach'>(initialDemo.role);
   const [demoAthleteId, setDemoAthleteId] = useState<string>(initialDemo.athleteId);
+  const [demoProgramId, setDemoProgramId] = useState<string>(
+    () => initialDemo.programId || 'cathedral'
+  );
   const [hasEnteredDemo, setHasEnteredDemo] = useState<boolean>(false);
+
+  const initialProgramId = isSupabaseConfigured
+    ? (initialCache?.userProfile?.programId ?? 'cathedral')
+    : (initialDemo.programId || 'cathedral');
 
   const [activeTab, setActiveTab] = useState<TabId>('schedule');
   const [theme, setTheme] = useState<ThemeMode>(() => loadTheme());
+  const [teamSettings, setTeamSettings] = useState<TeamSettings>(() => {
+    const cachedSettings = initialCache?.dataset.teamSettings;
+    if (cachedSettings && (cachedSettings.programId ?? 'cathedral') === initialProgramId) {
+      return sanitizeTeamSettings(cachedSettings);
+    }
+    return loadTeamSettings(
+      initialProgramId,
+      !isSupabaseConfigured ? DEMO_PROGRAM_SETTINGS[initialProgramId] : undefined
+    );
+  });
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(
     typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'synced'
   );
@@ -201,6 +231,10 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
+    applyTeamBrandingToDom(teamSettings);
+  }, [teamSettings]);
+
+  useEffect(() => {
     fetchCathedralWeather().then(setWeatherByDate).catch(() => {});
   }, []);
 
@@ -217,6 +251,16 @@ export default function App() {
       const { dataset: remoteData, userProfile: remoteProfile } = await pullCloudDataset(uid);
       setDataset(remoteData);
       setUserProfile(remoteProfile);
+      if (remoteData.teamSettings) {
+        const cleanSettings = sanitizeTeamSettings({
+          ...remoteData.teamSettings,
+          programId: remoteProfile?.programId ?? remoteData.teamSettings.programId ?? 'cathedral',
+        });
+        setTeamSettings(cleanSettings);
+        saveTeamSettings(cleanSettings);
+      } else if (remoteProfile?.programId) {
+        setTeamSettings(loadTeamSettings(remoteProfile.programId));
+      }
       if (remoteProfile) {
         setVdotMode(remoteProfile.preferredVdotMode);
         setCustomVdot(remoteProfile.customVdot);
@@ -284,53 +328,125 @@ export default function App() {
     };
   }, [session]);
 
-  const activeSeason = useMemo(
-    () => dataset.seasons.find((s) => s.isActive) ?? dataset.seasons[0] ?? null,
-    [dataset.seasons]
-  );
+  const activeProgramId = isSupabaseConfigured
+    ? (userProfile?.programId ?? 'cathedral')
+    : demoProgramId;
 
+  const isAdmin = isSupabaseConfigured ? userProfile?.role === 'admin' : false;
   const isCoach = isSupabaseConfigured
     ? userProfile?.role === 'coach' || userProfile?.role === 'admin'
     : demoRole === 'coach';
+  const isAdultMode = teamSettings.coachingMode === 'adult';
+
+  const programSeasons = useMemo(
+    () => dataset.seasons.filter((s) => (s.programId ?? 'cathedral') === activeProgramId),
+    [dataset.seasons, activeProgramId]
+  );
+
+  const programAthletes = useMemo(
+    () => dataset.athletes.filter((a) => (a.programId ?? 'cathedral') === activeProgramId),
+    [dataset.athletes, activeProgramId]
+  );
+
+  const programWorkouts = useMemo(
+    () => dataset.workouts.filter((w) => (w.programId ?? 'cathedral') === activeProgramId),
+    [dataset.workouts, activeProgramId]
+  );
+
+  const programResults = useMemo(
+    () => dataset.results.filter((r) => (r.programId ?? 'cathedral') === activeProgramId),
+    [dataset.results, activeProgramId]
+  );
+
+  const programLogs = useMemo(
+    () => dataset.workoutLogs.filter((l) => (l.programId ?? 'cathedral') === activeProgramId),
+    [dataset.workoutLogs, activeProgramId]
+  );
+
+  const programEvents = useMemo(
+    () => dataset.events.filter((e) => (e.programId ?? 'cathedral') === activeProgramId),
+    [dataset.events, activeProgramId]
+  );
+
+  const programTemplates = useMemo(
+    () => (dataset.planTemplates ?? []).filter((t) => (t.programId ?? 'cathedral') === activeProgramId),
+    [dataset.planTemplates, activeProgramId]
+  );
+
+  const programInviteCodes = useMemo(
+    () => (dataset.inviteCodes ?? []).filter((c) => (c.programId ?? 'cathedral') === activeProgramId),
+    [dataset.inviteCodes, activeProgramId]
+  );
+
+  const activeSeason = useMemo(
+    () => programSeasons.find((s) => s.isActive) ?? programSeasons[0] ?? null,
+    [programSeasons]
+  );
+
+  const bandIds = useMemo(
+    () => teamSettings.trainingBands.map((b) => b.id),
+    [teamSettings.trainingBands]
+  );
 
   const currentAthlete: Athlete = useMemo(() => {
     const targetId = isSupabaseConfigured ? userProfile?.athleteId : demoAthleteId;
-    const matched = targetId ? dataset.athletes.find((a) => a.id === targetId) : null;
+    const matched = targetId ? programAthletes.find((a) => a.id === targetId) : null;
     if (matched) return matched;
-    if (dataset.athletes[0]) return dataset.athletes[0];
+    if (programAthletes[0]) return programAthletes[0];
     return {
       id: 'ATH-FALLBACK',
+      programId: activeProgramId,
       firstName: 'Irish',
       lastName: 'Runner',
       displayName: userProfile?.displayName || 'Irish Runner',
       aliases: [],
       gradYear: null,
       gender: 'X',
-      trainingGroup: 'Blue',
+      trainingGroup: bandIds[0] ?? 'Blue',
       postseasonGroup: null,
       manualVdot: null,
       isActive: true,
     };
-  }, [dataset.athletes, userProfile, demoAthleteId]);
+  }, [programAthletes, userProfile, demoAthleteId, bandIds, activeProgramId]);
 
   const seasonWorkouts = useMemo(() => {
-    if (!activeSeason) return dataset.workouts;
-    const filtered = dataset.workouts.filter((w) => w.seasonId === activeSeason.id);
-    return filtered.length > 0 ? filtered : dataset.workouts;
-  }, [dataset.workouts, activeSeason]);
+    if (!activeSeason) return programWorkouts;
+    const filtered = programWorkouts.filter((w) => w.seasonId === activeSeason.id);
+    return filtered.length > 0 ? filtered : programWorkouts;
+  }, [programWorkouts, activeSeason]);
 
   const resolvedVdot = useMemo(
     () =>
-      resolveAthleteVdot(currentAthlete, dataset.results, activeSeason?.id ?? null, {
+      resolveAthleteVdot(currentAthlete, programResults, activeSeason?.id ?? null, {
         mode: vdotMode,
         customVdot,
       }),
-    [currentAthlete, dataset.results, activeSeason, vdotMode, customVdot]
+    [currentAthlete, programResults, activeSeason, vdotMode, customVdot]
   );
 
   const activeVdotEntry = useMemo(
     () => getVdotEntry(resolvedVdot.effectiveVdot, dataset.vdotTable),
     [resolvedVdot.effectiveVdot, dataset.vdotTable]
+  );
+
+  const handleSwitchDemoProgram = useCallback(
+    (nextProgramId: string) => {
+      setDemoProgramId(nextProgramId);
+      const matchingAthletes = dataset.athletes.filter(
+        (a) => (a.programId ?? 'cathedral') === nextProgramId
+      );
+      const nextAthleteId = matchingAthletes[0]?.id ?? '';
+      if (nextAthleteId) {
+        setDemoAthleteId(nextAthleteId);
+      }
+      saveDemoIdentity({
+        role: demoRole,
+        athleteId: nextAthleteId || demoAthleteId,
+        programId: nextProgramId,
+      });
+      setTeamSettings(loadTeamSettings(nextProgramId, DEMO_PROGRAM_SETTINGS[nextProgramId]));
+    },
+    [dataset.athletes, demoRole, demoAthleteId]
   );
 
   const persistLocalBundle = useCallback(
@@ -345,10 +461,14 @@ export default function App() {
   );
 
   const handleSaveWorkoutLog = (savedLog: WorkoutLog) => {
-    const exists = dataset.workoutLogs.some((l) => l.id === savedLog.id);
+    const stampedLog: WorkoutLog = {
+      ...savedLog,
+      programId: savedLog.programId ?? activeProgramId,
+    };
+    const exists = dataset.workoutLogs.some((l) => l.id === stampedLog.id);
     const nextLogs = exists
-      ? dataset.workoutLogs.map((l) => (l.id === savedLog.id ? savedLog : l))
-      : [savedLog, ...dataset.workoutLogs];
+      ? dataset.workoutLogs.map((l) => (l.id === stampedLog.id ? stampedLog : l))
+      : [stampedLog, ...dataset.workoutLogs];
 
     const nextDataset: AppDataset = { ...dataset, workoutLogs: nextLogs };
     setDataset(nextDataset);
@@ -356,7 +476,7 @@ export default function App() {
     setLogModalState({ open: false, workout: null, existingLog: null });
 
     if (isSupabaseConfigured && session?.user) {
-      const queue = enqueueSyncOp({ type: 'upsert_workout_log', payload: savedLog });
+      const queue = enqueueSyncOp({ type: 'upsert_workout_log', payload: stampedLog });
       setPendingOpsCount(queue.length);
       void flushSyncQueue().then((res) => {
         setPendingOpsCount(res.remaining);
@@ -401,10 +521,14 @@ export default function App() {
   };
 
   const handleSaveWorkout = (saved: Workout) => {
-    const exists = dataset.workouts.some((w) => w.id === saved.id);
+    const stampedWorkout: Workout = {
+      ...saved,
+      programId: saved.programId ?? activeProgramId,
+    };
+    const exists = dataset.workouts.some((w) => w.id === stampedWorkout.id);
     const nextWorkouts = exists
-      ? dataset.workouts.map((w) => (w.id === saved.id ? saved : w))
-      : [...dataset.workouts, saved];
+      ? dataset.workouts.map((w) => (w.id === stampedWorkout.id ? stampedWorkout : w))
+      : [...dataset.workouts, stampedWorkout];
     nextWorkouts.sort((a, b) => a.workoutDate.localeCompare(b.workoutDate));
 
     const nextDataset: AppDataset = { ...dataset, workouts: nextWorkouts };
@@ -413,7 +537,7 @@ export default function App() {
     setWorkoutEditorState({ open: false, workout: null });
 
     if (isSupabaseConfigured && session?.user) {
-      const queue = enqueueSyncOp({ type: 'upsert_workout', payload: saved });
+      const queue = enqueueSyncOp({ type: 'upsert_workout', payload: stampedWorkout });
       setPendingOpsCount(queue.length);
       syncAfterQueue();
     }
@@ -423,17 +547,30 @@ export default function App() {
 
   const handleApplyWorkoutsBatch = (batch: Workout[], toastLabel?: string) => {
     if (batch.length === 0) return;
+    const stampedBatch = batch.map((w) => ({
+      ...w,
+      programId: w.programId ?? activeProgramId,
+    }));
     const byDateOrId = new Map<string, Workout>();
     for (const w of dataset.workouts) byDateOrId.set(w.id, w);
-    for (const w of batch) {
+
+    const syncedPayloads: Workout[] = [];
+    for (const w of stampedBatch) {
       const existingByDate = dataset.workouts.find(
-        (cur) => cur.seasonId === w.seasonId && cur.workoutDate === w.workoutDate
+        (cur) =>
+          (cur.programId ?? 'cathedral') === (w.programId ?? 'cathedral') &&
+          (cur.athleteId ?? null) === (w.athleteId ?? null) &&
+          cur.seasonId === w.seasonId &&
+          cur.workoutDate === w.workoutDate
       );
       if (existingByDate) {
+        const updated = { ...w, id: existingByDate.id };
         byDateOrId.delete(existingByDate.id);
-        byDateOrId.set(existingByDate.id, { ...w, id: existingByDate.id });
+        byDateOrId.set(existingByDate.id, updated);
+        syncedPayloads.push(updated);
       } else {
         byDateOrId.set(w.id, w);
+        syncedPayloads.push(w);
       }
     }
     const nextWorkouts = [...byDateOrId.values()].sort((a, b) =>
@@ -444,11 +581,7 @@ export default function App() {
     persistLocalBundle(nextDataset);
 
     if (isSupabaseConfigured && session?.user) {
-      for (const w of batch) {
-        const existingByDate = dataset.workouts.find(
-          (cur) => cur.seasonId === w.seasonId && cur.workoutDate === w.workoutDate
-        );
-        const opWorkout = existingByDate ? { ...w, id: existingByDate.id } : w;
+      for (const opWorkout of syncedPayloads) {
         enqueueSyncOp({ type: 'upsert_workout', payload: opWorkout });
       }
       setPendingOpsCount(loadSyncQueue().length);
@@ -457,17 +590,21 @@ export default function App() {
 
     showToast(
       toastLabel
-        ? `Saved ${toastLabel} (${batch.length} workouts)`
-        : `Applied ${batch.length} workouts from template`
+        ? `Saved ${toastLabel} (${stampedBatch.length} workouts)`
+        : `Applied ${stampedBatch.length} workouts from template`
     );
   };
 
   const handleSavePlanTemplate = (tpl: PlanTemplate) => {
+    const stampedTpl: PlanTemplate = {
+      ...tpl,
+      programId: tpl.programId ?? activeProgramId,
+    };
     const existing = dataset.planTemplates ?? [];
-    const exists = existing.some((t) => t.id === tpl.id);
+    const exists = existing.some((t) => t.id === stampedTpl.id);
     const nextTemplates = exists
-      ? existing.map((t) => (t.id === tpl.id ? tpl : t))
-      : [tpl, ...existing];
+      ? existing.map((t) => (t.id === stampedTpl.id ? stampedTpl : t))
+      : [stampedTpl, ...existing];
     const nextDataset: AppDataset = { ...dataset, planTemplates: nextTemplates };
     setDataset(nextDataset);
     persistLocalBundle(nextDataset);
@@ -475,20 +612,24 @@ export default function App() {
     if (isSupabaseConfigured && session?.user) {
       const queue = enqueueSyncOp({
         type: 'upsert_plan_template',
-        payload: tpl,
+        payload: stampedTpl,
       });
       setPendingOpsCount(queue.length);
       syncAfterQueue();
     }
 
-    showToast(`Saved template "${tpl.name}"`);
+    showToast(`Saved template "${stampedTpl.name}"`);
   };
 
   const handleSaveEvent = (savedEvent: TeamEvent) => {
-    const exists = dataset.events.some((e) => e.id === savedEvent.id);
+    const stampedEvent: TeamEvent = {
+      ...savedEvent,
+      programId: savedEvent.programId ?? activeProgramId,
+    };
+    const exists = dataset.events.some((e) => e.id === stampedEvent.id);
     const nextEvents = exists
-      ? dataset.events.map((e) => (e.id === savedEvent.id ? savedEvent : e))
-      : [...dataset.events, savedEvent];
+      ? dataset.events.map((e) => (e.id === stampedEvent.id ? stampedEvent : e))
+      : [...dataset.events, stampedEvent];
     nextEvents.sort((a, b) => a.eventDate.localeCompare(b.eventDate));
 
     const nextDataset: AppDataset = { ...dataset, events: nextEvents };
@@ -497,12 +638,12 @@ export default function App() {
     setEventModalState({ open: false, event: null });
 
     if (isSupabaseConfigured && session?.user) {
-      const queue = enqueueSyncOp({ type: 'upsert_event', payload: savedEvent });
+      const queue = enqueueSyncOp({ type: 'upsert_event', payload: stampedEvent });
       setPendingOpsCount(queue.length);
       syncAfterQueue();
     }
 
-    showToast(exists ? 'Event updated' : 'Event created');
+    showToast(exists ? 'Race / Event updated' : 'Race / Event created');
   };
 
   const handleSaveEventRsvp = (rsvp: EventRsvp) => {
@@ -530,9 +671,13 @@ export default function App() {
 
   const handleSaveResultsBatch = (batch: RaceResult[]) => {
     if (batch.length === 0) return;
+    const stampedBatch = batch.map((r) => ({
+      ...r,
+      programId: r.programId ?? activeProgramId,
+    }));
     const byId = new Map<string, RaceResult>();
     for (const r of dataset.results) byId.set(r.id, r);
-    for (const r of batch) byId.set(r.id, r);
+    for (const r of stampedBatch) byId.set(r.id, r);
 
     const nextResults = [...byId.values()].sort((a, b) => b.raceDate.localeCompare(a.raceDate));
     const nextDataset: AppDataset = { ...dataset, results: nextResults };
@@ -540,46 +685,140 @@ export default function App() {
     persistLocalBundle(nextDataset);
 
     if (isSupabaseConfigured && session?.user) {
-      const queue = enqueueSyncOp({ type: 'upsert_results_batch', payload: batch });
+      const queue = enqueueSyncOp({ type: 'upsert_results_batch', payload: stampedBatch });
       setPendingOpsCount(queue.length);
       syncAfterQueue();
     }
 
-    showToast(`Saved ${batch.length} race result${batch.length === 1 ? '' : 's'}`);
+    showToast(`Saved ${stampedBatch.length} race result${stampedBatch.length === 1 ? '' : 's'}`);
   };
 
   const handleUpdateAthlete = (updated: Athlete) => {
-    const nextAthletes = dataset.athletes.map((a) => (a.id === updated.id ? updated : a));
+    const stamped: Athlete = {
+      ...updated,
+      programId: updated.programId ?? activeProgramId,
+    };
+    const nextAthletes = dataset.athletes.map((a) => (a.id === stamped.id ? stamped : a));
     const nextDataset: AppDataset = { ...dataset, athletes: nextAthletes };
     setDataset(nextDataset);
     persistLocalBundle(nextDataset);
 
     if (isSupabaseConfigured && session?.user) {
-      const queue = enqueueSyncOp({ type: 'update_athlete', payload: updated });
+      const queue = enqueueSyncOp({ type: 'update_athlete', payload: stamped });
       setPendingOpsCount(queue.length);
       syncAfterQueue();
     }
 
-    showToast(`Updated ${updated.displayName}`);
+    showToast(`Updated ${stamped.displayName}`);
+  };
+
+  const handleAddAthlete = (created: Athlete) => {
+    const stamped: Athlete = {
+      ...created,
+      programId: created.programId ?? activeProgramId,
+    };
+    const exists = dataset.athletes.some((a) => a.id === stamped.id);
+    const nextAthletes = exists
+      ? dataset.athletes.map((a) => (a.id === stamped.id ? stamped : a))
+      : [...dataset.athletes, stamped];
+    const nextDataset: AppDataset = { ...dataset, athletes: nextAthletes };
+    setDataset(nextDataset);
+    persistLocalBundle(nextDataset);
+
+    if (isSupabaseConfigured && session?.user) {
+      const queue = enqueueSyncOp({ type: 'upsert_athlete', payload: stamped });
+      setPendingOpsCount(queue.length);
+      syncAfterQueue();
+    }
+
+    showToast(`Added ${stamped.displayName}`);
   };
 
   const handleSaveInviteCode = (invite: TeamInviteCode) => {
+    const stamped: TeamInviteCode = {
+      ...invite,
+      programId: invite.programId ?? activeProgramId,
+    };
     const existing = dataset.inviteCodes ?? [];
-    const exists = existing.some((c) => c.code === invite.code);
+    const exists = existing.some((c) => c.code === stamped.code);
     const nextCodes = exists
-      ? existing.map((c) => (c.code === invite.code ? invite : c))
-      : [invite, ...existing];
+      ? existing.map((c) => (c.code === stamped.code ? stamped : c))
+      : [stamped, ...existing];
     const nextDataset: AppDataset = { ...dataset, inviteCodes: nextCodes };
     setDataset(nextDataset);
     persistLocalBundle(nextDataset);
 
     if (isSupabaseConfigured && session?.user) {
-      const queue = enqueueSyncOp({ type: 'upsert_invite_code', payload: invite });
+      const queue = enqueueSyncOp({ type: 'upsert_invite_code', payload: stamped });
       setPendingOpsCount(queue.length);
       syncAfterQueue();
     }
 
-    showToast(`Invite code ${invite.code} updated`);
+    showToast(`Invite code ${stamped.code} updated`);
+  };
+
+  const handleSaveTeamSettings = (
+    nextSettings: TeamSettings,
+    bandReassignments: Record<string, string>
+  ) => {
+    const stamped: TeamSettings = {
+      ...sanitizeTeamSettings({
+        ...nextSettings,
+        programId: activeProgramId,
+      }),
+      updatedAt: new Date().toISOString(),
+    };
+
+    const resolveTargetBand = (orig: string): string => {
+      let target = orig;
+      let guard = 0;
+      while (bandReassignments[target] && guard < 10) {
+        target = bandReassignments[target];
+        guard++;
+      }
+      return target;
+    };
+
+    const reassignedAthletes: Athlete[] = [];
+    const nextAthletes =
+      Object.keys(bandReassignments).length > 0
+        ? dataset.athletes.map((a) => {
+            if ((a.programId ?? 'cathedral') !== activeProgramId) return a;
+            const nextGroup = resolveTargetBand(a.trainingGroup);
+            if (nextGroup !== a.trainingGroup) {
+              const updated = { ...a, trainingGroup: nextGroup };
+              reassignedAthletes.push(updated);
+              return updated;
+            }
+            return a;
+          })
+        : dataset.athletes;
+
+    const nextDataset: AppDataset = {
+      ...dataset,
+      athletes: nextAthletes,
+      teamSettings: stamped,
+    };
+
+    setTeamSettings(stamped);
+    saveTeamSettings(stamped);
+    setDataset(nextDataset);
+    persistLocalBundle(nextDataset);
+
+    if (isSupabaseConfigured && session?.user && isCoach) {
+      for (const ath of reassignedAthletes) {
+        enqueueSyncOp({ type: 'update_athlete', payload: ath });
+      }
+      const queue = enqueueSyncOp({ type: 'upsert_team_settings', payload: stamped });
+      setPendingOpsCount(queue.length);
+      syncAfterQueue();
+    }
+
+    showToast(
+      reassignedAthletes.length > 0
+        ? `Settings saved (${reassignedAthletes.length} ${isAdultMode ? 'runner' : 'athlete'}${reassignedAthletes.length === 1 ? '' : 's'} moved)`
+        : 'Program settings saved'
+    );
   };
 
   const handleChangeVdotMode = (mode: VdotPreferenceMode, nextCustom: number | null) => {
@@ -626,7 +865,7 @@ export default function App() {
   if (!authReady) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[var(--bg-canvas)] text-sm font-semibold text-[var(--text-secondary)]">
-        Loading Cathedral Distance Hub...
+        Loading {teamSettings.teamName}...
       </div>
     );
   }
@@ -636,8 +875,9 @@ export default function App() {
     return (
       <AuthView
         mode="sign_in"
-        athletes={dataset.athletes}
+        athletes={programAthletes}
         userProfile={null}
+        teamSettings={teamSettings}
         onClaimSuccess={async () => {}}
         onSelectDemoMode={() => {}}
       />
@@ -647,7 +887,7 @@ export default function App() {
   if (isSupabaseConfigured && session && !profileLoaded && !userProfile) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[var(--bg-canvas)] text-sm font-semibold text-[var(--text-secondary)]">
-        Loading your Cathedral profile...
+        Loading your {teamSettings.teamName} profile...
       </div>
     );
   }
@@ -657,7 +897,7 @@ export default function App() {
       <div className="min-h-screen flex items-center justify-center p-4 bg-[var(--bg-canvas)]">
         <div className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-6 shadow-xl space-y-4">
           <h2 className="text-base font-bold text-[var(--rose)]">
-            Unable to Load Cathedral Profile
+            Unable to Load Profile
           </h2>
           <p className="text-xs text-[var(--text-secondary)] bg-[var(--rose-soft)] p-3 rounded-xl">
             {syncError}
@@ -666,7 +906,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => void refreshFromCloud(session.user.id)}
-              className="flex-1 py-2.5 px-4 rounded-xl bg-[#0B1D3A] text-white text-sm font-semibold"
+              className="flex-1 py-2.5 px-4 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-sm font-semibold"
             >
               Retry Sync
             </button>
@@ -692,8 +932,9 @@ export default function App() {
     return (
       <AuthView
         mode="claim_profile"
-        athletes={dataset.athletes}
+        athletes={programAthletes}
         userProfile={userProfile}
+        teamSettings={teamSettings}
         onClaimSuccess={async () => {
           await refreshFromCloud(session.user.id);
         }}
@@ -707,13 +948,33 @@ export default function App() {
     return (
       <AuthView
         mode="demo_only"
-        athletes={dataset.athletes}
+        athletes={programAthletes}
         userProfile={null}
+        teamSettings={teamSettings}
+        demoProgramId={demoProgramId}
+        demoWorkspaces={[
+          {
+            programId: 'cathedral',
+            label: 'Cathedral Distance',
+            badge: 'High School Team',
+          },
+          {
+            programId: 'demo-adult-coach',
+            label: 'Summit Endurance',
+            badge: 'Adult 1-on-1 Coaching',
+          },
+        ]}
+        onSwitchDemoProgram={handleSwitchDemoProgram}
         onClaimSuccess={async () => {}}
-        onSelectDemoMode={(role, athleteId) => {
+        onSelectDemoMode={(role, athleteId, programId) => {
+          const targetProgram = programId ?? demoProgramId;
           setDemoRole(role);
           setDemoAthleteId(athleteId);
-          saveDemoIdentity({ role, athleteId });
+          setDemoProgramId(targetProgram);
+          saveDemoIdentity({ role, athleteId, programId: targetProgram });
+          setTeamSettings(
+            loadTeamSettings(targetProgram, DEMO_PROGRAM_SETTINGS[targetProgram])
+          );
           setHasEnteredDemo(true);
           if (role === 'coach') setActiveTab('coach');
         }}
@@ -723,35 +984,40 @@ export default function App() {
 
   const logModalPrefill = logModalState.workout
     ? estimatePrescribedMinutesAndMiles(
-        resolveGroupPrescription(logModalState.workout, currentAthlete.trainingGroup),
+        isAdultMode
+          ? resolveAdultWorkoutPrescription(logModalState.workout)
+          : resolveGroupPrescription(
+              logModalState.workout,
+              currentAthlete.trainingGroup,
+              false,
+              bandIds
+            ),
         activeVdotEntry
       )
     : { minutes: null, miles: null };
 
-  const unackedCount = dataset.workoutLogs.filter(
+  const unackedCount = programLogs.filter(
     (l) => l.injuryFlag !== 'None' && !l.injuryAcknowledgedAt
   ).length;
 
   return (
     <div className="min-h-screen flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)] pb-24">
       {/* Top Header */}
-      <header className="sticky top-0 z-30 bg-[#0B1D3A] text-white border-b-2 border-[#C8A951] safe-top">
+      <header className="sticky top-0 z-30 bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-b-2 border-[var(--brand-accent)] safe-top">
         <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="h-9 w-9 rounded-xl bg-[#C8A951]/20 border border-[#C8A951] flex items-center justify-center shrink-0">
-              <Award className="w-5 h-5 text-[#C8A951]" />
-            </div>
+            <TeamLogo settings={teamSettings} size="sm" />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h1 className="text-sm sm:text-base font-bold truncate">
                   {isCoach ? 'Coach Command' : currentAthlete.displayName}
                 </h1>
-                <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-[#C8A951] text-[#0B1D3A] shrink-0">
+                <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-[var(--brand-accent)] text-[var(--brand-on-accent)] shrink-0">
                   {isCoach ? 'Coach' : `VDOT ${activeVdotEntry.vdot}`}
                 </span>
               </div>
-              <p className="text-[11px] text-slate-300 truncate">
-                {activeSeason?.name ?? 'Cathedral XC/Track'} •{' '}
+              <p className="text-[11px] opacity-80 truncate">
+                {activeSeason?.name ?? teamSettings.teamName} •{' '}
                 {isSupabaseConfigured
                   ? syncStatus === 'offline'
                     ? 'Offline Mode'
@@ -770,8 +1036,8 @@ export default function App() {
                 onClick={() => setActiveTab('coach')}
                 className={`relative inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition ${
                   activeTab === 'coach'
-                    ? 'bg-[#C8A951] text-[#0B1D3A]'
-                    : 'bg-white/10 hover:bg-white/20 text-white'
+                    ? 'bg-[var(--brand-accent)] text-[var(--brand-on-accent)]'
+                    : 'bg-white/10 hover:bg-white/20 text-[var(--brand-on-primary)]'
                 }`}
               >
                 <ShieldCheck className="w-3.5 h-3.5" />
@@ -790,7 +1056,11 @@ export default function App() {
                 onClick={() => {
                   const nextRole = demoRole === 'coach' ? 'athlete' : 'coach';
                   setDemoRole(nextRole);
-                  saveDemoIdentity({ role: nextRole, athleteId: demoAthleteId });
+                  saveDemoIdentity({
+                    role: nextRole,
+                    athleteId: demoAthleteId,
+                    programId: demoProgramId,
+                  });
                   if (nextRole === 'athlete' && activeTab === 'coach') {
                     setActiveTab('schedule');
                   } else if (nextRole === 'coach') {
@@ -799,11 +1069,11 @@ export default function App() {
                 }}
                 className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-semibold"
               >
-                {demoRole === 'coach' ? 'Athlete' : 'Coach'}
+                {demoRole === 'coach' ? (isAdultMode ? 'Runner' : 'Athlete') : 'Coach'}
               </button>
             )}
 
-            {syncStatus === 'offline' && <WifiOff className="w-4 h-4 text-[#C8A951]" />}
+            {syncStatus === 'offline' && <WifiOff className="w-4 h-4 text-[var(--brand-accent)]" />}
 
             {isSupabaseConfigured && session?.user && (
               <button
@@ -827,11 +1097,25 @@ export default function App() {
 
             <button
               type="button"
+              onClick={() => setActiveTab((cur) => (cur === 'settings' ? 'schedule' : 'settings'))}
+              aria-label="Settings"
+              title="Team & App Settings"
+              className={`p-2 rounded-lg transition ${
+                activeTab === 'settings'
+                  ? 'bg-[var(--brand-accent)] text-[var(--brand-on-accent)]'
+                  : 'hover:bg-white/10'
+              }`}
+            >
+              <SettingsIcon className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
               onClick={() => setShowWhatsNew(true)}
               aria-label="What's new"
               className="p-2 rounded-lg hover:bg-white/10"
             >
-              <Sparkles className="w-4 h-4 text-[#C8A951]" />
+              <Sparkles className="w-4 h-4 text-[var(--brand-accent)]" />
             </button>
 
             {isSupabaseConfigured && (
@@ -855,12 +1139,12 @@ export default function App() {
         } mx-auto px-4 py-4 space-y-4`}
       >
         {swUpdateReady && (
-          <div className="rounded-xl bg-[#0B1D3A] text-white px-4 py-3 flex items-center justify-between gap-2 shadow-md">
-            <span className="text-xs font-medium">A new version of Cathedral Distance Hub is ready.</span>
+          <div className="rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] px-4 py-3 flex items-center justify-between gap-2 shadow-md">
+            <span className="text-xs font-medium">A new version of {teamSettings.teamName} is ready.</span>
             <button
               type="button"
               onClick={() => void applyServiceWorkerUpdate()}
-              className="px-3 py-1 rounded-lg bg-[#C8A951] text-[#0B1D3A] text-xs font-bold"
+              className="px-3 py-1 rounded-lg bg-[var(--brand-accent)] text-[var(--brand-on-accent)] text-xs font-bold"
             >
               Update Now
             </button>
@@ -872,11 +1156,14 @@ export default function App() {
             season={activeSeason}
             athlete={currentAthlete}
             workouts={seasonWorkouts}
-            workoutLogs={dataset.workoutLogs}
+            workoutLogs={programLogs}
             routines={dataset.routines}
             vdotEntry={activeVdotEntry}
             weatherByDate={weatherByDate}
             todayIso={todayIso}
+            events={programEvents}
+            trainingBands={teamSettings.trainingBands}
+            coachingMode={teamSettings.coachingMode}
             isCoach={isCoach}
             onAddWorkout={() => setWorkoutEditorState({ open: true, workout: null })}
             onEditWorkout={(w) => setWorkoutEditorState({ open: true, workout: w })}
@@ -900,6 +1187,7 @@ export default function App() {
             vdotTable={dataset.vdotTable}
             vdotMode={vdotMode}
             customVdot={customVdot}
+            coachingMode={teamSettings.coachingMode}
             onChangeVdotMode={handleChangeVdotMode}
           />
         )}
@@ -908,19 +1196,22 @@ export default function App() {
           <ProgressView
             athlete={currentAthlete}
             activeSeason={activeSeason}
-            results={dataset.results}
-            workoutLogs={dataset.workoutLogs}
+            results={programResults}
+            workoutLogs={programLogs}
             todayIso={todayIso}
+            coachingMode={teamSettings.coachingMode}
           />
         )}
 
         {activeTab === 'meets' && (
           <EventsView
             athlete={currentAthlete}
-            athletes={dataset.athletes}
-            events={dataset.events}
+            athletes={programAthletes}
+            events={programEvents}
             eventRsvps={dataset.eventRsvps}
             isCoach={isCoach}
+            trainingBands={teamSettings.trainingBands}
+            coachingMode={teamSettings.coachingMode}
             onSaveRsvp={handleSaveEventRsvp}
             onOpenNewEvent={() => setEventModalState({ open: true, event: null })}
             onEditEvent={(evt) => setEventModalState({ open: true, event: evt })}
@@ -930,7 +1221,7 @@ export default function App() {
         {activeTab === 'log' && (
           <LogView
             athlete={currentAthlete}
-            workoutLogs={dataset.workoutLogs}
+            workoutLogs={programLogs}
             todayIso={todayIso}
             onLogAdHoc={() =>
               setLogModalState({ open: true, workout: null, existingLog: null })
@@ -944,19 +1235,22 @@ export default function App() {
         {activeTab === 'coach' && isCoach && (
           <CoachView
             season={activeSeason}
-            seasons={dataset.seasons}
-            athletes={dataset.athletes}
+            seasons={programSeasons}
+            athletes={programAthletes}
             workouts={seasonWorkouts}
-            allWorkouts={dataset.workouts}
+            allWorkouts={programWorkouts}
             routines={dataset.routines}
-            results={dataset.results}
-            workoutLogs={dataset.workoutLogs}
-            events={dataset.events}
+            results={programResults}
+            workoutLogs={programLogs}
+            events={programEvents}
             vdotTable={dataset.vdotTable}
-            planTemplates={dataset.planTemplates ?? []}
-            inviteCodes={dataset.inviteCodes ?? []}
+            planTemplates={programTemplates}
+            inviteCodes={programInviteCodes}
             activeSeasonId={activeSeason?.id ?? null}
             todayIso={todayIso}
+            trainingBands={teamSettings.trainingBands}
+            coachingMode={teamSettings.coachingMode}
+            isAdmin={isAdmin}
             initialSubtab={coachNavIntent?.subtab}
             initialPlannerWeek={coachNavIntent?.weekNum}
             navNonce={coachNavIntent?.nonce}
@@ -965,7 +1259,21 @@ export default function App() {
             onSaveWeekBatch={handleApplyWorkoutsBatch}
             onSaveResults={handleSaveResultsBatch}
             onUpdateAthlete={handleUpdateAthlete}
+            onAddAthlete={handleAddAthlete}
             onSaveInviteCode={handleSaveInviteCode}
+          />
+        )}
+
+        {activeTab === 'settings' && (
+          <SettingsView
+            settings={teamSettings}
+            theme={theme}
+            athletes={programAthletes}
+            canEditTeamSettings={!isSupabaseConfigured || isCoach}
+            demoProgramId={!isSupabaseConfigured ? demoProgramId : undefined}
+            onSwitchDemoProgram={!isSupabaseConfigured ? handleSwitchDemoProgram : undefined}
+            onChangeTheme={setTheme}
+            onSaveSettings={handleSaveTeamSettings}
           />
         )}
       </main>
@@ -978,7 +1286,7 @@ export default function App() {
             onClick={() => setActiveTab('schedule')}
             className={`flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 py-1.5 px-2 sm:px-4 rounded-xl text-[11px] sm:text-xs font-bold transition ${
               activeTab === 'schedule'
-                ? 'text-[#0B1D3A] dark:text-[#C8A951] bg-[var(--gold-soft)]'
+                ? 'text-[var(--brand-primary)] dark:text-[var(--brand-accent)] bg-[var(--gold-soft)]'
                 : 'text-[var(--text-muted)]'
             }`}
           >
@@ -991,7 +1299,7 @@ export default function App() {
             onClick={() => setActiveTab('paces')}
             className={`flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 py-1.5 px-2 sm:px-4 rounded-xl text-[11px] sm:text-xs font-bold transition ${
               activeTab === 'paces'
-                ? 'text-[#0B1D3A] dark:text-[#C8A951] bg-[var(--gold-soft)]'
+                ? 'text-[var(--brand-primary)] dark:text-[var(--brand-accent)] bg-[var(--gold-soft)]'
                 : 'text-[var(--text-muted)]'
             }`}
           >
@@ -1004,7 +1312,7 @@ export default function App() {
             onClick={() => setActiveTab('progress')}
             className={`flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 py-1.5 px-2 sm:px-4 rounded-xl text-[11px] sm:text-xs font-bold transition ${
               activeTab === 'progress'
-                ? 'text-[#0B1D3A] dark:text-[#C8A951] bg-[var(--gold-soft)]'
+                ? 'text-[var(--brand-primary)] dark:text-[var(--brand-accent)] bg-[var(--gold-soft)]'
                 : 'text-[var(--text-muted)]'
             }`}
           >
@@ -1017,12 +1325,12 @@ export default function App() {
             onClick={() => setActiveTab('meets')}
             className={`flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 py-1.5 px-2 sm:px-4 rounded-xl text-[11px] sm:text-xs font-bold transition ${
               activeTab === 'meets'
-                ? 'text-[#0B1D3A] dark:text-[#C8A951] bg-[var(--gold-soft)]'
+                ? 'text-[var(--brand-primary)] dark:text-[var(--brand-accent)] bg-[var(--gold-soft)]'
                 : 'text-[var(--text-muted)]'
             }`}
           >
             <Flag className="w-4 h-4" />
-            <span>Meets</span>
+            <span>{isAdultMode ? 'Races' : 'Meets'}</span>
           </button>
 
           <button
@@ -1030,7 +1338,7 @@ export default function App() {
             onClick={() => setActiveTab('log')}
             className={`flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 py-1.5 px-2 sm:px-4 rounded-xl text-[11px] sm:text-xs font-bold transition ${
               activeTab === 'log'
-                ? 'text-[#0B1D3A] dark:text-[#C8A951] bg-[var(--gold-soft)]'
+                ? 'text-[var(--brand-primary)] dark:text-[var(--brand-accent)] bg-[var(--gold-soft)]'
                 : 'text-[var(--text-muted)]'
             }`}
           >
@@ -1052,20 +1360,25 @@ export default function App() {
             routines={dataset.routines}
             defaultDate={todayIso}
             defaultWeekNum={seasonWorkouts[seasonWorkouts.length - 1]?.weekNum ?? 1}
+            trainingBands={teamSettings.trainingBands}
+            coachingMode={teamSettings.coachingMode}
             onClose={() => setWorkoutEditorState({ open: false, workout: null })}
             onSave={handleSaveWorkout}
           />
         </Suspense>
       )}
 
-      {eventModalState.open && isCoach && (
+      {eventModalState.open && (isCoach || isAdultMode) && (
         <Suspense fallback={null}>
           <EventModal
             open={eventModalState.open}
             seasonId={activeSeason?.id ?? 'season-2027-track'}
             initialEvent={eventModalState.event}
-            athletes={dataset.athletes}
+            athletes={programAthletes}
             defaultDate={todayIso}
+            coachingMode={teamSettings.coachingMode}
+            currentAthleteId={currentAthlete.id}
+            isCoach={isCoach}
             onClose={() => setEventModalState({ open: false, event: null })}
             onSave={handleSaveEvent}
           />
@@ -1097,6 +1410,7 @@ export default function App() {
         prefillMinutes={logModalPrefill.minutes}
         prefillMiles={logModalPrefill.miles}
         availableRoutines={dataset.routines.map((r) => r.name)}
+        coachingMode={teamSettings.coachingMode}
         onClose={() => setLogModalState({ open: false, workout: null, existingLog: null })}
         onSave={handleSaveWorkoutLog}
       />
@@ -1111,8 +1425,8 @@ export default function App() {
 
       {/* Toast Confirmation */}
       {toastMsg && (
-        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full bg-[#0B1D3A] text-white text-xs font-semibold shadow-lg flex items-center gap-2 border border-[#C8A951]">
-          <CheckCircle2 className="w-4 h-4 text-[#C8A951]" />
+        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-semibold shadow-lg flex items-center gap-2 border border-[var(--brand-accent)]">
+          <CheckCircle2 className="w-4 h-4 text-[var(--brand-accent)]" />
           {toastMsg}
         </div>
       )}

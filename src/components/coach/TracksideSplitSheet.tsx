@@ -1,20 +1,31 @@
 import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp, Printer, Timer } from 'lucide-react';
-import type { Athlete, PaceZone, RaceResult, VdotEntry } from '../../types/domain';
-import { TRAINING_GROUPS } from '../../engine/schedule';
+import type {
+  Athlete,
+  CoachingMode,
+  PaceZone,
+  RaceResult,
+  TrainingBand,
+  VdotEntry,
+} from '../../types/domain';
 import { buildTracksideSplitRows } from '../../engine/coachTools';
-import { getGroupPillClasses } from '../../lib/groupColors';
+import { getBandDisplayName, getBandPillProps } from '../../lib/groupColors';
+import { DEFAULT_TRAINING_BANDS } from '../../lib/teamSettings';
 
 interface TracksideSplitSheetProps {
   athletes: Athlete[];
   results: RaceResult[];
   activeSeasonId: string | null;
   vdotTable: VdotEntry[];
+  trainingBands?: TrainingBand[];
+  coachingMode?: CoachingMode;
 }
 
 const SPLIT_ZONES: { value: PaceZone; label: string }[] = [
   { value: 'vVO2_1K', label: 'Intervals (vVO2)' },
   { value: 'Tempo_30', label: 'Cruise Tempo (30m)' },
+  { value: 'Half_Marathon', label: 'Half Marathon Pace' },
+  { value: 'Marathon', label: 'Marathon Pace' },
   { value: '5K_1K', label: '5K Race Pace' },
   { value: '1600m', label: '1600m Pace' },
   { value: '3200m', label: '3200m Pace' },
@@ -37,7 +48,10 @@ export function TracksideSplitSheet({
   results,
   activeSeasonId,
   vdotTable,
+  trainingBands = DEFAULT_TRAINING_BANDS,
+  coachingMode = 'high_school',
 }: TracksideSplitSheetProps) {
+  const isAdult = coachingMode === 'adult';
   const [expanded, setExpanded] = useState(true);
   const [genderFilter, setGenderFilter] = useState<'ALL' | 'F' | 'M'>('ALL');
   const [groupFilter, setGroupFilter] = useState<string>('ALL');
@@ -68,7 +82,7 @@ export function TracksideSplitSheet({
           onClick={() => setExpanded((v) => !v)}
           className="inline-flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-left"
         >
-          <Timer className="w-4 h-4 text-[#C8A951]" />
+          <Timer className="w-4 h-4 text-[var(--brand-accent)]" />
           Trackside Clipboard Split Sheet ({rows.length})
           {expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
         </button>
@@ -77,9 +91,9 @@ export function TracksideSplitSheet({
           <button
             type="button"
             onClick={() => window.print()}
-            className="print-hide inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold hover:border-[#C8A951]"
+            className="print-hide inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold hover:border-[var(--brand-accent)]"
           >
-            <Printer className="w-3.5 h-3.5 text-[#C8A951]" />
+            <Printer className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
             Print Split Sheet
           </button>
         )}
@@ -94,8 +108,8 @@ export function TracksideSplitSheet({
               className="px-2.5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold"
             >
               <option value="ALL">All Genders</option>
-              <option value="F">Girls</option>
-              <option value="M">Boys</option>
+              <option value="F">{isAdult ? 'Women' : 'Girls'}</option>
+              <option value="M">{isAdult ? 'Men' : 'Boys'}</option>
             </select>
 
             <select
@@ -103,10 +117,10 @@ export function TracksideSplitSheet({
               onChange={(e) => setGroupFilter(e.target.value)}
               className="px-2.5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold"
             >
-              <option value="ALL">All Groups</option>
-              {TRAINING_GROUPS.map((g) => (
-                <option key={g} value={g}>
-                  {g}
+              <option value="ALL">{isAdult ? 'All Cohorts' : 'All Groups'}</option>
+              {trainingBands.map((band) => (
+                <option key={band.id} value={band.id}>
+                  {band.name}
                 </option>
               ))}
             </select>
@@ -148,27 +162,29 @@ export function TracksideSplitSheet({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
-                {rows.map((r) => (
+                {rows.map((r) => {
+                  const pill = getBandPillProps(r.athlete.trainingGroup, trainingBands);
+                  return (
                   <tr key={r.athlete.id}>
                     <td className="py-2 pr-3 font-semibold">{r.athlete.displayName}</td>
                     <td className="py-2 pr-2">
                       <span
-                        className={`inline-block px-2 py-0.5 rounded-full border text-[11px] font-bold ${getGroupPillClasses(
-                          r.athlete.trainingGroup
-                        )}`}
+                        style={pill.style}
+                        className={`inline-block px-2 py-0.5 rounded-full border text-[11px] font-bold ${pill.className}`}
                       >
-                        {r.athlete.trainingGroup}
+                        {getBandDisplayName(r.athlete.trainingGroup, trainingBands)}
                       </span>
                     </td>
                     <td className="py-2 pr-2 font-bold tabular-nums">{r.activeVdot}</td>
                     <td className="py-2 pr-2 tabular-nums">{r.paceDisplay}</td>
                     {repDistanceM > 0 && (
-                      <td className="py-2 font-black tabular-nums text-[#0B1D3A] dark:text-[#C8A951]">
+                      <td className="py-2 font-black tabular-nums text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">
                         {r.repSplitDisplay}
                       </td>
                     )}
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

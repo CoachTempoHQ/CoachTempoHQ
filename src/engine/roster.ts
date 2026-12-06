@@ -45,7 +45,8 @@ export function compareRosterRows(
   a: RosterRow,
   b: RosterRow,
   sortKey: RosterSortKey,
-  sortDir: SortDir
+  sortDir: SortDir,
+  groupIds: TrainingGroup[] = TRAINING_GROUPS
 ): number {
   const dir = sortDir === 'asc' ? 1 : -1;
 
@@ -67,8 +68,8 @@ export function compareRosterRows(
   }
 
   if (sortKey === 'group') {
-    const aIdx = TRAINING_GROUPS.indexOf(a.athlete.trainingGroup);
-    const bIdx = TRAINING_GROUPS.indexOf(b.athlete.trainingGroup);
+    const aIdx = groupIds.indexOf(a.athlete.trainingGroup);
+    const bIdx = groupIds.indexOf(b.athlete.trainingGroup);
     const normA = aIdx === -1 ? 99 : aIdx;
     const normB = bIdx === -1 ? 99 : bIdx;
     if (normA !== normB) return (normA - normB) * dir;
@@ -140,7 +141,8 @@ export function filterAndSortRosterRows(
   rows: RosterRow[],
   filters: RosterFilterState,
   sortKey: RosterSortKey,
-  sortDir: SortDir
+  sortDir: SortDir,
+  groupIds: TrainingGroup[] = TRAINING_GROUPS
 ): RosterRow[] {
   return rows
     .filter((row) => {
@@ -150,48 +152,51 @@ export function filterAndSortRosterRows(
       }
       return true;
     })
-    .sort((a, b) => compareRosterRows(a, b, sortKey, sortDir));
+    .sort((a, b) => compareRosterRows(a, b, sortKey, sortDir, groupIds));
 }
 
 export function computeGroupCounts(
   rows: RosterRow[],
-  filters: Omit<RosterFilterState, 'groupFilter'>
+  filters: Omit<RosterFilterState, 'groupFilter'>,
+  groupIds: TrainingGroup[] = TRAINING_GROUPS
 ): Record<'ALL' | TrainingGroup, number> {
-  const counts: Record<'ALL' | TrainingGroup, number> = {
-    ALL: 0,
-    Blue: 0,
-    Red: 0,
-    Gold: 0,
-    Green: 0,
-    Orange: 0,
-  };
+  const counts: Record<string, number> = { ALL: 0 };
+  for (const g of groupIds) {
+    counts[g] = 0;
+  }
 
   for (const row of rows) {
     if (!matchesBaseFilters(row, filters)) continue;
     counts.ALL++;
-    if (row.athlete.trainingGroup in counts) {
-      counts[row.athlete.trainingGroup]++;
-    }
+    counts[row.athlete.trainingGroup] = (counts[row.athlete.trainingGroup] ?? 0) + 1;
   }
 
   return counts;
 }
 
 export function groupRosterRowsByColor(
-  sortedRows: RosterRow[]
+  sortedRows: RosterRow[],
+  groupIds: TrainingGroup[] = TRAINING_GROUPS
 ): { group: TrainingGroup; rows: RosterRow[]; avgVdot: number }[] {
   const buckets = new Map<TrainingGroup, RosterRow[]>();
-  for (const g of TRAINING_GROUPS) {
+  const orderedIds: TrainingGroup[] = [...groupIds];
+  for (const g of groupIds) {
     buckets.set(g, []);
   }
 
   for (const row of sortedRows) {
-    const arr = buckets.get(row.athlete.trainingGroup);
-    if (arr) arr.push(row);
+    const grp = row.athlete.trainingGroup;
+    let arr = buckets.get(grp);
+    if (!arr) {
+      arr = [];
+      buckets.set(grp, arr);
+      orderedIds.push(grp);
+    }
+    arr.push(row);
   }
 
   const slices: { group: TrainingGroup; rows: RosterRow[]; avgVdot: number }[] = [];
-  for (const g of TRAINING_GROUPS) {
+  for (const g of orderedIds) {
     const list = buckets.get(g) ?? [];
     if (list.length === 0) continue;
     const sumVdot = list.reduce((acc, r) => acc + r.vdot.activeVdot, 0);

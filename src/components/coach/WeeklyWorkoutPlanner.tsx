@@ -19,6 +19,7 @@ import type {
   RaceResult,
   Routine,
   Season,
+  TrainingBand,
   TrainingGroup,
   VdotEntry,
   Workout,
@@ -26,7 +27,6 @@ import type {
 } from '../../types/domain';
 import {
   POSTSEASON_GROUPS,
-  TRAINING_GROUPS,
   computeSeasonPhase,
   isAutoLevelCategory,
 } from '../../engine/schedule';
@@ -48,7 +48,12 @@ import {
 } from '../../engine/weeklyPlanner';
 import { DaySettingsDrawer } from './DaySettingsDrawer';
 import { PlannerCellEditor } from './PlannerCellEditor';
-import { getGroupAccentBorder, getGroupPillClasses } from '../../lib/groupColors';
+import {
+  getBandAccentBorderProps,
+  getBandDisplayName,
+  getBandPillProps,
+} from '../../lib/groupColors';
+import { DEFAULT_TRAINING_BANDS } from '../../lib/teamSettings';
 
 interface WeeklyWorkoutPlannerProps {
   season: Season | null;
@@ -61,6 +66,7 @@ interface WeeklyWorkoutPlannerProps {
   results: RaceResult[];
   planTemplates: PlanTemplate[];
   todayIso: string;
+  trainingBands?: TrainingBand[];
   initialWeekNum?: number | null;
   navNonce?: number;
   onSaveWeekBatch: (workouts: Workout[], label?: string) => void;
@@ -86,11 +92,22 @@ export function WeeklyWorkoutPlanner({
   results,
   planTemplates,
   todayIso,
+  trainingBands = DEFAULT_TRAINING_BANDS,
   initialWeekNum,
   navNonce,
   onSaveWeekBatch,
   onSaveTemplate,
 }: WeeklyWorkoutPlannerProps) {
+  const bandIds = useMemo(() => trainingBands.map((b) => b.id), [trainingBands]);
+  const leaderId = bandIds[0] ?? 'Blue';
+  const leaderName = getBandDisplayName(leaderId, trainingBands);
+  const lastBandName = getBandDisplayName(
+    bandIds[bandIds.length - 1] ?? leaderId,
+    trainingBands
+  );
+  const midBandId =
+    bandIds[Math.min(2, Math.max(0, bandIds.length - 1))] ?? leaderId;
+  const midBandName = getBandDisplayName(midBandId, trainingBands);
   const weekOptions = useMemo(
     () => buildSeasonWeekOptions(season, seasonWorkouts, todayIso),
     [season, seasonWorkouts, todayIso]
@@ -145,13 +162,14 @@ export function WeeklyWorkoutPlanner({
       targetWeekNum: activeWeekMeta.weekNum,
       season,
       seasonWorkouts,
+      groupIds: bandIds,
     });
     setDraftDays(nextDraft);
     setIsDirty(false);
     if (weekChanged) {
       setStatusNotice(null);
     }
-  }, [activeWeekMeta.mondayIso, activeWeekMeta.weekNum, season, seasonWorkouts]);
+  }, [activeWeekMeta.mondayIso, activeWeekMeta.weekNum, season, seasonWorkouts, bandIds]);
 
   const { phase: activeWeekPhase } = useMemo(
     () => computeSeasonPhase(activeWeekMeta.mondayIso, season),
@@ -182,9 +200,10 @@ export function WeeklyWorkoutPlanner({
         vdotTable,
         athletes,
         results,
-        season?.id ?? null
+        season?.id ?? null,
+        bandIds
       ),
-    [draftDays, prevWeekWorkouts, vdotTable, athletes, results, season?.id]
+    [draftDays, prevWeekWorkouts, vdotTable, athletes, results, season?.id, bandIds]
   );
 
   const existingTargetByDate = useMemo(() => {
@@ -198,8 +217,8 @@ export function WeeklyWorkoutPlanner({
   }, [seasonWorkouts, season]);
 
   const visibleGroups: AnyTrainingGroup[] = showPostseason
-    ? [...TRAINING_GROUPS, ...POSTSEASON_GROUPS]
-    : [...TRAINING_GROUPS];
+    ? [...bandIds, ...POSTSEASON_GROUPS]
+    : [...bandIds];
 
   const handleSelectWeek = (nextWk: number) => {
     if (nextWk === selectedWeekNum) return;
@@ -237,6 +256,7 @@ export function WeeklyWorkoutPlanner({
         targetWeekNum: activeWeekMeta.weekNum,
         season,
         existingTargetWorkouts: existingTargetByDate,
+        groupIds: bandIds,
       });
       setDraftDays(copied);
       setIsDirty(true);
@@ -256,6 +276,7 @@ export function WeeklyWorkoutPlanner({
         targetWeekNum: activeWeekMeta.weekNum,
         season,
         existingTargetWorkouts: existingTargetByDate,
+        groupIds: bandIds,
       });
       setDraftDays(stamped);
       setIsDirty(true);
@@ -291,10 +312,10 @@ export function WeeklyWorkoutPlanner({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <CalendarRange className="w-5 h-5 text-[#C8A951]" />
+              <CalendarRange className="w-5 h-5 text-[var(--brand-accent)]" />
               <h2 className="text-base font-bold">Weekly Workout Planner</h2>
-              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#0B1D3A] text-[#C8A951]">
-                5 Groups × 7 Days
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[var(--brand-primary)] text-[var(--brand-accent)]">
+                {trainingBands.length} {trainingBands.length === 1 ? 'Group' : 'Groups'} × 7 Days
               </span>
               {season && (
                 <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--bg-surface)] text-[var(--text-secondary)]">
@@ -314,8 +335,8 @@ export function WeeklyWorkoutPlanner({
             </div>
             <p className="text-xs text-[var(--text-secondary)] mt-0.5">
               Easy Runs auto-level <strong className="font-semibold">-3 min</strong> &amp; Long Runs{' '}
-              <strong className="font-semibold">-5 min</strong> from Blue downward. Edit any cell to
-              override individually.
+              <strong className="font-semibold">-5 min</strong> from {leaderName} downward. Edit any
+              cell to override individually.
             </p>
           </div>
 
@@ -335,9 +356,9 @@ export function WeeklyWorkoutPlanner({
             <button
               type="button"
               onClick={() => setShowTemplateInput((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[#C8A951] text-xs font-semibold"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-semibold"
             >
-              <BookmarkPlus className="w-3.5 h-3.5 text-[#C8A951]" />
+              <BookmarkPlus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
               Save Template
             </button>
 
@@ -346,11 +367,11 @@ export function WeeklyWorkoutPlanner({
               onClick={handleSaveWeek}
               className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition shadow-xs ${
                 isDirty || activeWeekMeta.existingCount === 0
-                  ? 'bg-[#0B1D3A] text-white ring-2 ring-[#C8A951]/60'
-                  : 'bg-[#0B1D3A] text-white opacity-90 hover:opacity-100'
+                  ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] ring-2 ring-[var(--brand-accent)]/60'
+                  : 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] opacity-90 hover:opacity-100'
               }`}
             >
-              <Save className="w-3.5 h-3.5 text-[#C8A951]" />
+              <Save className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
               Save Week (7 Days)
             </button>
           </div>
@@ -394,7 +415,7 @@ export function WeeklyWorkoutPlanner({
             <button
               type="button"
               onClick={() => handleSelectWeek(defaultCurrentWeek + 1)}
-              className="px-3 py-2 rounded-xl border border-[#C8A951]/50 bg-[var(--gold-soft)] text-xs font-bold text-[#0B1D3A] dark:text-[#E2C56A]"
+              className="px-3 py-2 rounded-xl border border-[var(--brand-accent)]/50 bg-[var(--gold-soft)] text-xs font-bold text-[var(--brand-primary)] dark:text-[var(--brand-accent)]"
             >
               Plan Next Week (Wk {defaultCurrentWeek + 1})
             </button>
@@ -444,9 +465,9 @@ export function WeeklyWorkoutPlanner({
               type="button"
               disabled={!selectedCopyKey}
               onClick={() => applyCopyKey(selectedCopyKey)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B1D3A] text-white text-xs font-bold disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold disabled:opacity-40"
             >
-              <CopyPlus className="w-3.5 h-3.5 text-[#C8A951]" />
+              <CopyPlus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
               Load Copy
             </button>
           </div>
@@ -467,7 +488,7 @@ export function WeeklyWorkoutPlanner({
             />
             <button
               type="submit"
-              className="px-3 py-1.5 rounded-lg bg-[#0B1D3A] text-white text-xs font-bold"
+              className="px-3 py-1.5 rounded-lg bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold"
             >
               Confirm Save
             </button>
@@ -517,7 +538,7 @@ export function WeeklyWorkoutPlanner({
                               {md}
                             </span>
                             {isToday && (
-                              <span className="text-[9px] font-bold uppercase px-1.5 py-0.2 rounded bg-[#C8A951] text-[#0B1D3A]">
+                              <span className="text-[9px] font-bold uppercase px-1.5 py-0.2 rounded bg-[var(--brand-accent)] text-[var(--brand-on-accent)]">
                                 Today
                               </span>
                             )}
@@ -533,9 +554,9 @@ export function WeeklyWorkoutPlanner({
                             onClick={() => setDrawerDayIndex(day.dayIndex)}
                             title="Day time, location, routines, strides & watch blocks"
                             aria-label={`Day settings for ${day.date}`}
-                            className="p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[#C8A951] text-[var(--text-secondary)]"
+                            className="p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[var(--brand-accent)] text-[var(--text-secondary)]"
                           >
-                            <SlidersHorizontal className="w-3.5 h-3.5 text-[#C8A951]" />
+                            <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
                           </button>
                         </div>
 
@@ -545,7 +566,7 @@ export function WeeklyWorkoutPlanner({
                           aria-label={`Category for ${day.date}`}
                           onChange={(e) =>
                             updateDayInState(day.dayIndex, (cur) =>
-                              changeDayCategoryInDraft(cur, e.target.value as WorkoutCategory)
+                              changeDayCategoryInDraft(cur, e.target.value as WorkoutCategory, bandIds)
                             )
                           }
                           className="w-full px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs font-bold"
@@ -568,16 +589,18 @@ export function WeeklyWorkoutPlanner({
                             <button
                               type="button"
                               onClick={() =>
-                                updateDayInState(day.dayIndex, (cur) => resyncOrCopyBlueDown(cur))
+                                updateDayInState(day.dayIndex, (cur) =>
+                                  resyncOrCopyBlueDown(cur, bandIds)
+                                )
                               }
-                              className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#0B1D3A]/10 dark:bg-white/10 hover:bg-[#C8A951]/25 text-[10px] font-bold text-[var(--text-primary)]"
+                              className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[var(--brand-primary)]/10 dark:bg-white/10 hover:bg-[var(--brand-accent)]/25 text-[10px] font-bold text-[var(--text-primary)]"
                               title={
                                 isAuto
-                                  ? `Re-sync Red–Orange from Blue (${isLong ? '-5m' : '-3m'})`
-                                  : 'Copy Blue prescription down to Red–Orange'
+                                  ? `Re-sync lower bands (${leaderName} → ${lastBandName}, ${isLong ? '-5m' : '-3m'})`
+                                  : `Copy ${leaderName} prescription down to all bands`
                               }
                             >
-                              <ArrowDownToLine className="w-2.5 h-2.5 text-[#C8A951]" />
+                              <ArrowDownToLine className="w-2.5 h-2.5 text-[var(--brand-accent)]" />
                               {isAuto ? `Re-sync ${isLong ? '-5m' : '-3m'}` : 'Copy ↓'}
                             </button>
                           )}
@@ -595,24 +618,32 @@ export function WeeklyWorkoutPlanner({
 
             <tbody className="divide-y divide-[var(--border-subtle)]">
               {visibleGroups.map((group) => {
-                const tot = weeklyTotals[group];
-                const isPrimaryFive = TRAINING_GROUPS.includes(group as TrainingGroup);
+                const tot = weeklyTotals[group] ?? {
+                  totalMinutes: 0,
+                  estMiles: 0,
+                  prevMiles: null,
+                  deltaPct: null,
+                  hasJumpWarning: false,
+                };
+                const isPrimaryBand = bandIds.includes(group as TrainingGroup);
+                const borderProps = getBandAccentBorderProps(group, trainingBands);
+                const pillProps = getBandPillProps(group, trainingBands);
 
                 return (
                   <tr
                     key={group}
-                    className={`${getGroupAccentBorder(group)} hover:bg-[var(--bg-surface)]/40 transition-colors`}
+                    style={borderProps.style}
+                    className={`${borderProps.className} hover:bg-[var(--bg-surface)]/40 transition-colors`}
                   >
                     {/* Sticky Group Name */}
                     <td className="sticky left-0 z-10 bg-[var(--bg-card)] px-3 py-2.5 border-r border-[var(--border-subtle)] align-top">
                       <span
-                        className={`inline-block px-2 py-0.5 rounded-full border text-xs font-extrabold ${getGroupPillClasses(
-                          group
-                        )}`}
+                        style={pillProps.style}
+                        className={`inline-block px-2 py-0.5 rounded-full border text-xs font-extrabold ${pillProps.className}`}
                       >
-                        {group}
+                        {getBandDisplayName(group, trainingBands)}
                       </span>
-                      {group === 'Blue' && (
+                      {group === leaderId && (
                         <p className="text-[10px] text-[var(--text-muted)] mt-1">Leader</p>
                       )}
                     </td>
@@ -624,15 +655,15 @@ export function WeeklyWorkoutPlanner({
                       const isOff = w.workoutCategory === 'Off';
                       const isAuto = isAutoLevelCategory(w.workoutCategory);
                       const isLinked =
-                        isPrimaryFive &&
-                        group !== 'Blue' &&
+                        isPrimaryBand &&
+                        group !== leaderId &&
                         isAuto &&
-                        day.linkedGroups[group as TrainingGroup];
+                        Boolean(day.linkedGroups[group as TrainingGroup]);
                       const isEdited =
-                        isPrimaryFive &&
-                        group !== 'Blue' &&
+                        isPrimaryBand &&
+                        group !== leaderId &&
                         isAuto &&
-                        !day.linkedGroups[group as TrainingGroup];
+                        day.linkedGroups[group as TrainingGroup] === false;
 
                       return (
                         <td
@@ -645,17 +676,20 @@ export function WeeklyWorkoutPlanner({
                             category={w.workoutCategory}
                             prescription={rx}
                             group={group}
+                            groupLabel={getBandDisplayName(group, trainingBands)}
+                            leaderLabel={leaderName}
+                            midBandLabel={midBandName}
                             isLinked={isLinked}
                             isEdited={isEdited}
-                            showPostseasonFallback={showPostseason && !isPrimaryFive}
+                            showPostseasonFallback={showPostseason && !isPrimaryBand}
                             onUpdateFields={(patch) =>
                               updateDayInState(day.dayIndex, (cur) =>
-                                updateStructuredCellInDraft(cur, group, patch)
+                                updateStructuredCellInDraft(cur, group, patch, bandIds)
                               )
                             }
                             onRelink={() =>
                               updateDayInState(day.dayIndex, (cur) =>
-                                relinkSingleGroup(cur, group as TrainingGroup)
+                                relinkSingleGroup(cur, group as TrainingGroup, bandIds)
                               )
                             }
                           />
@@ -699,7 +733,7 @@ export function WeeklyWorkoutPlanner({
           className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wide text-[var(--text-secondary)]"
         >
           <span className="flex items-center gap-1.5">
-            <Sparkles className="w-4 h-4 text-[#C8A951]" />
+            <Sparkles className="w-4 h-4 text-[var(--brand-accent)]" />
             Saved Weekly Templates ({planTemplates.length})
           </span>
           <span>{showSavedTemplates ? 'Hide' : 'Show'}</span>
@@ -726,7 +760,7 @@ export function WeeklyWorkoutPlanner({
                   <button
                     type="button"
                     onClick={() => applyCopyKey(`tpl:${tpl.id}`)}
-                    className="shrink-0 px-2.5 py-1.5 rounded-lg bg-[#0B1D3A] text-white text-[11px] font-bold"
+                    className="shrink-0 px-2.5 py-1.5 rounded-lg bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-[11px] font-bold"
                   >
                     Load
                   </button>

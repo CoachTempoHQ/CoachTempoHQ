@@ -6,12 +6,14 @@ import type {
   RaceResult,
   TeamEvent,
   TeamInviteCode,
+  TeamSettings,
   ThemeMode,
   UserProfile,
   VdotPreferenceMode,
   Workout,
   WorkoutLog,
 } from '../types/domain';
+import { sanitizeTeamSettings } from './teamSettings';
 
 const CACHE_KEY = 'cdh_cache_v1';
 const SYNC_QUEUE_KEY = 'cdh_sync_queue_v1';
@@ -19,6 +21,7 @@ const LAST_SYNC_KEY = 'cdh_last_sync_v1';
 const THEME_KEY = 'cdh_theme';
 const SEEN_RELEASE_KEY = 'cdh_seen_release';
 const DEMO_IDENTITY_KEY = 'cdh_demo_identity_v1';
+const TEAM_SETTINGS_KEY = 'cdh_team_settings_v1';
 
 export type SyncOp =
   | {
@@ -83,6 +86,12 @@ export type SyncOp =
   | {
       id: string;
       enqueuedAt: string;
+      type: 'upsert_athlete';
+      payload: Athlete;
+    }
+  | {
+      id: string;
+      enqueuedAt: string;
       type: 'upsert_plan_template';
       payload: PlanTemplate;
     }
@@ -91,6 +100,12 @@ export type SyncOp =
       enqueuedAt: string;
       type: 'upsert_invite_code';
       payload: TeamInviteCode;
+    }
+  | {
+      id: string;
+      enqueuedAt: string;
+      type: 'upsert_team_settings';
+      payload: TeamSettings;
     };
 
 export interface CachedBundle {
@@ -102,6 +117,7 @@ export interface CachedBundle {
 export interface DemoIdentity {
   role: 'athlete' | 'coach';
   athleteId: string;
+  programId?: string;
 }
 
 function getStorage(): Storage | null {
@@ -196,17 +212,18 @@ export function saveSeenReleaseVersion(version: string): void {
 
 export function loadDemoIdentity(): DemoIdentity {
   const storage = getStorage();
-  if (!storage) return { role: 'athlete', athleteId: 'ATH-DEMO-01' };
+  if (!storage) return { role: 'athlete', athleteId: 'ATH-DEMO-01', programId: 'cathedral' };
   try {
     const raw = storage.getItem(DEMO_IDENTITY_KEY);
-    if (!raw) return { role: 'athlete', athleteId: 'ATH-DEMO-01' };
+    if (!raw) return { role: 'athlete', athleteId: 'ATH-DEMO-01', programId: 'cathedral' };
     const parsed = JSON.parse(raw) as Partial<DemoIdentity>;
     return {
       role: parsed.role === 'coach' ? 'coach' : 'athlete',
       athleteId: parsed.athleteId || 'ATH-DEMO-01',
+      programId: parsed.programId || 'cathedral',
     };
   } catch {
-    return { role: 'athlete', athleteId: 'ATH-DEMO-01' };
+    return { role: 'athlete', athleteId: 'ATH-DEMO-01', programId: 'cathedral' };
   }
 }
 
@@ -214,4 +231,38 @@ export function saveDemoIdentity(identity: DemoIdentity): void {
   const storage = getStorage();
   if (!storage) return;
   storage.setItem(DEMO_IDENTITY_KEY, JSON.stringify(identity));
+}
+
+export function loadTeamSettings(
+  programId = 'cathedral',
+  fallback?: Partial<TeamSettings>
+): TeamSettings {
+  const storage = getStorage();
+  if (!storage) return sanitizeTeamSettings({ ...fallback, programId });
+  try {
+    const scopedRaw = storage.getItem(`${TEAM_SETTINGS_KEY}:${programId}`);
+    const raw = scopedRaw ?? (programId === 'cathedral' ? storage.getItem(TEAM_SETTINGS_KEY) : null);
+    if (!raw) return sanitizeTeamSettings({ ...fallback, programId });
+    return sanitizeTeamSettings({
+      ...(JSON.parse(raw) as Partial<TeamSettings>),
+      programId,
+    });
+  } catch {
+    return sanitizeTeamSettings({ ...fallback, programId });
+  }
+}
+
+export function saveTeamSettings(settings: TeamSettings): void {
+  const storage = getStorage();
+  if (!storage) return;
+  try {
+    const clean = sanitizeTeamSettings(settings);
+    const key = `${TEAM_SETTINGS_KEY}:${clean.programId ?? 'cathedral'}`;
+    storage.setItem(key, JSON.stringify(clean));
+    if ((clean.programId ?? 'cathedral') === 'cathedral') {
+      storage.setItem(TEAM_SETTINGS_KEY, JSON.stringify(clean));
+    }
+  } catch {
+    // ignore quota errors
+  }
 }

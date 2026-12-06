@@ -18,9 +18,14 @@ interface PlannerCellEditorProps {
   category: WorkoutCategory;
   prescription: GroupPrescription | undefined;
   group: AnyTrainingGroup;
+  groupLabel?: string;
+  leaderLabel?: string;
+  midBandLabel?: string;
   isLinked: boolean;
   isEdited: boolean;
   showPostseasonFallback?: boolean;
+  allowMilesOnEasyLong?: boolean;
+  raceDistances?: readonly string[];
   onUpdateFields: (patch: Partial<StructuredCellFields>) => void;
   onRelink?: () => void;
 }
@@ -41,13 +46,20 @@ export function PlannerCellEditor({
   category,
   prescription,
   group,
+  groupLabel,
+  leaderLabel = 'Blue',
+  midBandLabel = 'Gold',
   isLinked,
   isEdited,
   showPostseasonFallback = false,
+  allowMilesOnEasyLong = false,
+  raceDistances,
   onUpdateFields,
   onRelink,
 }: PlannerCellEditorProps) {
+  const displayGroup = groupLabel ?? group;
   const fields = parsePrescriptionToStructured(prescription, category);
+  const availableRaceDistances = raceDistances ?? RACE_DISTANCES;
 
   if (category === 'Off') {
     return (
@@ -57,37 +69,59 @@ export function PlannerCellEditor({
     );
   }
 
-  // Easy / Base Run & Long Run: Pure numeric minutes box + hardcoded suffix
+  // Easy / Base Run & Long Run: Pure numeric box (+ optional min/mi toggle in Adult mode) + hardcoded suffix
   if (category === 'Easy / Base Run' || category === 'Long Run') {
     const isLong = category === 'Long Run';
-    const suffix = isLong ? 'min Long Run' : 'min Easy Run';
+    const baseName = isLong ? 'Long Run' : 'Easy Run';
+    const isMilesUnit = allowMilesOnEasyLong && fields.miles != null && fields.minutes == null;
+    const suffix = isMilesUnit ? `mi ${baseName}` : `min ${baseName}`;
+    const displayVal = isMilesUnit ? fields.miles ?? '' : fields.minutes ?? '';
+
     return (
       <div className="space-y-1">
         <div
-          className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 bg-[var(--bg-input)] focus-within:border-[#C8A951] ${
-            isEdited ? 'border-[#C8A951]/70' : 'border-[var(--border-subtle)]'
+          className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 bg-[var(--bg-input)] focus-within:border-[var(--brand-accent)] ${
+            isEdited ? 'border-[var(--brand-accent)]/70' : 'border-[var(--border-subtle)]'
           }`}
         >
           <input
             type="number"
             min={0}
-            max={240}
-            step={1}
-            value={fields.minutes ?? ''}
-            onChange={(e) => onUpdateFields({ minutes: parseOptionalInt(e.target.value) })}
-            placeholder={isLong ? '60' : '40'}
-            aria-label={`${group} ${suffix}`}
-            className="w-12 px-1.5 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-subtle)] text-center text-xs font-extrabold tabular-nums focus:outline-none focus:border-[#C8A951]"
+            max={isMilesUnit ? 40 : 240}
+            step={isMilesUnit ? 0.5 : 1}
+            value={displayVal}
+            onChange={(e) =>
+              isMilesUnit
+                ? onUpdateFields({ miles: parseOptionalNum(e.target.value), minutes: null })
+                : onUpdateFields({ minutes: parseOptionalInt(e.target.value), miles: null })
+            }
+            placeholder={isMilesUnit ? (isLong ? '14' : '6') : isLong ? '60' : '40'}
+            aria-label={`${displayGroup} ${suffix}`}
+            className="w-12 px-1.5 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-subtle)] text-center text-xs font-extrabold tabular-nums focus:outline-none focus:border-[var(--brand-accent)]"
           />
+          {allowMilesOnEasyLong && (
+            <button
+              type="button"
+              onClick={() =>
+                isMilesUnit
+                  ? onUpdateFields({ minutes: fields.miles ? Math.round(fields.miles * 8) : null, miles: null })
+                  : onUpdateFields({ miles: fields.minutes ? Math.round((fields.minutes / 8) * 2) / 2 : null, minutes: null })
+              }
+              title="Toggle minutes / miles"
+              className="px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[10px] font-bold text-[var(--text-primary)]"
+            >
+              {isMilesUnit ? 'mi' : 'min'}
+            </button>
+          )}
           <span className="text-[11px] font-semibold text-[var(--text-secondary)] select-none whitespace-nowrap">
-            {suffix}
+            {allowMilesOnEasyLong ? baseName : suffix}
           </span>
         </div>
 
         <div className="flex items-center justify-end min-h-[16px]">
           {isLinked && (
             <span
-              title="Auto-synced from Blue"
+              title={`Auto-synced from ${leaderLabel}`}
               className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-[var(--blue-soft)] text-[var(--blue)]"
             >
               Auto ({isLong ? '-5m' : '-3m'})
@@ -97,7 +131,7 @@ export function PlannerCellEditor({
             <button
               type="button"
               onClick={onRelink}
-              title="Manually edited — click to re-sync from Blue"
+              title={`Manually edited — click to re-sync from ${leaderLabel}`}
               className="inline-flex items-center gap-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-[var(--gold-soft)] text-[#9A781E] dark:text-[#E2C56A] hover:underline"
             >
               <Link2 className="w-2.5 h-2.5" />
@@ -106,7 +140,7 @@ export function PlannerCellEditor({
           )}
           {showPostseasonFallback && !fields.minutes && (
             <span className="text-[10px] text-[var(--text-muted)]">
-              Fallback: {group === 'Varsity' ? 'Blue' : 'Gold'}
+              Fallback: {group === 'Varsity' ? leaderLabel : midBandLabel}
             </span>
           )}
         </div>
@@ -382,18 +416,18 @@ export function PlannerCellEditor({
 
   // Race / Meet: WU + CD + preset distance dropdown
   if (category === 'Race / Meet') {
-    const raceDist = fields.mainWorkout || '5K';
-    const isPreset = (RACE_DISTANCES as readonly string[]).includes(raceDist);
+    const raceDist = fields.mainWorkout || availableRaceDistances[0] || '5K';
+    const isPreset = (availableRaceDistances as readonly string[]).includes(raceDist);
     return (
       <div className="space-y-1">
         {wuCdRow}
         <select
-          value={isPreset ? raceDist : '5K'}
+          value={isPreset ? raceDist : availableRaceDistances[0] ?? '5K'}
           onChange={(e) => onUpdateFields({ mainWorkout: e.target.value })}
-          aria-label={`${group} race distance`}
-          className="w-full px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-bold focus:outline-none focus:border-[#C8A951]"
+          aria-label={`${displayGroup} race distance`}
+          className="w-full px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-bold focus:outline-none focus:border-[var(--brand-accent)]"
         >
-          {RACE_DISTANCES.map((d) => (
+          {availableRaceDistances.map((d) => (
             <option key={d} value={d}>
               {d}
             </option>

@@ -204,4 +204,45 @@ describe('roster sort & slice engine', () => {
     expect(slices[0].avgVdot).toBe(55);
     expect(VDOT_TABLE.length).toBeGreaterThan(0);
   });
+
+  it('orders and counts dynamically for custom/reordered band IDs while keeping unmapped groups visible', () => {
+    const customGroupOrder = ['Orange', 'Purple', 'Blue'];
+    const customRows: RosterRow[] = [
+      ...SAMPLE_ROWS.slice(0, 2),
+      {
+        athlete: makeAthlete('A7', 'Owen', 'White', 'Purple', { manualVdot: 51 }),
+        vdot: resolveAthleteVdot(
+          makeAthlete('A7', 'Owen', 'White', 'Purple', { manualVdot: 51 }),
+          [],
+          'S1'
+        ),
+      },
+    ];
+
+    const counts = computeGroupCounts(
+      customRows,
+      { search: '', genderFilter: 'ALL', postseasonFilter: 'ALL', showInactive: false },
+      customGroupOrder
+    );
+    expect(counts).toEqual({ ALL: 3, Orange: 1, Purple: 1, Blue: 1 });
+
+    const sorted = filterAndSortRosterRows(
+      customRows,
+      {
+        search: '',
+        groupFilter: 'ALL',
+        genderFilter: 'ALL',
+        postseasonFilter: 'ALL',
+        showInactive: false,
+      },
+      'group',
+      'asc',
+      customGroupOrder
+    );
+    expect(sorted.map((r) => r.athlete.trainingGroup)).toEqual(['Orange', 'Purple', 'Blue']);
+
+    // If a band (e.g. Purple) is omitted from band order, athlete still appears in fallback slice
+    const slicesWithoutPurple = groupRosterRowsByColor(sorted, ['Orange', 'Blue']);
+    expect(slicesWithoutPurple.map((s) => s.group)).toEqual(['Orange', 'Blue', 'Purple']);
+  });
 });

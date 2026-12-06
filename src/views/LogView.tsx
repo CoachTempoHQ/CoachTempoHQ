@@ -63,7 +63,7 @@ export function LogView({
       <div className="grid grid-cols-3 gap-2.5">
         <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5">
           <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)] flex items-center gap-1">
-            <Footprints className="w-3.5 h-3.5 text-[#C8A951]" />
+            <Footprints className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
             7-Day Miles
           </p>
           <p className="text-2xl font-black tabular-nums mt-1">{summary.rollingMiles}</p>
@@ -94,9 +94,9 @@ export function LogView({
         <button
           type="button"
           onClick={onLogAdHoc}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B1D3A] text-white text-xs font-bold"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold"
         >
-          <Plus className="w-3.5 h-3.5 text-[#C8A951]" />
+          <Plus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
           Log Ad-Hoc / OYO Run
         </button>
       </div>
@@ -156,7 +156,7 @@ export function LogView({
                   type="button"
                   onClick={() => onEditLog(log)}
                   aria-label={`Edit log for ${log.logDate}`}
-                  className="p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[#C8A951] shrink-0"
+                  className="p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] shrink-0"
                 >
                   <Edit3 className="w-4 h-4 text-[var(--text-secondary)]" />
                 </button>

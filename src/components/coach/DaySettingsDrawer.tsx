@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Calendar, Plus, Repeat, Trash2, X } from 'lucide-react';
 import type {
+  CoachingMode,
   PaceZone,
   Routine,
   StructuredStepNode,
@@ -30,12 +31,15 @@ const PACE_ZONES: { value: PaceZone; label: string }[] = [
   { value: '3200m', label: '3200m' },
   { value: '1600m', label: '1600m' },
   { value: '800m', label: '800m' },
+  { value: 'Half_Marathon', label: 'Half Marathon' },
+  { value: 'Marathon', label: 'Marathon' },
 ];
 
 interface DaySettingsDrawerProps {
   open: boolean;
   day: WeeklyDraftDay | null;
   routines: Routine[];
+  coachingMode?: CoachingMode;
   onChangeDay: (updated: WeeklyDraftDay) => void;
   onClose: () => void;
 }
@@ -64,9 +68,11 @@ export function DaySettingsDrawer({
   open,
   day,
   routines,
+  coachingMode = 'high_school',
   onChangeDay,
   onClose,
 }: DaySettingsDrawerProps) {
+  const isAdult = coachingMode === 'adult';
   const [forceCustomTime, setForceCustomTime] = useState(false);
   const [forceCustomLocation, setForceCustomLocation] = useState(false);
   // Track per-step display unit override ('min' | 'sec') when editing time nodes
@@ -180,11 +186,11 @@ export function DaySettingsDrawer({
         className="w-full sm:max-w-lg h-[90vh] sm:h-full flex flex-col bg-[var(--bg-card)] border-t sm:border-t-0 sm:border-l border-[var(--border-subtle)] rounded-t-2xl sm:rounded-none shadow-2xl overflow-hidden"
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 bg-[#0B1D3A] text-white border-b-2 border-[#C8A951]">
+        <div className="flex items-center justify-between px-5 py-4 bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-b-2 border-[var(--brand-accent)]">
           <div className="flex items-center gap-2">
-            <Calendar className="w-5 h-5 text-[#C8A951]" />
+            <Calendar className="w-5 h-5 text-[var(--brand-accent)]" />
             <div>
-              <span className="text-[11px] uppercase tracking-wider text-[#C8A951] font-semibold">
+              <span className="text-[11px] uppercase tracking-wider text-[var(--brand-accent)] font-semibold">
                 Day Settings &amp; Watch Blocks (Wk {w.weekNum})
               </span>
               <h3 className="text-base font-bold">{dayLabel}</h3>
@@ -202,7 +208,8 @@ export function DaySettingsDrawer({
 
         {/* Scrollable Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
-          {/* Practice Time / Location / OYO */}
+          {/* Practice Time / Location / OYO (High School only) */}
+          {!isAdult && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
@@ -293,6 +300,7 @@ export function DaySettingsDrawer({
               </label>
             </div>
           </div>
+          )}
 
           {/* Category / Primary Pace Zone / Conditional Rep Distance */}
           <div
@@ -370,7 +378,7 @@ export function DaySettingsDrawer({
                     onClick={() => patchWorkout({ stridesRx: '' })}
                     className={`px-2.5 py-1 ${
                       !w.stridesRx
-                        ? 'bg-[#0B1D3A] text-white'
+                        ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
                         : 'bg-[var(--bg-card)] text-[var(--text-secondary)]'
                     }`}
                   >
@@ -385,7 +393,7 @@ export function DaySettingsDrawer({
                     }
                     className={`px-2.5 py-1 ${
                       Boolean(w.stridesRx)
-                        ? 'bg-[#0B1D3A] text-white'
+                        ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
                         : 'bg-[var(--bg-card)] text-[var(--text-secondary)]'
                     }`}
                   >
@@ -462,7 +470,7 @@ export function DaySettingsDrawer({
                     onClick={() => toggleRoutine(r.name)}
                     className={`px-2.5 py-1 rounded-lg text-xs font-semibold border ${
                       selected
-                        ? 'bg-[#0B1D3A] text-white border-[#0B1D3A]'
+                        ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-[var(--brand-primary)]'
                         : 'bg-[var(--bg-input)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
                     }`}
                   >
@@ -497,9 +505,9 @@ export function DaySettingsDrawer({
                 <button
                   type="button"
                   onClick={addRepeatBlock}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0B1D3A] text-white text-xs font-semibold"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-semibold"
                 >
-                  <Repeat className="w-3 h-3 text-[#C8A951]" /> Repeat Nx
+                  <Repeat className="w-3 h-3 text-[var(--brand-accent)]" /> Repeat Nx
                 </button>
                 <button
                   type="button"
@@ -522,7 +530,7 @@ export function DaySettingsDrawer({
                   node.kind === 'repeat' ? (
                     <div
                       key={node.id}
-                      className="p-2.5 rounded-xl bg-[var(--gold-soft)] border border-[#C8A951]/40 space-y-2"
+                      className="p-2.5 rounded-xl bg-[var(--gold-soft)] border border-[var(--brand-accent)]/40 space-y-2"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 text-xs font-bold">
@@ -766,7 +774,7 @@ export function DaySettingsDrawer({
           <button
             type="button"
             onClick={onClose}
-            className="px-5 py-2.5 rounded-xl bg-[#0B1D3A] text-white text-sm font-semibold hover:opacity-95"
+            className="px-5 py-2.5 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-sm font-semibold hover:opacity-95"
           >
             Done
           </button>

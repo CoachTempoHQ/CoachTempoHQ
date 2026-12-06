@@ -7,7 +7,7 @@ import type {
   Workout,
 } from '../types/domain';
 import { getAutoStridesForWeek, resolveGroupPrescription } from './schedule';
-import { formatSeconds } from './vdot';
+import { deriveRoadRaceTimesAndPaces, formatSeconds } from './vdot';
 
 export type WatchIntensity = 'warmup' | 'active' | 'recovery' | 'rest' | 'cooldown';
 
@@ -117,6 +117,22 @@ export function resolvePaceBoundsSecPerKm(
     }
     case '800m': {
       const w = pointWindow(entry.pace800mSec, 4);
+      fastSecPerKm = w.fast;
+      slowSecPerKm = w.slow;
+      displayRange = w.displayRange;
+      break;
+    }
+    case 'Half_Marathon': {
+      const road = deriveRoadRaceTimesAndPaces(entry);
+      const w = pointWindow(road.paceHalfMileSec, 5);
+      fastSecPerKm = w.fast;
+      slowSecPerKm = w.slow;
+      displayRange = w.displayRange;
+      break;
+    }
+    case 'Marathon': {
+      const road = deriveRoadRaceTimesAndPaces(entry);
+      const w = pointWindow(road.paceMarathonMileSec, 5);
       fastSecPerKm = w.fast;
       slowSecPerKm = w.slow;
       displayRange = w.displayRange;
@@ -361,13 +377,26 @@ export function buildWatchStepsForCathedralWorkout(
     }
   } else {
     // Easy, Long Run, Premeet, Recovery
-    const mainSec =
-      s?.minutes != null && s.minutes > 0
-        ? Math.round(s.minutes * 60)
-        : parseMinutes(rx.title) ?? 35 * 60;
-    nodes.push(
-      makePaceLeaf(rx.title || workout.workoutCategory, 'active', 'time', mainSec, 'Easy', vdotEntry)
-    );
+    if (s?.miles != null && s.miles > 0) {
+      nodes.push(
+        makePaceLeaf(
+          rx.title || workout.workoutCategory,
+          'active',
+          'distance',
+          Math.round(s.miles * METERS_PER_MILE),
+          'Easy',
+          vdotEntry
+        )
+      );
+    } else {
+      const mainSec =
+        s?.minutes != null && s.minutes > 0
+          ? Math.round(s.minutes * 60)
+          : parseMinutes(rx.title) ?? 35 * 60;
+      nodes.push(
+        makePaceLeaf(rx.title || workout.workoutCategory, 'active', 'time', mainSec, 'Easy', vdotEntry)
+      );
+    }
 
     const strides = workout.stridesRx || getAutoStridesForWeek(workout.weekNum, workout.workoutCategory);
     const strideSpec = strides.match(/(\d+)\s*x\s*(\d+)\s*(?:s|sec|seconds)/i);

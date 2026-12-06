@@ -149,40 +149,50 @@ function normalizeText(val: string | undefined | null): string {
   return (val ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
-export function detectLinkedGroups(workout: Workout): Record<TrainingGroup, boolean> {
-  const flags: Record<TrainingGroup, boolean> = {
-    Blue: true,
-    Red: false,
-    Gold: false,
-    Green: false,
-    Orange: false,
-  };
+function buildLinkedFlags(
+  groupIds: TrainingGroup[],
+  defaultOthersLinked: boolean
+): Record<TrainingGroup, boolean> {
+  const leader = groupIds[0] ?? 'Blue';
+  const flags: Record<TrainingGroup, boolean> = {};
+  for (const g of groupIds) {
+    flags[g] = g === leader ? true : defaultOthersLinked;
+  }
+  return flags;
+}
+
+export function detectLinkedGroups(
+  workout: Workout,
+  groupIds: TrainingGroup[] = TRAINING_GROUPS
+): Record<TrainingGroup, boolean> {
+  const leader = groupIds[0] ?? 'Blue';
+  const flags = buildLinkedFlags(groupIds, false);
 
   if (!isAutoLevelCategory(workout.workoutCategory)) {
     return flags;
   }
 
-  const blue = workout.groupPrescriptions.Blue;
-  const blueTitle = normalizeText(blue?.title);
-  const blueDetails = normalizeText(blue?.details);
+  const leaderRx = workout.groupPrescriptions[leader] ?? workout.groupPrescriptions.Blue;
+  const leaderTitle = normalizeText(leaderRx?.title);
+  const leaderDetails = normalizeText(leaderRx?.details);
 
-  for (const g of TRAINING_GROUPS) {
-    if (g === 'Blue') continue;
+  for (const g of groupIds) {
+    if (g === leader) continue;
     const rx = workout.groupPrescriptions[g];
     if (!rx || (!rx.title.trim() && !rx.details.trim())) {
       flags[g] = true;
       continue;
     }
-    if (!blue || !blueTitle) {
+    if (!leaderRx || !leaderTitle) {
       flags[g] = false;
       continue;
     }
-    const leveled = computeLeveledPrescription(blue, g, workout.workoutCategory);
+    const leveled = computeLeveledPrescription(leaderRx, g, workout.workoutCategory, groupIds);
     const rxTitle = normalizeText(rx.title);
     const rxDetails = normalizeText(rx.details);
     flags[g] =
       rxTitle === normalizeText(leveled.title) &&
-      (rxDetails === '' || rxDetails === blueDetails);
+      (rxDetails === '' || rxDetails === leaderDetails);
   }
 
   return flags;
@@ -190,37 +200,41 @@ export function detectLinkedGroups(workout: Workout): Record<TrainingGroup, bool
 
 function materializeLinkedCells(
   workout: Workout,
-  linked: Record<TrainingGroup, boolean>
+  linked: Record<TrainingGroup, boolean>,
+  groupIds: TrainingGroup[] = TRAINING_GROUPS
 ): Workout {
   if (!isAutoLevelCategory(workout.workoutCategory)) {
     return workout;
   }
+  const leader = groupIds[0] ?? 'Blue';
   const cat = workout.workoutCategory;
-  const rawBlue = workout.groupPrescriptions.Blue ?? { title: '', details: '' };
-  const parsedBlue = parsePrescriptionToStructured(rawBlue, cat);
+  const rawLeader =
+    workout.groupPrescriptions[leader] ??
+    workout.groupPrescriptions.Blue ?? { title: '', details: '' };
+  const parsedLeader = parsePrescriptionToStructured(rawLeader, cat);
   const nextRx = clonePrescriptions(workout.groupPrescriptions);
 
-  if (parsedBlue.minutes != null && parsedBlue.minutes > 0) {
-    nextRx.Blue = formatStructuredToPrescription({ minutes: parsedBlue.minutes }, cat);
-    for (const g of TRAINING_GROUPS) {
-      if (g === 'Blue') continue;
+  if (parsedLeader.minutes != null && parsedLeader.minutes > 0) {
+    nextRx[leader] = formatStructuredToPrescription({ minutes: parsedLeader.minutes }, cat);
+    for (const g of groupIds) {
+      if (g === leader) continue;
       if (linked[g]) {
-        const leveledMin = levelMinutesFromBlue(parsedBlue.minutes, g, cat);
+        const leveledMin = levelMinutesFromBlue(parsedLeader.minutes, g, cat, groupIds);
         nextRx[g] = formatStructuredToPrescription({ minutes: leveledMin }, cat);
       } else if (!nextRx[g]) {
         nextRx[g] = { title: '', details: '', structured: { minutes: null } };
       }
     }
   } else {
-    nextRx.Blue = {
-      title: rawBlue.title,
-      details: rawBlue.details,
-      ...(rawBlue.structured ? { structured: { ...rawBlue.structured } } : {}),
+    nextRx[leader] = {
+      title: rawLeader.title,
+      details: rawLeader.details,
+      ...(rawLeader.structured ? { structured: { ...rawLeader.structured } } : {}),
     };
-    for (const g of TRAINING_GROUPS) {
-      if (g === 'Blue') continue;
-      if (linked[g] && rawBlue.title.trim()) {
-        nextRx[g] = computeLeveledPrescription(rawBlue, g, cat);
+    for (const g of groupIds) {
+      if (g === leader) continue;
+      if (linked[g] && rawLeader.title.trim()) {
+        nextRx[g] = computeLeveledPrescription(rawLeader, g, cat, groupIds);
       } else if (!nextRx[g]) {
         nextRx[g] = { title: '', details: '' };
       }
@@ -238,7 +252,8 @@ function createBlankDayWorkout(
   dayIndex: number,
   weekNum: number,
   season: Season | null,
-  prevSameDayWorkout: Workout | undefined
+  prevSameDayWorkout: Workout | undefined,
+  groupIds: TrainingGroup[] = TRAINING_GROUPS
 ): Workout {
   const seasonId = season?.id ?? 'season-2027-track';
   const { phase } = computeSeasonPhase(date, season);
@@ -253,17 +268,14 @@ function createBlankDayWorkout(
   const isOyo = prevSameDayWorkout ? prevSameDayWorkout.isOyo : isSunday;
 
   const workoutCategory: WorkoutCategory = isSunday ? 'Off' : 'Easy / Base Run';
-  const baseBlue: GroupPrescription = isSunday
+  const baseLeader: GroupPrescription = isSunday
     ? { title: 'Off / Rest', details: '' }
     : { title: '', details: '' };
 
-  const groupPrescriptions: Partial<Record<AnyTrainingGroup, GroupPrescription>> = {
-    Blue: { ...baseBlue },
-    Red: { ...baseBlue },
-    Gold: { ...baseBlue },
-    Green: { ...baseBlue },
-    Orange: { ...baseBlue },
-  };
+  const groupPrescriptions: Partial<Record<AnyTrainingGroup, GroupPrescription>> = {};
+  for (const g of groupIds) {
+    groupPrescriptions[g] = { ...baseLeader };
+  }
 
   return {
     id: `W-${seasonId}-${date}`,
@@ -291,8 +303,15 @@ export function buildDraftWeek(params: {
   targetWeekNum: number;
   season: Season | null;
   seasonWorkouts: Workout[];
+  groupIds?: TrainingGroup[];
 }): WeeklyDraftDay[] {
-  const { targetMondayIso, targetWeekNum, season, seasonWorkouts } = params;
+  const {
+    targetMondayIso,
+    targetWeekNum,
+    season,
+    seasonWorkouts,
+    groupIds = TRAINING_GROUPS,
+  } = params;
   const seasonId = season?.id ?? seasonWorkouts[0]?.seasonId ?? 'season-2027-track';
 
   const byDate = new Map<string, Workout>();
@@ -313,11 +332,11 @@ export function buildDraftWeek(params: {
         routines: [...existing.routines],
         customAthletePaces: { ...existing.customAthletePaces },
       };
-      const linked = detectLinkedGroups(cloned);
+      const linked = detectLinkedGroups(cloned, groupIds);
       return {
         date,
         dayIndex,
-        workout: materializeLinkedCells(cloned, linked),
+        workout: materializeLinkedCells(cloned, linked, groupIds),
         linkedGroups: linked,
       };
     }
@@ -329,20 +348,14 @@ export function buildDraftWeek(params: {
       dayIndex,
       targetWeekNum,
       season ? season : { id: seasonId, name: '', sport: 'Track', startDate: targetMondayIso, endDate: targetMondayIso, stateMeetDate: null, preseasonStart: null, inSeasonStart: null, compStartDate: null, postseasonStart: null, finishDate: null, isActive: true },
-      prevSameDay
+      prevSameDay,
+      groupIds
     );
-    const linked: Record<TrainingGroup, boolean> = {
-      Blue: true,
-      Red: true,
-      Gold: true,
-      Green: true,
-      Orange: true,
-    };
     return {
       date,
       dayIndex,
       workout: blank,
-      linkedGroups: linked,
+      linkedGroups: buildLinkedFlags(groupIds, true),
     };
   });
 }
@@ -351,22 +364,24 @@ export function updateGroupCellInDraft(
   day: WeeklyDraftDay,
   group: AnyTrainingGroup,
   field: 'title' | 'details',
-  value: string
+  value: string,
+  groupIds: TrainingGroup[] = TRAINING_GROUPS
 ): WeeklyDraftDay {
+  const leader = groupIds[0] ?? 'Blue';
   const nextRx = clonePrescriptions(day.workout.groupPrescriptions);
   const existingCell = nextRx[group] ?? { title: '', details: '' };
   nextRx[group] = { ...existingCell, [field]: value };
 
   const nextLinked = { ...day.linkedGroups };
 
-  if (group === 'Blue') {
-    const blue = nextRx.Blue!;
+  if (group === leader) {
+    const leaderRx = nextRx[leader]!;
     if (isAutoLevelCategory(day.workout.workoutCategory)) {
-      for (const g of TRAINING_GROUPS) {
-        if (g === 'Blue' || !nextLinked[g]) continue;
-        nextRx[g] = blue.title.trim()
-          ? computeLeveledPrescription(blue, g, day.workout.workoutCategory)
-          : { title: '', details: blue.details };
+      for (const g of groupIds) {
+        if (g === leader || !nextLinked[g]) continue;
+        nextRx[g] = leaderRx.title.trim()
+          ? computeLeveledPrescription(leaderRx, g, day.workout.workoutCategory, groupIds)
+          : { title: '', details: leaderRx.details };
       }
     }
   } else if (group !== 'Varsity' && group !== 'JV' && group !== 'Alt') {
@@ -386,8 +401,10 @@ export function updateGroupCellInDraft(
 export function updateStructuredCellInDraft(
   day: WeeklyDraftDay,
   group: AnyTrainingGroup,
-  patch: Partial<StructuredCellFields>
+  patch: Partial<StructuredCellFields>,
+  groupIds: TrainingGroup[] = TRAINING_GROUPS
 ): WeeklyDraftDay {
+  const leader = groupIds[0] ?? 'Blue';
   const cat = day.workout.workoutCategory;
   const nextRx = clonePrescriptions(day.workout.groupPrescriptions);
   const currentFields = parsePrescriptionToStructured(nextRx[group], cat);
@@ -398,12 +415,12 @@ export function updateStructuredCellInDraft(
   let nextPaceZone = day.workout.primaryPaceZone;
   let nextRepDistanceM = day.workout.repDistanceM;
 
-  if (group === 'Blue') {
+  if (group === leader) {
     if (isAutoLevelCategory(cat)) {
-      const blueMin = mergedFields.minutes ?? null;
-      for (const g of TRAINING_GROUPS) {
-        if (g === 'Blue' || !nextLinked[g]) continue;
-        const leveledMin = levelMinutesFromBlue(blueMin, g, cat);
+      const leaderMin = mergedFields.minutes ?? null;
+      for (const g of groupIds) {
+        if (g === leader || !nextLinked[g]) continue;
+        const leveledMin = levelMinutesFromBlue(leaderMin, g, cat, groupIds);
         nextRx[g] = formatStructuredToPrescription({ minutes: leveledMin }, cat);
       }
     }
@@ -439,8 +456,10 @@ export function updateStructuredCellInDraft(
 
 export function changeDayCategoryInDraft(
   day: WeeklyDraftDay,
-  nextCategory: WorkoutCategory
+  nextCategory: WorkoutCategory,
+  groupIds: TrainingGroup[] = TRAINING_GROUPS
 ): WeeklyDraftDay {
+  const leader = groupIds[0] ?? 'Blue';
   const sanitized = sanitizeWorkoutOnCategoryChange(day.workout, nextCategory);
   const shouldKeepRep = nextCategory === 'Intervals' || nextCategory === 'Race / Meet';
   const baseWorkout: Workout = {
@@ -450,7 +469,7 @@ export function changeDayCategoryInDraft(
 
   if (nextCategory === 'Off') {
     const offRx = clonePrescriptions(baseWorkout.groupPrescriptions);
-    for (const g of TRAINING_GROUPS) {
+    for (const g of groupIds) {
       offRx[g] = formatStructuredToPrescription({}, 'Off');
     }
     return {
@@ -464,8 +483,8 @@ export function changeDayCategoryInDraft(
 
   if (isAutoLevelCategory(nextCategory)) {
     const nextRx = clonePrescriptions(baseWorkout.groupPrescriptions);
-    for (const g of TRAINING_GROUPS) {
-      if (g === 'Blue' || !day.linkedGroups[g]) {
+    for (const g of groupIds) {
+      if (g === leader || !day.linkedGroups[g]) {
         const parsed = parsePrescriptionToStructured(nextRx[g], nextCategory);
         if (parsed.minutes != null && parsed.minutes > 0) {
           nextRx[g] = formatStructuredToPrescription({ minutes: parsed.minutes }, nextCategory);
@@ -474,7 +493,8 @@ export function changeDayCategoryInDraft(
     }
     const materialized = materializeLinkedCells(
       { ...baseWorkout, groupPrescriptions: nextRx },
-      day.linkedGroups
+      day.linkedGroups,
+      groupIds
     );
     return {
       ...day,
@@ -484,7 +504,7 @@ export function changeDayCategoryInDraft(
 
   if (nextCategory === 'Recovery / XT' || nextCategory === 'Premeet') {
     const nextRx = clonePrescriptions(baseWorkout.groupPrescriptions);
-    for (const g of TRAINING_GROUPS) {
+    for (const g of groupIds) {
       const parsed = parsePrescriptionToStructured(nextRx[g], nextCategory);
       nextRx[g] = formatStructuredToPrescription(
         {
@@ -535,11 +555,14 @@ export function changeDayCategoryInDraft(
       return cleaned;
     };
 
-    const blueParsed = parsePrescriptionToStructured(nextRx.Blue, nextCategory);
-    nextRx.Blue = formatStructuredToPrescription(applyDefaults(blueParsed), nextCategory);
+    const leaderParsed = parsePrescriptionToStructured(
+      nextRx[leader] ?? nextRx.Blue,
+      nextCategory
+    );
+    nextRx[leader] = formatStructuredToPrescription(applyDefaults(leaderParsed), nextCategory);
 
-    for (const g of TRAINING_GROUPS) {
-      if (g === 'Blue') continue;
+    for (const g of groupIds) {
+      if (g === leader) continue;
       const existing = nextRx[g];
       if (existing && (existing.title.trim() || existing.details.trim())) {
         const parsed = parsePrescriptionToStructured(existing, nextCategory);
@@ -564,32 +587,32 @@ export function changeDayCategoryInDraft(
   };
 }
 
-export function resyncOrCopyBlueDown(day: WeeklyDraftDay): WeeklyDraftDay {
+export function resyncOrCopyBlueDown(
+  day: WeeklyDraftDay,
+  groupIds: TrainingGroup[] = TRAINING_GROUPS
+): WeeklyDraftDay {
+  const leader = groupIds[0] ?? 'Blue';
   const cat = day.workout.workoutCategory;
-  const blue = day.workout.groupPrescriptions.Blue ?? { title: '', details: '' };
+  const leaderRx =
+    day.workout.groupPrescriptions[leader] ??
+    day.workout.groupPrescriptions.Blue ?? { title: '', details: '' };
   const nextRx = clonePrescriptions(day.workout.groupPrescriptions);
 
   if (isAutoLevelCategory(cat)) {
-    const nextLinked: Record<TrainingGroup, boolean> = {
-      Blue: true,
-      Red: true,
-      Gold: true,
-      Green: true,
-      Orange: true,
-    };
+    const nextLinked = buildLinkedFlags(groupIds, true);
     return {
       ...day,
-      workout: materializeLinkedCells(day.workout, nextLinked),
+      workout: materializeLinkedCells(day.workout, nextLinked, groupIds),
       linkedGroups: nextLinked,
     };
   }
 
-  for (const g of TRAINING_GROUPS) {
-    if (g === 'Blue') continue;
+  for (const g of groupIds) {
+    if (g === leader) continue;
     nextRx[g] = {
-      title: blue.title,
-      details: blue.details,
-      ...(blue.structured ? { structured: { ...blue.structured } } : {}),
+      title: leaderRx.title,
+      details: leaderRx.details,
+      ...(leaderRx.structured ? { structured: { ...leaderRx.structured } } : {}),
     };
   }
 
@@ -599,41 +622,39 @@ export function resyncOrCopyBlueDown(day: WeeklyDraftDay): WeeklyDraftDay {
       ...day.workout,
       groupPrescriptions: nextRx,
     },
-    linkedGroups: {
-      Blue: true,
-      Red: false,
-      Gold: false,
-      Green: false,
-      Orange: false,
-    },
+    linkedGroups: buildLinkedFlags(groupIds, false),
   };
 }
 
 export function relinkSingleGroup(
   day: WeeklyDraftDay,
-  group: TrainingGroup
+  group: TrainingGroup,
+  groupIds: TrainingGroup[] = TRAINING_GROUPS
 ): WeeklyDraftDay {
-  if (group === 'Blue') return day;
+  const leader = groupIds[0] ?? 'Blue';
+  if (group === leader) return day;
   const cat = day.workout.workoutCategory;
   const nextLinked = { ...day.linkedGroups, [group]: true };
-  const blue = day.workout.groupPrescriptions.Blue ?? { title: '', details: '' };
+  const leaderRx =
+    day.workout.groupPrescriptions[leader] ??
+    day.workout.groupPrescriptions.Blue ?? { title: '', details: '' };
   const nextRx = clonePrescriptions(day.workout.groupPrescriptions);
 
   if (isAutoLevelCategory(cat)) {
-    const parsedBlue = parsePrescriptionToStructured(blue, cat);
-    if (parsedBlue.minutes != null && parsedBlue.minutes > 0) {
-      const leveledMin = levelMinutesFromBlue(parsedBlue.minutes, group, cat);
+    const parsedLeader = parsePrescriptionToStructured(leaderRx, cat);
+    if (parsedLeader.minutes != null && parsedLeader.minutes > 0) {
+      const leveledMin = levelMinutesFromBlue(parsedLeader.minutes, group, cat, groupIds);
       nextRx[group] = formatStructuredToPrescription({ minutes: leveledMin }, cat);
     } else {
-      nextRx[group] = blue.title.trim()
-        ? computeLeveledPrescription(blue, group, cat)
-        : { title: '', details: blue.details };
+      nextRx[group] = leaderRx.title.trim()
+        ? computeLeveledPrescription(leaderRx, group, cat, groupIds)
+        : { title: '', details: leaderRx.details };
     }
   } else {
     nextRx[group] = {
-      title: blue.title,
-      details: blue.details,
-      ...(blue.structured ? { structured: { ...blue.structured } } : {}),
+      title: leaderRx.title,
+      details: leaderRx.details,
+      ...(leaderRx.structured ? { structured: { ...leaderRx.structured } } : {}),
     };
   }
 
@@ -777,8 +798,16 @@ export function copyWeekIntoDraft(params: {
   targetWeekNum: number;
   season: Season | null;
   existingTargetWorkouts: Record<string, Workout>;
+  groupIds?: TrainingGroup[];
 }): WeeklyDraftDay[] {
-  const { sourceWorkouts, targetMondayIso, targetWeekNum, season, existingTargetWorkouts } = params;
+  const {
+    sourceWorkouts,
+    targetMondayIso,
+    targetWeekNum,
+    season,
+    existingTargetWorkouts,
+    groupIds = TRAINING_GROUPS,
+  } = params;
   const seasonId = season?.id ?? 'season-2027-track';
 
   const sourceByDayIdx = new Map<number, Workout>();
@@ -796,13 +825,20 @@ export function copyWeekIntoDraft(params: {
     const targetId = existingTarget?.id ?? `W-${seasonId}-${date}`;
 
     if (!src) {
-      const blank = createBlankDayWorkout(date, dayIndex, targetWeekNum, season, undefined);
+      const blank = createBlankDayWorkout(
+        date,
+        dayIndex,
+        targetWeekNum,
+        season,
+        undefined,
+        groupIds
+      );
       blank.id = targetId;
       return {
         date,
         dayIndex,
         workout: blank,
-        linkedGroups: { Blue: true, Red: true, Gold: true, Green: true, Orange: true },
+        linkedGroups: buildLinkedFlags(groupIds, true),
       };
     }
 
@@ -827,11 +863,11 @@ export function copyWeekIntoDraft(params: {
       coachNotes: src.coachNotes,
     };
 
-    const linked = detectLinkedGroups(copied);
+    const linked = detectLinkedGroups(copied, groupIds);
     return {
       date,
       dayIndex,
-      workout: materializeLinkedCells(copied, linked),
+      workout: materializeLinkedCells(copied, linked, groupIds),
       linkedGroups: linked,
     };
   });
@@ -843,8 +879,16 @@ export function copyTemplateIntoDraft(params: {
   targetWeekNum: number;
   season: Season | null;
   existingTargetWorkouts: Record<string, Workout>;
+  groupIds?: TrainingGroup[];
 }): WeeklyDraftDay[] {
-  const { template, targetMondayIso, targetWeekNum, season, existingTargetWorkouts } = params;
+  const {
+    template,
+    targetMondayIso,
+    targetWeekNum,
+    season,
+    existingTargetWorkouts,
+    groupIds = TRAINING_GROUPS,
+  } = params;
   const seasonId = season?.id ?? 'season-2027-track';
 
   const byOffset = new Map<number, PlanTemplateDay>();
@@ -861,13 +905,20 @@ export function copyTemplateIntoDraft(params: {
     const targetId = existingTarget?.id ?? `W-${seasonId}-${date}`;
 
     if (!src) {
-      const blank = createBlankDayWorkout(date, dayIndex, targetWeekNum, season, undefined);
+      const blank = createBlankDayWorkout(
+        date,
+        dayIndex,
+        targetWeekNum,
+        season,
+        undefined,
+        groupIds
+      );
       blank.id = targetId;
       return {
         date,
         dayIndex,
         workout: blank,
-        linkedGroups: { Blue: true, Red: true, Gold: true, Green: true, Orange: true },
+        linkedGroups: buildLinkedFlags(groupIds, true),
       };
     }
 
@@ -892,11 +943,11 @@ export function copyTemplateIntoDraft(params: {
       coachNotes: src.coachNotes,
     };
 
-    const linked = detectLinkedGroups(stamped);
+    const linked = detectLinkedGroups(stamped, groupIds);
     return {
       date,
       dayIndex,
-      workout: materializeLinkedCells(stamped, linked),
+      workout: materializeLinkedCells(stamped, linked, groupIds),
       linkedGroups: linked,
     };
   });
@@ -969,20 +1020,25 @@ export function computeWeeklyGroupTotals(
   vdotTable: VdotEntry[],
   athletes: Athlete[],
   results: RaceResult[],
-  activeSeasonId: string | null
+  activeSeasonId: string | null,
+  groupIds: TrainingGroup[] = TRAINING_GROUPS
 ): Record<AnyTrainingGroup, WeeklyGroupTotal> {
   const groupVdots = resolveMedianGroupVdots(athletes, results, activeSeasonId);
-  const allGroups: AnyTrainingGroup[] = [...TRAINING_GROUPS, 'Varsity', 'JV', 'Alt'];
+  const allGroups: AnyTrainingGroup[] = [...groupIds, 'Varsity', 'JV', 'Alt'];
 
   const sumWorkouts = (list: Workout[], grp: AnyTrainingGroup) => {
-    const vdotEntry = getVdotEntry(groupVdots[grp], vdotTable);
+    const bandIdx = groupIds.indexOf(grp);
+    const fallbackVdot =
+      DEFAULT_GROUP_VDOTS[grp] ??
+      Math.max(32, 52 - (bandIdx >= 0 ? bandIdx : 2) * 3);
+    const vdotEntry = getVdotEntry(groupVdots[grp] ?? fallbackVdot, vdotTable);
     let totalMinutes = 0;
     let estMiles = 0;
     const isPost = grp === 'Varsity' || grp === 'JV' || grp === 'Alt';
 
     for (const w of list) {
       if (w.workoutCategory === 'Off') continue;
-      const rx = resolveGroupPrescription(w, grp, isPost);
+      const rx = resolveGroupPrescription(w, grp, isPost, groupIds);
       const { minutes, miles } = estimatePrescribedMinutesAndMiles(rx, vdotEntry);
       if (minutes != null) totalMinutes += minutes;
       if (miles != null) estMiles += miles;

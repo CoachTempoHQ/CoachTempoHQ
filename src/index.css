@@ -2,6 +2,11 @@
 
 :root,
 [data-theme="light"] {
+  --brand-primary: #0b1d3a;
+  --brand-accent: #c8a951;
+  --brand-accent-soft: rgba(200, 169, 81, 0.16);
+  --brand-on-primary: #ffffff;
+  --brand-on-accent: #0b1d3a;
   --bg-canvas: #f4f6fa;
   --bg-card: #ffffff;
   --bg-surface: #e9eef7;
@@ -10,11 +15,11 @@
   --text-primary: #0b1d3a;
   --text-secondary: #3f4f6b;
   --text-muted: #64748b;
-  --navy: #0b1d3a;
+  --navy: var(--brand-primary);
   --navy-soft: rgba(11, 29, 58, 0.08);
   --gold: #b8922e;
-  --gold-bright: #c8a951;
-  --gold-soft: rgba(200, 169, 81, 0.16);
+  --gold-bright: var(--brand-accent);
+  --gold-soft: var(--brand-accent-soft);
   --emerald: #059669;
   --emerald-soft: rgba(5, 150, 105, 0.12);
   --amber: #d97706;
@@ -37,8 +42,8 @@
   --navy: #142a4f;
   --navy-soft: rgba(200, 169, 81, 0.12);
   --gold: #d4b45c;
-  --gold-bright: #e2c675;
-  --gold-soft: rgba(212, 180, 92, 0.16);
+  --gold-bright: var(--brand-accent);
+  --gold-soft: var(--brand-accent-soft);
   --emerald: #10b981;
   --emerald-soft: rgba(16, 185, 129, 0.16);
   --amber: #f59e0b;
@@ -77,6 +82,28 @@ body {
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+.band-pill {
+  background-color: color-mix(in srgb, var(--band-color, #64748b) 16%, transparent);
+  border-color: color-mix(in srgb, var(--band-color, #64748b) 42%, transparent);
+  color: color-mix(in srgb, var(--band-color, #64748b) 78%, #000000);
+}
+
+[data-theme="dark"] .band-pill {
+  background-color: color-mix(in srgb, var(--band-color, #64748b) 22%, transparent);
+  border-color: color-mix(in srgb, var(--band-color, #64748b) 50%, transparent);
+  color: color-mix(in srgb, var(--band-color, #64748b) 66%, #ffffff);
+}
+
+.band-toggle-active {
+  background-color: var(--band-color, #64748b);
+  border-color: var(--band-color, #64748b);
+  color: var(--band-contrast, #ffffff);
+}
+
+.band-accent-border {
+  border-left: 4px solid var(--band-color, #64748b);
 }
 
 input[type="number"]::-webkit-inner-spin-button,

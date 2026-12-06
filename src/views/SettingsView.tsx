@@ -1,0 +1,1012 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Image as ImageIcon,
+  Layers,
+  Lock,
+  Moon,
+  Palette,
+  Plus,
+  RotateCcw,
+  Save,
+  Settings as SettingsIcon,
+  Sun,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import type { Athlete, TeamSettings, ThemeMode, TrainingBand } from '../types/domain';
+import {
+  ADULT_COHORT_PRESETS,
+  ALLOWED_LOGO_ICONS,
+  BAND_COLOR_SWATCHES,
+  BRAND_COLOR_PRESETS,
+  DEFAULT_TEAM_SETTINGS,
+  generateBandId,
+  getContrastTextColor,
+  normalizeHexColor,
+  resizeLogoFileToDataUrl,
+  sanitizeTeamSettings,
+} from '../lib/teamSettings';
+import { getBandPillProps } from '../lib/groupColors';
+import { TeamLogo, renderTeamLogoGlyph } from '../components/TeamLogo';
+
+interface SettingsViewProps {
+  settings: TeamSettings;
+  theme: ThemeMode;
+  athletes: Athlete[];
+  canEditTeamSettings: boolean;
+  demoProgramId?: string;
+  onSwitchDemoProgram?: (programId: string) => void;
+  onChangeTheme: (theme: ThemeMode) => void;
+  onSaveSettings: (
+    nextSettings: TeamSettings,
+    bandReassignments: Record<string, string>
+  ) => void;
+}
+
+const DEFAULT_NEW_BAND_NAMES = [
+  'Purple',
+  'Teal',
+  'Pink',
+  'Indigo',
+  'Lime',
+  'Navy',
+  'Slate',
+];
+
+function cloneSettings(s: TeamSettings): TeamSettings {
+  return {
+    ...s,
+    trainingBands: s.trainingBands.map((b) => ({ ...b })),
+  };
+}
+
+export function SettingsView({
+  settings,
+  theme,
+  athletes,
+  canEditTeamSettings,
+  demoProgramId,
+  onSwitchDemoProgram,
+  onChangeTheme,
+  onSaveSettings,
+}: SettingsViewProps) {
+  const [draft, setDraft] = useState<TeamSettings>(() => cloneSettings(settings));
+  const [bandReassignments, setBandReassignments] = useState<Record<string, string>>({});
+  const [expandedColorBandId, setExpandedColorBandId] = useState<string | null>(null);
+  const [logoError, setLogoError] = useState<string | null>(null);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setDraft(cloneSettings(settings));
+    setBandReassignments({});
+    setExpandedColorBandId(null);
+    setLogoError(null);
+  }, [settings]);
+
+  const isDirty = useMemo(() => {
+    return (
+      JSON.stringify(sanitizeTeamSettings(draft)) !==
+        JSON.stringify(sanitizeTeamSettings(settings)) ||
+      Object.keys(bandReassignments).length > 0
+    );
+  }, [draft, settings, bandReassignments]);
+
+  // Compute effective athlete counts mapped through pending band reassignments
+  const athleteCountsByBand = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const b of draft.trainingBands) counts[b.id] = 0;
+
+    for (const a of athletes) {
+      let target = a.trainingGroup;
+      let guard = 0;
+      while (bandReassignments[target] && guard < 10) {
+        target = bandReassignments[target];
+        guard++;
+      }
+      counts[target] = (counts[target] ?? 0) + 1;
+    }
+    return counts;
+  }, [athletes, draft.trainingBands, bandReassignments]);
+
+  const removedBandsPendingReassign = useMemo(() => {
+    return Object.entries(bandReassignments)
+      .map(([fromId, toId]) => {
+        const origBand = settings.trainingBands.find((b) => b.id === fromId);
+        const affectedCount = athletes.filter((a) => a.trainingGroup === fromId).length;
+        if (affectedCount === 0) return null;
+        return {
+          fromId,
+          fromName: origBand?.name ?? fromId,
+          toId,
+          affectedCount,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+  }, [bandReassignments, settings.trainingBands, athletes]);
+
+  const handleUploadLogo = async (file: File | null) => {
+    if (!file) return;
+    setLogoError(null);
+    setUploadingLogo(true);
+    try {
+      const dataUrl = await resizeLogoFileToDataUrl(file, 160);
+      setDraft((prev) => ({
+        ...prev,
+        logoType: 'image',
+        logoDataUrl: dataUrl,
+      }));
+    } catch (err) {
+      setLogoError(err instanceof Error ? err.message : 'Unable to upload image');
+    } finally {
+      setUploadingLogo(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleUpdateBand = (bandId: string, patch: Partial<TrainingBand>) => {
+    setDraft((prev) => ({
+      ...prev,
+      trainingBands: prev.trainingBands.map((b) =>
+        b.id === bandId ? { ...b, ...patch } : b
+      ),
+    }));
+  };
+
+  const handleMoveBand = (index: number, delta: -1 | 1) => {
+    setDraft((prev) => {
+      const nextIndex = index + delta;
+      if (nextIndex < 0 || nextIndex >= prev.trainingBands.length) return prev;
+      const copy = [...prev.trainingBands];
+      const [item] = copy.splice(index, 1);
+      copy.splice(nextIndex, 0, item);
+      return { ...prev, trainingBands: copy };
+    });
+  };
+
+  const handleAddBand = () => {
+    setDraft((prev) => {
+      const usedColors = new Set(prev.trainingBands.map((b) => b.color.toUpperCase()));
+      const unusedSwatch =
+        BAND_COLOR_SWATCHES.find((s) => !usedColors.has(s.hex.toUpperCase())) ??
+        BAND_COLOR_SWATCHES[prev.trainingBands.length % BAND_COLOR_SWATCHES.length];
+
+      const existingNames = new Set(
+        prev.trainingBands.map((b) => b.name.trim().toLowerCase())
+      );
+      const suggestedName =
+        DEFAULT_NEW_BAND_NAMES.find((n) => !existingNames.has(n.toLowerCase())) ??
+        `Group ${prev.trainingBands.length + 1}`;
+      const id = generateBandId(suggestedName, prev.trainingBands);
+
+      return {
+        ...prev,
+        trainingBands: [
+          ...prev.trainingBands,
+          { id, name: suggestedName, color: unusedSwatch.hex },
+        ],
+      };
+    });
+  };
+
+  const handleRemoveBand = (index: number) => {
+    if (draft.trainingBands.length <= 1) return;
+    const removed = draft.trainingBands[index];
+    const remaining = draft.trainingBands.filter((_, i) => i !== index);
+    const fallback = remaining[Math.min(index, remaining.length - 1)] ?? remaining[0];
+
+    setDraft((prev) => ({
+      ...prev,
+      trainingBands: prev.trainingBands.filter((b) => b.id !== removed.id),
+    }));
+
+    setBandReassignments((prev) => {
+      const next: Record<string, string> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        next[k] = v === removed.id ? fallback.id : v;
+      }
+      if (athletes.some((a) => a.trainingGroup === removed.id)) {
+        next[removed.id] = fallback.id;
+      }
+      return next;
+    });
+  };
+
+  const handleChangeReassignmentTarget = (fromBandId: string, toBandId: string) => {
+    setBandReassignments((prev) => ({
+      ...prev,
+      [fromBandId]: toBandId,
+    }));
+  };
+
+  const handleLoadAdultCohortPresets = () => {
+    const presetBands = ADULT_COHORT_PRESETS.map((b) => ({ ...b }));
+    const presetIds = new Set(presetBands.map((b) => b.id));
+    const reassignments: Record<string, string> = {};
+    const fallbackId = presetBands[presetBands.length - 1]?.id ?? 'BaseFitness';
+
+    for (const a of athletes) {
+      if (!presetIds.has(a.trainingGroup)) {
+        const curIdx = draft.trainingBands.findIndex((b) => b.id === a.trainingGroup);
+        reassignments[a.trainingGroup] =
+          presetBands[Math.min(Math.max(0, curIdx), presetBands.length - 1)]?.id ??
+          fallbackId;
+      }
+    }
+
+    setDraft((prev) => ({
+      ...prev,
+      trainingBands: presetBands,
+    }));
+    setBandReassignments(reassignments);
+    setExpandedColorBandId(null);
+  };
+
+  const handleResetDefaults = () => {
+    if (
+      isDirty &&
+      !window.confirm(
+        'Reset team name, brand colors, logo, and training bands back to Cathedral defaults?'
+      )
+    ) {
+      return;
+    }
+    const defaults = cloneSettings(DEFAULT_TEAM_SETTINGS);
+    setDraft(defaults);
+
+    // Remap any athlete currently assigned to a custom non-default band to Blue
+    const defaultIds = new Set(defaults.trainingBands.map((b) => b.id));
+    const reassignments: Record<string, string> = {};
+    for (const a of athletes) {
+      if (!defaultIds.has(a.trainingGroup)) {
+        reassignments[a.trainingGroup] = 'Blue';
+      }
+    }
+    setBandReassignments(reassignments);
+    setExpandedColorBandId(null);
+    setLogoError(null);
+  };
+
+  const handleSave = () => {
+    const clean = sanitizeTeamSettings(draft);
+    onSaveSettings(clean, bandReassignments);
+  };
+
+  const previewOnPrimary = getContrastTextColor(normalizeHexColor(draft.primaryColor, '#0B1D3A'));
+  const previewAccent = normalizeHexColor(draft.accentColor, '#C8A951');
+  const previewPrimary = normalizeHexColor(draft.primaryColor, '#0B1D3A');
+  const previewOnAccent = getContrastTextColor(previewAccent);
+
+  return (
+    <div className="space-y-4">
+      {/* Page Title & Sticky Action Bar */}
+      <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <div
+            className="h-9 w-9 rounded-xl flex items-center justify-center bg-[var(--brand-accent-soft)] border border-[var(--brand-accent)]"
+          >
+            <SettingsIcon className="w-5 h-5 text-[var(--brand-accent)]" />
+          </div>
+          <div>
+            <h2 className="text-base font-bold">Team &amp; App Settings</h2>
+            <p className="text-xs text-[var(--text-muted)]">
+              Customize team branding, logo, colors, and training color bands.
+            </p>
+          </div>
+        </div>
+
+        {canEditTeamSettings && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleResetDefaults}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-semibold transition"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Reset Defaults
+            </button>
+
+            <button
+              type="button"
+              onClick={handleSave}
+              disabled={!isDirty}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold shadow-xs hover:opacity-95 disabled:opacity-45 transition"
+            >
+              <Save className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+              {isDirty ? 'Save Settings' : 'Saved'}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {!canEditTeamSettings && (
+        <div className="rounded-2xl border border-[var(--amber)]/40 bg-[var(--amber-soft)] p-3.5 flex items-start gap-2.5 text-xs">
+          <Lock className="w-4 h-4 text-[var(--amber)] shrink-0 mt-0.5" />
+          <div>
+            <p className="font-bold text-[var(--text-primary)]">
+              Coaches manage team-wide branding and training bands
+            </p>
+            <p className="text-[var(--text-secondary)] mt-0.5">
+              You can toggle Light/Dark theme below. Sign in with a coach account to customize team
+              colors, logo, or training groups.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Live Preview Card */}
+      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-xs font-bold uppercase tracking-wide text-[var(--text-muted)]">
+            Live Brand &amp; Band Preview
+          </h3>
+          {isDirty && (
+            <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[var(--amber-soft)] text-[var(--amber)]">
+              Unsaved changes
+            </span>
+          )}
+        </div>
+
+        <div
+          className="rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3 border-b-2"
+          style={{
+            backgroundColor: previewPrimary,
+            color: previewOnPrimary,
+            borderBottomColor: previewAccent,
+          }}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <TeamLogo
+              settings={{
+                ...draft,
+                accentColor: previewAccent,
+              }}
+              size="md"
+            />
+            <div className="min-w-0">
+              <p className="text-sm font-bold truncate">
+                {draft.teamName.trim() || DEFAULT_TEAM_SETTINGS.teamName}
+              </p>
+              <p className="text-[11px] opacity-80 truncate">
+                {draft.teamSubtitle.trim() || DEFAULT_TEAM_SETTINGS.teamSubtitle}
+              </p>
+            </div>
+          </div>
+
+          <span
+            className="text-[10px] font-bold uppercase px-2.5 py-1 rounded-full shrink-0"
+            style={{
+              backgroundColor: previewAccent,
+              color: previewOnAccent,
+            }}
+          >
+            {draft.coachingMode === 'adult' ? 'Adult 1-on-1' : 'High School'} •{' '}
+            {draft.trainingBands.length} {draft.coachingMode === 'adult' ? 'Cohorts' : 'Bands'}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+          {draft.trainingBands.map((band, idx) => {
+            const pill = getBandPillProps(band.id, draft.trainingBands);
+            return (
+              <span
+                key={band.id}
+                style={pill.style}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-bold ${pill.className}`}
+              >
+                <span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ backgroundColor: normalizeHexColor(band.color, '#2563EB') }}
+                />
+                <span>{band.name.trim() || band.id}</span>
+                {idx === 0 && draft.coachingMode !== 'adult' && (
+                  <span className="text-[10px] opacity-75">(Leader)</span>
+                )}
+              </span>
+            );
+          })}
+        </div>
+      </section>
+
+      {onSwitchDemoProgram && demoProgramId && (
+        <section className="rounded-2xl border border-[var(--brand-accent)]/40 bg-[var(--gold-soft)] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold">Demo Coach Workspace Isolation</h3>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Switch between isolated demo coaching workspaces (separate roster, workouts, branding,
+              and mode).
+            </p>
+          </div>
+          <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-1 gap-1">
+            <button
+              type="button"
+              onClick={() => onSwitchDemoProgram('cathedral')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                demoProgramId === 'cathedral'
+                  ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
+                  : 'text-[var(--text-secondary)]'
+              }`}
+            >
+              Cathedral HS
+            </button>
+            <button
+              type="button"
+              onClick={() => onSwitchDemoProgram('demo-adult-coach')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                demoProgramId === 'demo-adult-coach'
+                  ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
+                  : 'text-[var(--text-secondary)]'
+              }`}
+            >
+              Summit Endurance (Adult)
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Appearance (Light / Dark Mode) */}
+      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="text-sm font-bold">Appearance</h3>
+          <p className="text-xs text-[var(--text-muted)]">
+            Switch between light and dark surface mode on this device.
+          </p>
+        </div>
+
+        <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-1 gap-1">
+          <button
+            type="button"
+            onClick={() => onChangeTheme('light')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+              theme === 'light'
+                ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
+                : 'text-[var(--text-secondary)]'
+            }`}
+          >
+            <Sun className="w-3.5 h-3.5" />
+            Light
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeTheme('dark')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+              theme === 'dark'
+                ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
+                : 'text-[var(--text-secondary)]'
+            }`}
+          >
+            <Moon className="w-3.5 h-3.5" />
+            Dark
+          </button>
+        </div>
+      </section>
+
+      {/* Brand Identity, Coaching Mode & Colors */}
+      <fieldset disabled={!canEditTeamSettings} className="space-y-4 disabled:opacity-75">
+        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+          <div>
+            <h3 className="text-sm font-bold uppercase tracking-wide text-[var(--text-secondary)]">
+              Coaching Mode
+            </h3>
+            <p className="text-xs text-[var(--text-muted)]">
+              Switches planning workflow, race distances, pace zones, and athlete labels. Existing
+              workouts and tags are preserved.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={() => setDraft((p) => ({ ...p, coachingMode: 'high_school' }))}
+              className={`text-left p-3.5 rounded-xl border-2 transition space-y-1 ${
+                draft.coachingMode === 'high_school'
+                  ? 'border-[var(--brand-accent)] bg-[var(--gold-soft)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)]/60'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-bold">High School Coaching</span>
+                {draft.coachingMode === 'high_school' && (
+                  <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-[var(--brand-primary)] text-[var(--brand-on-primary)]">
+                    Active
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-[var(--text-secondary)]">
+                5+ team training bands (−3m/−5m step-down), Meets &amp; Relays, Postseason Varsity /
+                JV tiers, and team practice logistics.
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setDraft((p) => ({ ...p, coachingMode: 'adult' }))}
+              className={`text-left p-3.5 rounded-xl border-2 transition space-y-1 ${
+                draft.coachingMode === 'adult'
+                  ? 'border-[var(--brand-accent)] bg-[var(--gold-soft)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)]/60'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-bold">Adult Runner Coaching</span>
+                {draft.coachingMode === 'adult' && (
+                  <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-[var(--brand-primary)] text-[var(--brand-on-primary)]">
+                    Active
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-[var(--text-secondary)]">
+                1-on-1 runner weekly plans + multi-runner overview, client cohorts, min/mi toggle,
+                Marathon/Half-Marathon paces &amp; Goal Races.
+              </p>
+            </button>
+          </div>
+        </section>
+
+        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-4">
+          <div className="flex items-center gap-2">
+            <Palette className="w-4 h-4 text-[var(--brand-accent)]" />
+            <h3 className="text-sm font-bold uppercase tracking-wide text-[var(--text-secondary)]">
+              Team Identity &amp; Brand Colors
+            </h3>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="block space-y-1">
+              <span className="text-xs font-semibold text-[var(--text-secondary)]">
+                Team / App Name
+              </span>
+              <input
+                type="text"
+                value={draft.teamName}
+                onChange={(e) => setDraft((p) => ({ ...p, teamName: e.target.value }))}
+                placeholder="Cathedral Distance Hub"
+                className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm font-medium"
+              />
+            </label>
+
+            <label className="block space-y-1">
+              <span className="text-xs font-semibold text-[var(--text-secondary)]">
+                Program Subtitle
+              </span>
+              <input
+                type="text"
+                value={draft.teamSubtitle}
+                onChange={(e) => setDraft((p) => ({ ...p, teamSubtitle: e.target.value }))}
+                placeholder="Irish Cross Country & Distance Track"
+                className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm"
+              />
+            </label>
+
+            <div className="space-y-1">
+              <span className="text-xs font-semibold text-[var(--text-secondary)]">
+                Primary Brand Color
+              </span>
+              <div className="flex items-center gap-2">
+                <input
+                  type="color"
+                  aria-label="Primary brand color picker"
+                  value={previewPrimary}
+                  onChange={(e) =>
+                    setDraft((p) => ({ ...p, primaryColor: e.target.value.toUpperCase() }))
+                  }
+                  className="h-10 w-12 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-1 cursor-pointer"
+                />
+                <input
+                  type="text"
+                  aria-label="Primary brand color hex"
+                  value={draft.primaryColor}
+                  onChange={(e) => setDraft((p) => ({ ...p, primaryColor: e.target.value }))}
+                  className="flex-1 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm font-mono uppercase"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <span className="text-xs font-semibold text-[var(--text-secondary)]">
+                Accent Brand Color
+              </span>
+              <div className="flex items-center gap-2">
+                <input
+                  type="color"
+                  aria-label="Accent brand color picker"
+                  value={previewAccent}
+                  onChange={(e) =>
+                    setDraft((p) => ({ ...p, accentColor: e.target.value.toUpperCase() }))
+                  }
+                  className="h-10 w-12 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-1 cursor-pointer"
+                />
+                <input
+                  type="text"
+                  aria-label="Accent brand color hex"
+                  value={draft.accentColor}
+                  onChange={(e) => setDraft((p) => ({ ...p, accentColor: e.target.value }))}
+                  className="flex-1 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm font-mono uppercase"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-1.5 pt-1">
+            <span className="text-[11px] font-bold uppercase tracking-wide text-[var(--text-muted)]">
+              Quick Presets
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {BRAND_COLOR_PRESETS.map((preset) => (
+                <button
+                  key={preset.name}
+                  type="button"
+                  onClick={() =>
+                    setDraft((p) => ({
+                      ...p,
+                      primaryColor: preset.primaryColor,
+                      accentColor: preset.accentColor,
+                    }))
+                  }
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-semibold transition"
+                >
+                  <span
+                    className="w-3 h-3 rounded-full border border-black/15"
+                    style={{ backgroundColor: preset.primaryColor }}
+                  />
+                  <span
+                    className="w-3 h-3 rounded-full border border-black/15"
+                    style={{ backgroundColor: preset.accentColor }}
+                  />
+                  <span>{preset.name}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Team Logo Customization */}
+        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <ImageIcon className="w-4 h-4 text-[var(--brand-accent)]" />
+              <h3 className="text-sm font-bold uppercase tracking-wide text-[var(--text-secondary)]">
+                Team Logo
+              </h3>
+            </div>
+
+            <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-1 gap-1">
+              <button
+                type="button"
+                onClick={() => setDraft((p) => ({ ...p, logoType: 'icon' }))}
+                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition ${
+                  draft.logoType === 'icon'
+                    ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
+                    : 'text-[var(--text-secondary)]'
+                }`}
+              >
+                Emblem Icon
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (draft.logoDataUrl) {
+                    setDraft((p) => ({ ...p, logoType: 'image' }));
+                  } else {
+                    fileInputRef.current?.click();
+                  }
+                }}
+                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition ${
+                  draft.logoType === 'image'
+                    ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
+                    : 'text-[var(--text-secondary)]'
+                }`}
+              >
+                Custom Image
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+            <div className="space-y-2">
+              <span className="text-xs font-semibold text-[var(--text-secondary)]">
+                Built-in Emblems
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {ALLOWED_LOGO_ICONS.map((iconId) => {
+                  const selected = draft.logoType === 'icon' && draft.logoIcon === iconId;
+                  return (
+                    <button
+                      key={iconId}
+                      type="button"
+                      aria-label={`Select ${iconId} emblem`}
+                      onClick={() =>
+                        setDraft((p) => ({
+                          ...p,
+                          logoType: 'icon',
+                          logoIcon: iconId,
+                        }))
+                      }
+                      className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition ${
+                        selected
+                          ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-[var(--brand-accent)]'
+                          : 'bg-[var(--bg-input)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--brand-accent)]'
+                      }`}
+                    >
+                      <span
+                        style={
+                          selected
+                            ? { color: previewAccent }
+                            : undefined
+                        }
+                      >
+                        {renderTeamLogoGlyph(iconId, 'w-4 h-4')}
+                      </span>
+                      <span>{iconId}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <span className="text-xs font-semibold text-[var(--text-secondary)]">
+                Upload Custom Logo (PNG, JPG, WebP, SVG)
+              </span>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                  className="hidden"
+                  onChange={(e) => void handleUploadLogo(e.target.files?.[0] ?? null)}
+                />
+
+                <button
+                  type="button"
+                  disabled={uploadingLogo}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-semibold transition"
+                >
+                  <Upload className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                  {uploadingLogo
+                    ? 'Processing...'
+                    : draft.logoDataUrl
+                      ? 'Replace Image'
+                      : 'Upload Image'}
+                </button>
+
+                {draft.logoDataUrl && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraft((p) => ({
+                        ...p,
+                        logoType: 'icon',
+                        logoDataUrl: null,
+                      }))
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-[var(--rose)]/35 bg-[var(--rose-soft)] text-[var(--rose)] text-xs font-semibold"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Remove Image
+                  </button>
+                )}
+              </div>
+
+              {logoError && (
+                <p className="text-xs text-[var(--rose)] font-medium">{logoError}</p>
+              )}
+            </div>
+          </div>
+        </section>
+
+        {/* Training Color Bands / Client Cohorts Manager */}
+        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Layers className="w-4 h-4 text-[var(--brand-accent)]" />
+              <div>
+                <h3 className="text-sm font-bold uppercase tracking-wide text-[var(--text-secondary)]">
+                  {draft.coachingMode === 'adult'
+                    ? `Client Cohorts / Tags (${draft.trainingBands.length})`
+                    : `Training Color Bands (${draft.trainingBands.length})`}
+                </h3>
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  {draft.coachingMode === 'adult'
+                    ? 'Color-coded tags used to organize, filter, and slice adult runners (workouts are programmed 1-on-1).'
+                    : 'Ordered highest volume (Leader) to lowest. Easy runs step down −3m and Long runs −5m per band.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {draft.coachingMode === 'adult' && (
+                <button
+                  type="button"
+                  onClick={handleLoadAdultCohortPresets}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-semibold"
+                >
+                  Load Adult Cohort Presets
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={handleAddBand}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold hover:opacity-95 transition"
+              >
+                <Plus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                {draft.coachingMode === 'adult' ? 'Add Cohort' : 'Add Band'}
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-2.5">
+            {draft.trainingBands.map((band, index) => {
+              const pill = getBandPillProps(band.id, draft.trainingBands);
+              const normalizedColor = normalizeHexColor(band.color, '#2563EB');
+              const athleteCount = athleteCountsByBand[band.id] ?? 0;
+              const isExpanded = expandedColorBandId === band.id;
+              const stepLabel =
+                draft.coachingMode === 'adult'
+                  ? null
+                  : index === 0
+                    ? 'Leader (0m)'
+                    : `−${index * 3}m Easy / −${index * 5}m Long`;
+
+              return (
+                <div
+                  key={band.id}
+                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-3 space-y-2.5"
+                >
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    {/* Reorder Up/Down */}
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        disabled={index === 0}
+                        aria-label={`Move ${band.name || band.id} up`}
+                        onClick={() => handleMoveBand(index, -1)}
+                        className="p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[var(--brand-accent)] disabled:opacity-35"
+                      >
+                        <ArrowUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={index === draft.trainingBands.length - 1}
+                        aria-label={`Move ${band.name || band.id} down`}
+                        onClick={() => handleMoveBand(index, 1)}
+                        className="p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[var(--brand-accent)] disabled:opacity-35"
+                      >
+                        <ArrowDown className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    {/* Color Picker & Quick Swatch Toggle */}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <input
+                        type="color"
+                        aria-label={`${band.name || band.id} color picker`}
+                        value={normalizedColor}
+                        onChange={(e) =>
+                          handleUpdateBand(band.id, { color: e.target.value.toUpperCase() })
+                        }
+                        className="h-9 w-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-0.5 cursor-pointer"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedColorBandId((cur) => (cur === band.id ? null : band.id))
+                        }
+                        className="px-2 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[11px] font-mono uppercase hover:border-[var(--brand-accent)]"
+                      >
+                        {normalizedColor}
+                      </button>
+                    </div>
+
+                    {/* Editable Band Name */}
+                    <input
+                      type="text"
+                      aria-label={`Band ${index + 1} name`}
+                      value={band.name}
+                      onChange={(e) => handleUpdateBand(band.id, { name: e.target.value })}
+                      placeholder="Band name"
+                      className="flex-1 min-w-[130px] px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-sm font-bold"
+                    />
+
+                    {/* Live Preview Pill + Step Info */}
+                    <div className="flex items-center gap-2 ml-auto">
+                      <span
+                        style={pill.style}
+                        className={`px-2.5 py-0.5 rounded-full border text-xs font-extrabold ${pill.className}`}
+                      >
+                        {band.name.trim() || band.id}
+                      </span>
+
+                      <span className="text-[11px] text-[var(--text-muted)] tabular-nums whitespace-nowrap">
+                        {stepLabel ? `${stepLabel} • ` : ''}
+                        {athleteCount} {athleteCount === 1 ? 'athlete' : 'athletes'}
+                      </span>
+
+                      <button
+                        type="button"
+                        disabled={draft.trainingBands.length <= 1}
+                        aria-label={`Remove ${band.name || band.id} band`}
+                        onClick={() => handleRemoveBand(index)}
+                        title={
+                          draft.trainingBands.length <= 1
+                            ? 'At least one training band is required'
+                            : `Remove ${band.name || band.id}`
+                        }
+                        className="p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--rose)] hover:bg-[var(--rose-soft)] disabled:opacity-35"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {isExpanded && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-[var(--border-subtle)]">
+                      <span className="text-[11px] font-semibold text-[var(--text-muted)] mr-1">
+                        Swatches:
+                      </span>
+                      {BAND_COLOR_SWATCHES.map((swatch) => (
+                        <button
+                          key={swatch.hex}
+                          type="button"
+                          title={swatch.name}
+                          aria-label={`Set ${band.name || band.id} color to ${swatch.name}`}
+                          onClick={() => handleUpdateBand(band.id, { color: swatch.hex })}
+                          className={`h-6 w-6 rounded-full border transition ${
+                            normalizedColor === swatch.hex.toUpperCase()
+                              ? 'ring-2 ring-offset-1 ring-[var(--brand-accent)] border-white'
+                              : 'border-black/20 hover:scale-110'
+                          }`}
+                          style={{ backgroundColor: swatch.hex }}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {removedBandsPendingReassign.length > 0 && (
+            <div className="rounded-xl border border-[var(--amber)]/40 bg-[var(--amber-soft)] p-3 space-y-2">
+              <p className="text-xs font-bold text-[var(--text-primary)]">
+                Reassign Athletes From Removed Bands (applied on Save):
+              </p>
+              <div className="space-y-1.5">
+                {removedBandsPendingReassign.map((item) => (
+                  <div
+                    key={item.fromId}
+                    className="flex flex-wrap items-center justify-between gap-2 text-xs"
+                  >
+                    <span className="font-medium">
+                      Move <strong>{item.affectedCount}</strong>{' '}
+                      {item.affectedCount === 1 ? 'athlete' : 'athletes'} from{' '}
+                      <strong>{item.fromName}</strong> to:
+                    </span>
+                    <select
+                      aria-label={`Reassign athletes from ${item.fromName}`}
+                      value={item.toId}
+                      onChange={(e) =>
+                        handleChangeReassignmentTarget(item.fromId, e.target.value)
+                      }
+                      className="px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs font-bold"
+                    >
+                      {draft.trainingBands.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.name.trim() || b.id}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      </fieldset>
+    </div>
+  );
+}

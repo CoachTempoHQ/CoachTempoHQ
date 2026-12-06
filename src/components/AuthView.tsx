@@ -1,23 +1,60 @@
 import { useState } from 'react';
-import { Award, KeyRound, Lock, LogIn, ShieldCheck, UserCheck, Users } from 'lucide-react';
-import type { Athlete, UserProfile } from '../types/domain';
+import { Building2, KeyRound, Lock, LogIn, ShieldCheck, UserCheck, Users } from 'lucide-react';
+import type { Athlete, CoachingMode, TeamSettings, UserProfile } from '../types/domain';
 import { getSupabaseClient } from '../lib/supabase';
 import { isSupabaseConfigured } from '../lib/supabaseConfig';
-import { getGroupPillClasses } from '../lib/groupColors';
+import { getBandDisplayName, getBandPillProps } from '../lib/groupColors';
+import { DEFAULT_TEAM_SETTINGS } from '../lib/teamSettings';
+import { TeamLogo } from './TeamLogo';
+
+interface InvitePreview {
+  valid: boolean;
+  targetRole: 'athlete' | 'coach' | 'program_owner';
+  programId: string | null;
+  teamName: string | null;
+  teamSubtitle: string | null;
+  coachingMode: CoachingMode;
+  athletes: Array<{
+    id: string;
+    displayName: string;
+    trainingGroup: string;
+    gradYear?: number | null;
+  }>;
+}
 
 interface AuthViewProps {
   mode: 'sign_in' | 'claim_profile' | 'demo_only';
   athletes: Athlete[];
   userProfile: UserProfile | null;
+  teamSettings?: TeamSettings;
+  demoProgramId?: string;
+  demoWorkspaces?: Array<{ programId: string; label: string; badge: string }>;
+  onSwitchDemoProgram?: (programId: string) => void;
   onClaimSuccess: () => Promise<void>;
-  onSelectDemoMode: (role: 'athlete' | 'coach', athleteId: string) => void;
+  onSelectDemoMode: (role: 'athlete' | 'coach', athleteId: string, programId?: string) => void;
   onSignOut?: () => Promise<void>;
+}
+
+function isMissingPreviewRpc(err: unknown): boolean {
+  const msg =
+    err && typeof err === 'object' && 'message' in err
+      ? String((err as { message: unknown }).message)
+      : '';
+  return (
+    msg.includes('preview_invite_code') ||
+    msg.includes('PGRST202') ||
+    msg.includes('Could not find the function')
+  );
 }
 
 export function AuthView({
   mode,
   athletes,
   userProfile,
+  teamSettings = DEFAULT_TEAM_SETTINGS,
+  demoProgramId = 'cathedral',
+  demoWorkspaces,
+  onSwitchDemoProgram,
   onClaimSuccess,
   onSelectDemoMode,
   onSignOut,
@@ -27,8 +64,13 @@ export function AuthView({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [inviteCode, setInviteCode] = useState('');
+  const [invitePreview, setInvitePreview] = useState<InvitePreview | null>(null);
+  const [previewLegacyMode, setPreviewLegacyMode] = useState(false);
   const [selectedAthleteId, setSelectedAthleteId] = useState(athletes[0]?.id ?? '');
   const [athleteSearch, setAthleteSearch] = useState('');
+  const [programName, setProgramName] = useState('');
+  const [newCoachingMode, setNewCoachingMode] = useState<CoachingMode>('high_school');
+  const [coachName, setCoachName] = useState(userProfile?.displayName ?? '');
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -43,7 +85,6 @@ export function AuthView({
       options: {
         redirectTo: typeof window !== 'undefined' ? window.location.origin + window.location.pathname : undefined,
         queryParams: {
-          hd: 'gocathedral.com',
           prompt: 'select_account',
         },
       },
@@ -80,6 +121,38 @@ export function AuthView({
     }
   };
 
+  const handleCheckInviteCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const sb = getSupabaseClient();
+    if (!sb) return;
+    setBusy(true);
+    setErrorMsg(null);
+    setPreviewLegacyMode(false);
+    try {
+      const { data, error } = await sb.rpc('preview_invite_code', {
+        p_invite_code: inviteCode.trim(),
+      });
+      if (error) {
+        if (isMissingPreviewRpc(error)) {
+          setPreviewLegacyMode(true);
+          return;
+        }
+        throw error;
+      }
+      const preview = data as InvitePreview;
+      setInvitePreview(preview);
+      if (preview.athletes?.length > 0) {
+        setSelectedAthleteId(preview.athletes[0].id);
+      } else {
+        setSelectedAthleteId('');
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to verify invite code');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleClaimProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     const sb = getSupabaseClient();
@@ -87,34 +160,45 @@ export function AuthView({
     setBusy(true);
     setErrorMsg(null);
     try {
-      const { error } = await sb.rpc('claim_athlete_profile', {
-        p_invite_code: inviteCode.trim(),
-        p_athlete_id: selectedAthleteId || null,
-      });
-      if (error) throw error;
+      if (invitePreview?.targetRole === 'program_owner') {
+        const { error } = await sb.rpc('claim_athlete_profile', {
+          p_invite_code: inviteCode.trim(),
+          p_athlete_id: null,
+          p_program_name: programName.trim() || 'My Distance Coaching',
+          p_coaching_mode: newCoachingMode,
+          p_coach_name: coachName.trim() || userProfile?.displayName || 'Coach',
+        });
+        if (error) throw error;
+      } else {
+        const { error } = await sb.rpc('claim_athlete_profile', {
+          p_invite_code: inviteCode.trim(),
+          p_athlete_id: selectedAthleteId || null,
+        });
+        if (error) throw error;
+      }
       await onClaimSuccess();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to link roster profile');
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to link account');
     } finally {
       setBusy(false);
     }
   };
 
-  const filteredAthletes = athletes.filter((a) =>
+  const previewAthletes = invitePreview ? invitePreview.athletes : athletes;
+  const filteredAthletes = previewAthletes.filter((a) =>
     a.displayName.toLowerCase().includes(athleteSearch.toLowerCase().trim())
   );
+  const isAdultDemo = teamSettings.coachingMode === 'adult';
 
   return (
     <div className="min-h-screen flex items-center justify-center p-4 bg-[var(--bg-canvas)]">
       <div className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-xl overflow-hidden">
-        <div className="bg-[#0B1D3A] text-white px-6 py-6 border-b-4 border-[#C8A951]">
+        <div className="bg-[var(--brand-primary)] text-[var(--brand-on-primary)] px-6 py-6 border-b-4 border-[var(--brand-accent)]">
           <div className="flex items-center gap-3">
-            <div className="h-11 w-11 rounded-xl bg-[#C8A951]/20 border border-[#C8A951] flex items-center justify-center">
-              <Award className="w-6 h-6 text-[#C8A951]" />
-            </div>
+            <TeamLogo settings={teamSettings} size="md" />
             <div>
-              <h1 className="text-lg font-bold tracking-tight">Cathedral Distance Hub</h1>
-              <p className="text-xs text-slate-300">Irish Cross Country &amp; Distance Track</p>
+              <h1 className="text-lg font-bold tracking-tight">{teamSettings.teamName}</h1>
+              <p className="text-xs opacity-80">{teamSettings.teamSubtitle}</p>
             </div>
           </div>
         </div>
@@ -122,7 +206,7 @@ export function AuthView({
         <div className="p-6 space-y-5">
           {mode === 'demo_only' || !isSupabaseConfigured ? (
             <div className="space-y-4">
-              <div className="rounded-xl bg-[var(--gold-soft)] border border-[#C8A951]/40 p-3.5 text-sm">
+              <div className="rounded-xl bg-[var(--gold-soft)] border border-[var(--brand-accent)]/40 p-3.5 text-sm">
                 <p className="font-semibold text-[var(--text-primary)]">
                   Local Demo Preview Mode
                 </p>
@@ -132,114 +216,269 @@ export function AuthView({
                 </p>
               </div>
 
+              {demoWorkspaces && demoWorkspaces.length > 1 && onSwitchDemoProgram && (
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                    Isolated Demo Program Workspace
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {demoWorkspaces.map((ws) => {
+                      const active = ws.programId === demoProgramId;
+                      return (
+                        <button
+                          key={ws.programId}
+                          type="button"
+                          onClick={() => onSwitchDemoProgram(ws.programId)}
+                          className={`p-2.5 rounded-xl border text-left transition ${
+                            active
+                              ? 'border-[var(--brand-accent)] bg-[var(--gold-soft)]'
+                              : 'border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)]/60'
+                          }`}
+                        >
+                          <p className="text-xs font-bold text-[var(--text-primary)] truncate">
+                            {ws.label}
+                          </p>
+                          <p className="text-[10px] font-semibold text-[var(--text-secondary)]">
+                            {ws.badge}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               <div className="space-y-2">
                 <label className="block text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
-                  Preview As Demo Athlete
+                  {isAdultDemo ? 'Preview As Demo Runner' : 'Preview As Demo Athlete'}
                 </label>
                 <div className="grid grid-cols-1 gap-2">
-                  {athletes.slice(0, 3).map((a) => (
+                  {athletes.slice(0, 3).map((a) => {
+                    const pill = getBandPillProps(a.trainingGroup, teamSettings.trainingBands);
+                    return (
                     <button
                       key={a.id}
                       type="button"
-                      onClick={() => onSelectDemoMode('athlete', a.id)}
-                      className="flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[#C8A951] text-left transition"
+                      onClick={() => onSelectDemoMode('athlete', a.id, demoProgramId)}
+                      className="flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-left transition"
                     >
                       <span className="flex items-center gap-2 font-medium text-sm">
-                        <UserCheck className="w-4 h-4 text-[#0B1D3A] dark:text-[#C8A951]" />
+                        <UserCheck className="w-4 h-4 text-[var(--brand-primary)] dark:text-[var(--brand-accent)]" />
                         {a.displayName}
                       </span>
                       <span
-                        className={`text-xs font-bold px-2 py-0.5 rounded-full border ${getGroupPillClasses(
-                          a.trainingGroup
-                        )}`}
+                        style={pill.style}
+                        className={`text-xs font-bold px-2 py-0.5 rounded-full border ${pill.className}`}
                       >
-                        {a.trainingGroup} Group
+                        {getBandDisplayName(a.trainingGroup, teamSettings.trainingBands)}
+                        {isAdultDemo ? '' : ' Group'}
                       </span>
                     </button>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
 
               <button
                 type="button"
-                onClick={() => onSelectDemoMode('coach', athletes[0]?.id ?? 'ATH-DEMO-01')}
-                className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#0B1D3A] text-white font-semibold text-sm hover:opacity-95 transition"
+                onClick={() =>
+                  onSelectDemoMode('coach', athletes[0]?.id ?? 'ATH-DEMO-01', demoProgramId)
+                }
+                className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] font-semibold text-sm hover:opacity-95 transition"
               >
-                <ShieldCheck className="w-4 h-4 text-[#C8A951]" />
-                Enter Coach Command (Demo)
+                <ShieldCheck className="w-4 h-4 text-[var(--brand-accent)]" />
+                Enter Coach Command ({teamSettings.teamName})
               </button>
             </div>
           ) : mode === 'claim_profile' ? (
-            <form onSubmit={handleClaimProfile} className="space-y-4">
+            <div className="space-y-4">
               <div className="rounded-xl bg-[var(--blue-soft)] p-3.5 text-sm">
                 <p className="font-semibold flex items-center gap-1.5">
                   <Users className="w-4 h-4 text-[var(--blue)]" />
-                  Finish Linking Your Cathedral Profile
+                  Finish Setting Up Your Account
                 </p>
                 <p className="text-xs text-[var(--text-secondary)] mt-1">
-                  Signed in as <strong>{userProfile?.email}</strong>. Enter your team invite code
-                  and pick your name from the roster so we load your paces and log sheet.
+                  Signed in as <strong>{userProfile?.email}</strong>. Enter an Athlete Invite Code
+                  to join a coach’s roster, or a Coach Setup Code to create your own fenced program.
                 </p>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
-                  Team Invite Code
-                </label>
-                <div className="relative">
-                  <KeyRound className="w-4 h-4 absolute left-3 top-3 text-[var(--text-muted)]" />
-                  <input
-                    type="text"
-                    required
-                    value={inviteCode}
-                    onChange={(e) => setInviteCode(e.target.value)}
-                    placeholder="e.g. IRISH-XC-2027"
-                    className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm focus:outline-none focus:ring-2 focus:ring-[#C8A951]"
-                  />
-                </div>
-              </div>
+              {!invitePreview && !previewLegacyMode ? (
+                <form onSubmit={handleCheckInviteCode} className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+                      Invite or Coach Setup Code
+                    </label>
+                    <div className="relative">
+                      <KeyRound className="w-4 h-4 absolute left-3 top-3 text-[var(--text-muted)]" />
+                      <input
+                        type="text"
+                        required
+                        value={inviteCode}
+                        onChange={(e) => setInviteCode(e.target.value)}
+                        placeholder="e.g. IRISH-XC-2027 or COACH-SETUP-01"
+                        className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm focus:outline-none focus:ring-2 focus:ring-[var(--brand-accent)]"
+                      />
+                    </div>
+                  </div>
 
-              {athletes.length > 0 && (
-                <div className="space-y-2">
-                  <label className="block text-xs font-semibold text-[var(--text-secondary)]">
-                    Select Your Roster Name
-                  </label>
-                  <input
-                    type="text"
-                    value={athleteSearch}
-                    onChange={(e) => setAthleteSearch(e.target.value)}
-                    placeholder="Search first or last name..."
-                    className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm"
-                  />
-                  <select
-                    value={selectedAthleteId}
-                    onChange={(e) => setSelectedAthleteId(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm"
+                  {errorMsg && (
+                    <p className="text-xs text-[var(--rose)] bg-[var(--rose-soft)] p-2.5 rounded-lg">
+                      {errorMsg}
+                    </p>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={busy || !inviteCode.trim()}
+                    className="w-full py-2.5 px-4 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] font-semibold text-sm disabled:opacity-60"
                   >
-                    <option value="">-- Choose Athlete (leave blank for Coach code) --</option>
-                    {filteredAthletes.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.displayName} ({a.trainingGroup}
-                        {a.gradYear ? ` • '${String(a.gradYear).slice(-2)}` : ''})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
+                    {busy ? 'Checking code...' : 'Continue with Code'}
+                  </button>
+                </form>
+              ) : (
+                <form onSubmit={handleClaimProfile} className="space-y-4">
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs">
+                    <span>
+                      Code: <strong className="font-mono">{inviteCode.trim().toUpperCase()}</strong>
+                      {invitePreview?.teamName ? ` • ${invitePreview.teamName}` : ''}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInvitePreview(null);
+                        setPreviewLegacyMode(false);
+                        setErrorMsg(null);
+                      }}
+                      className="font-semibold text-[var(--brand-accent)] hover:underline"
+                    >
+                      Change code
+                    </button>
+                  </div>
 
-              {errorMsg && (
-                <p className="text-xs text-[var(--rose)] bg-[var(--rose-soft)] p-2.5 rounded-lg">
-                  {errorMsg}
-                </p>
-              )}
+                  {invitePreview?.targetRole === 'program_owner' ? (
+                    <div className="space-y-3 rounded-xl border border-[var(--brand-accent)]/40 bg-[var(--gold-soft)] p-3.5">
+                      <p className="text-xs font-bold flex items-center gap-1.5 text-[var(--text-primary)]">
+                        <Building2 className="w-4 h-4 text-[var(--brand-accent)]" />
+                        Create Your Coaching Workspace
+                      </p>
+                      <div>
+                        <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+                          Team / Coaching Business Name
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={programName}
+                          onChange={(e) => setProgramName(e.target.value)}
+                          placeholder="e.g. Summit Endurance Coaching or Northview HS XC"
+                          className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+                          Your Display Name
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={coachName}
+                          onChange={(e) => setCoachName(e.target.value)}
+                          placeholder="Coach Name"
+                          className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+                          Coaching Mode
+                        </label>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setNewCoachingMode('high_school')}
+                            className={`px-3 py-2 rounded-xl border text-xs font-bold transition ${
+                              newCoachingMode === 'high_school'
+                                ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-[var(--brand-primary)]'
+                                : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
+                            }`}
+                          >
+                            High School Team
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setNewCoachingMode('adult')}
+                            className={`px-3 py-2 rounded-xl border text-xs font-bold transition ${
+                              newCoachingMode === 'adult'
+                                ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-[var(--brand-primary)]'
+                                : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
+                            }`}
+                          >
+                            Adult / Private 1-on-1
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ) : invitePreview?.targetRole === 'coach' ? (
+                    <div className="rounded-xl bg-[var(--emerald-soft)] p-3 text-xs text-[var(--text-primary)]">
+                      Staff invite verified for <strong>{invitePreview.teamName}</strong>. Click
+                      below to join as a coach in this workspace.
+                    </div>
+                  ) : (
+                    previewAthletes.length > 0 && (
+                      <div className="space-y-2">
+                        <label className="block text-xs font-semibold text-[var(--text-secondary)]">
+                          {invitePreview?.coachingMode === 'adult'
+                            ? 'Select Your Runner Profile'
+                            : 'Select Your Roster Name'}
+                        </label>
+                        <input
+                          type="text"
+                          value={athleteSearch}
+                          onChange={(e) => setAthleteSearch(e.target.value)}
+                          placeholder="Search first or last name..."
+                          className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm"
+                        />
+                        <select
+                          value={selectedAthleteId}
+                          onChange={(e) => setSelectedAthleteId(e.target.value)}
+                          required={!previewLegacyMode}
+                          className="w-full px-3 py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm"
+                        >
+                          <option value="">
+                            {previewLegacyMode
+                              ? '-- Choose Athlete (leave blank for Coach code) --'
+                              : '-- Choose your name --'}
+                          </option>
+                          {filteredAthletes.map((a) => (
+                            <option key={a.id} value={a.id}>
+                              {a.displayName} ({getBandDisplayName(a.trainingGroup, teamSettings.trainingBands)}
+                              {a.gradYear ? ` • '${String(a.gradYear).slice(-2)}` : ''})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )
+                  )}
 
-              <button
-                type="submit"
-                disabled={busy}
-                className="w-full py-2.5 px-4 rounded-xl bg-[#0B1D3A] text-white font-semibold text-sm disabled:opacity-60"
-              >
-                {busy ? 'Linking...' : 'Link Roster Profile'}
-              </button>
+                  {errorMsg && (
+                    <p className="text-xs text-[var(--rose)] bg-[var(--rose-soft)] p-2.5 rounded-lg">
+                      {errorMsg}
+                    </p>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="w-full py-2.5 px-4 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] font-semibold text-sm disabled:opacity-60"
+                  >
+                    {busy
+                      ? 'Saving...'
+                      : invitePreview?.targetRole === 'program_owner'
+                        ? 'Create Program Workspace'
+                        : 'Finish Setup'}
+                  </button>
+                </form>
+              )}
 
               {onSignOut && (
                 <button
@@ -247,20 +486,20 @@ export function AuthView({
                   onClick={onSignOut}
                   className="w-full py-2 text-xs text-[var(--text-muted)] hover:underline"
                 >
-                  Sign out and switch Google account
+                  Sign out and switch account
                 </button>
               )}
-            </form>
+            </div>
           ) : (
             <div className="space-y-4">
               <button
                 type="button"
                 disabled={busy}
                 onClick={handleGoogleLogin}
-                className="w-full flex items-center justify-center gap-2.5 py-3 px-4 rounded-xl bg-[#0B1D3A] text-white font-semibold text-sm hover:opacity-95 disabled:opacity-60 transition shadow-sm"
+                className="w-full flex items-center justify-center gap-2.5 py-3 px-4 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] font-semibold text-sm hover:opacity-95 disabled:opacity-60 transition shadow-sm"
               >
-                <LogIn className="w-4 h-4 text-[#C8A951]" />
-                Continue with Cathedral Google (@gocathedral.com)
+                <LogIn className="w-4 h-4 text-[var(--brand-accent)]" />
+                Continue with Google
               </button>
 
               <div className="relative flex py-1 items-center">
@@ -270,7 +509,7 @@ export function AuthView({
                   onClick={() => setShowEmailForm((v) => !v)}
                   className="flex-shrink mx-3 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 >
-                  {showEmailForm ? 'Hide email sign-in' : 'Coaches / non-Cathedral email sign-in'}
+                  {showEmailForm ? 'Hide email sign-in' : 'Sign in or create account with email'}
                 </button>
                 <div className="flex-grow border-t border-[var(--border-subtle)]" />
               </div>
@@ -309,7 +548,7 @@ export function AuthView({
                   <button
                     type="submit"
                     disabled={busy}
-                    className="w-full py-2.5 px-4 rounded-xl border border-[#0B1D3A] text-[var(--text-primary)] font-semibold text-sm hover:bg-[var(--bg-surface)]"
+                    className="w-full py-2.5 px-4 rounded-xl border border-[var(--brand-primary)] text-[var(--text-primary)] font-semibold text-sm hover:bg-[var(--bg-surface)]"
                   >
                     {busy ? 'Please wait...' : isSignUp ? 'Create Email Account' : 'Sign In with Email'}
                   </button>

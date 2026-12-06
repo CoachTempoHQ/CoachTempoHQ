@@ -70,9 +70,9 @@ export function RoutineDrawer({ routine, stridesOverride, onClose }: RoutineDraw
         className="w-full max-w-lg max-h-[85vh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-[var(--bg-card)] border border-[var(--border-subtle)] shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-4 bg-[#0B1D3A] text-white border-b-2 border-[#C8A951]">
+        <div className="flex items-center justify-between px-5 py-4 bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-b-2 border-[var(--brand-accent)]">
           <div>
-            <span className="text-[11px] uppercase tracking-wider text-[#C8A951] font-semibold">
+            <span className="text-[11px] uppercase tracking-wider text-[var(--brand-accent)] font-semibold">
               {routine.category} Routine
             </span>
             <h3 className="text-base font-bold">{routine.name}</h3>
@@ -95,7 +95,7 @@ export function RoutineDrawer({ routine, stridesOverride, onClose }: RoutineDraw
         </div>
 
         {stridesOverride && (
-          <div className="mx-5 mt-3 p-3 rounded-xl bg-[var(--gold-soft)] border border-[#C8A951]/40 text-xs font-medium">
+          <div className="mx-5 mt-3 p-3 rounded-xl bg-[var(--gold-soft)] border border-[var(--brand-accent)]/40 text-xs font-medium">
             This week&apos;s prescription: <strong>{stridesOverride}</strong>
           </div>
         )}
@@ -144,7 +144,7 @@ export function RoutineDrawer({ routine, stridesOverride, onClose }: RoutineDraw
                         onClick={() => handleTimerToggle(ex.id, timedSec)}
                         className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold tabular-nums border ${
                           isThisTimer && activeTimer.running
-                            ? 'bg-[#C8A951] text-[#0B1D3A] border-[#C8A951]'
+                            ? 'bg-[var(--brand-accent)] text-[var(--brand-on-accent)] border-[var(--brand-accent)]'
                             : 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-primary)]'
                         }`}
                       >
@@ -153,7 +153,7 @@ export function RoutineDrawer({ routine, stridesOverride, onClose }: RoutineDraw
                         ) : isThisTimer ? (
                           <Play className="w-3 h-3" />
                         ) : (
-                          <Timer className="w-3 h-3 text-[#C8A951]" />
+                          <Timer className="w-3 h-3 text-[var(--brand-accent)]" />
                         )}
                         {remaining}s
                       </button>
@@ -187,7 +187,7 @@ export function RoutineDrawer({ routine, stridesOverride, onClose }: RoutineDraw
           <button
             type="button"
             onClick={onClose}
-            className="w-full py-2.5 rounded-xl bg-[#0B1D3A] text-white font-semibold text-sm"
+            className="w-full py-2.5 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] font-semibold text-sm"
           >
             Done
           </button>

@@ -18,6 +18,8 @@ import type {
   Season,
   TeamEvent,
   TeamInviteCode,
+  TeamSettings,
+  TrainingBand,
   TrainingGroup,
   UserProfile,
   VdotEntry,
@@ -28,12 +30,41 @@ import type {
 import {
   loadCachedBundle,
   loadSyncQueue,
+  loadTeamSettings,
   saveCachedBundle,
   saveLastSyncedAt,
   saveSyncQueue,
+  saveTeamSettings,
   type SyncOp,
 } from './storage';
+import { sanitizeTeamSettings } from './teamSettings';
 import { getSupabaseClient } from './supabase';
+
+function isMissingTableError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const obj = err as { code?: unknown; message?: unknown; details?: unknown };
+  const code = typeof obj.code === 'string' ? obj.code : '';
+  const msg = typeof obj.message === 'string' ? obj.message.toLowerCase() : '';
+  return (
+    code === '42P01' ||
+    code === 'PGRST205' ||
+    (msg.includes('team_settings') &&
+      (msg.includes('does not exist') || msg.includes('could not find')))
+  );
+}
+
+function isMissingColumnError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const obj = err as { code?: unknown; message?: unknown };
+  const code = typeof obj.code === 'string' ? obj.code : '';
+  const msg = typeof obj.message === 'string' ? obj.message.toLowerCase() : '';
+  return (
+    code === '42703' ||
+    code === 'PGRST204' ||
+    (msg.includes('column') &&
+      (msg.includes('does not exist') || msg.includes('could not find')))
+  );
+}
 
 export type SyncStatus = 'offline' | 'signed_out' | 'syncing' | 'synced' | 'error';
 
@@ -74,11 +105,17 @@ export function enqueueSyncOp(op: Omit<SyncOp, 'id' | 'enqueuedAt'>): SyncOp[] {
     if (existing.type === 'update_athlete' && nextOp.type === 'update_athlete') {
       return existing.payload.id !== nextOp.payload.id;
     }
+    if (existing.type === 'upsert_athlete' && nextOp.type === 'upsert_athlete') {
+      return existing.payload.id !== nextOp.payload.id;
+    }
     if (existing.type === 'upsert_plan_template' && nextOp.type === 'upsert_plan_template') {
       return existing.payload.id !== nextOp.payload.id;
     }
     if (existing.type === 'upsert_invite_code' && nextOp.type === 'upsert_invite_code') {
       return existing.payload.code !== nextOp.payload.code;
+    }
+    if (existing.type === 'upsert_team_settings' && nextOp.type === 'upsert_team_settings') {
+      return false;
     }
     return true;
   });
@@ -106,7 +143,7 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
 
   if (op.type === 'upsert_workout_log') {
     const l = op.payload;
-    const { error } = await sb.from('workout_logs').upsert({
+    const baseLog = {
       id: l.id,
       log_date: l.logDate,
       season_id: l.seasonId,
@@ -127,8 +164,24 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
       external_activity_id: l.externalActivityId,
       check_in_pending: l.checkInPending,
       updated_at: l.updatedAt,
-    });
-    if (error) throw error;
+    };
+    const fullLog = {
+      ...baseLog,
+      ...(l.programId ? { program_id: l.programId } : {}),
+    };
+    const { error } = await sb
+      .from('workout_logs')
+      .upsert(fullLog, { onConflict: 'id' });
+    if (error) {
+      if (isMissingColumnError(error)) {
+        const { error: retryErr } = await sb
+          .from('workout_logs')
+          .upsert(baseLog, { onConflict: 'id' });
+        if (retryErr) throw retryErr;
+        return;
+      }
+      throw error;
+    }
     return;
   }
 
@@ -162,52 +215,81 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
 
   if (op.type === 'upsert_workout') {
     const w = op.payload;
-    const { error } = await sb.from('workouts').upsert(
-      {
-        id: w.id,
-        workout_date: w.workoutDate,
-        season_id: w.seasonId,
-        week_num: w.weekNum,
-        phase: w.phase,
-        practice_time: w.practiceTime,
-        location: w.location,
-        is_oyo: w.isOyo,
-        workout_category: w.workoutCategory,
-        primary_pace_zone: w.primaryPaceZone,
-        rep_distance_m: w.repDistanceM,
-        group_prescriptions: w.groupPrescriptions,
-        structured_steps: w.structuredSteps,
-        strides_rx: w.stridesRx,
-        routines: w.routines,
-        custom_athlete_paces: w.customAthletePaces,
-        coach_notes: w.coachNotes,
-      },
-      { onConflict: 'id' }
-    );
-    if (error) throw error;
+    const baseRow = {
+      id: w.id,
+      workout_date: w.workoutDate,
+      season_id: w.seasonId,
+      week_num: w.weekNum,
+      phase: w.phase,
+      practice_time: w.practiceTime,
+      location: w.location,
+      is_oyo: w.isOyo,
+      workout_category: w.workoutCategory,
+      primary_pace_zone: w.primaryPaceZone,
+      rep_distance_m: w.repDistanceM,
+      group_prescriptions: w.groupPrescriptions,
+      structured_steps: w.structuredSteps,
+      strides_rx: w.stridesRx,
+      routines: w.routines,
+      custom_athlete_paces: w.customAthletePaces,
+      coach_notes: w.coachNotes,
+    };
+    const extendedRow = {
+      ...baseRow,
+      athlete_id: w.athleteId ?? null,
+      ...(w.programId ? { program_id: w.programId } : {}),
+    };
+
+    const { error } = await sb.from('workouts').upsert(extendedRow, { onConflict: 'id' });
+    if (error) {
+      if (isMissingColumnError(error)) {
+        if (!w.athleteId) {
+          const { error: retryErr } = await sb
+            .from('workouts')
+            .upsert(baseRow, { onConflict: 'id' });
+          if (retryErr) throw retryErr;
+        }
+        return;
+      }
+      throw error;
+    }
     return;
   }
 
   if (op.type === 'upsert_event') {
     const e = op.payload;
-    const { error } = await sb.from('events').upsert(
-      {
-        id: e.id,
-        season_id: e.seasonId,
-        event_date: e.eventDate,
-        event_type: e.eventType,
-        title: e.title,
-        location: e.location,
-        bus_time: e.busTime,
-        race_schedule: e.raceSchedule,
-        is_indoor: e.isIndoor,
-        events_offered: e.eventsOffered,
-        relay_rosters: e.relayRosters,
-        notes: e.notes,
-      },
-      { onConflict: 'id' }
-    );
-    if (error) throw error;
+    const baseEventRow = {
+      id: e.id,
+      season_id: e.seasonId,
+      event_date: e.eventDate,
+      event_type: e.eventType,
+      title: e.title,
+      location: e.location,
+      bus_time: e.busTime,
+      race_schedule: e.raceSchedule,
+      is_indoor: e.isIndoor,
+      events_offered: e.eventsOffered,
+      relay_rosters: e.relayRosters,
+      notes: e.notes,
+    };
+    const fullEventRow = {
+      ...baseEventRow,
+      athlete_id: e.athleteId ?? null,
+      race_distance: e.raceDistance ?? '',
+      goal_time: e.goalTime ?? '',
+      ...(e.programId ? { program_id: e.programId } : {}),
+    };
+    const { error } = await sb.from('events').upsert(fullEventRow, { onConflict: 'id' });
+    if (error) {
+      if (isMissingColumnError(error)) {
+        const { error: retryErr } = await sb
+          .from('events')
+          .upsert(baseEventRow, { onConflict: 'id' });
+        if (retryErr) throw retryErr;
+        return;
+      }
+      throw error;
+    }
     return;
   }
 
@@ -233,7 +315,7 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
 
   if (op.type === 'upsert_results_batch') {
     if (op.payload.length === 0) return;
-    const rows = op.payload.map((r) => ({
+    const baseRows = op.payload.map((r) => ({
       id: r.id,
       race_date: r.raceDate,
       season_id: r.seasonId,
@@ -249,8 +331,20 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
       count_for_vdot: r.countForVdot,
       notes: r.notes,
     }));
-    const { error } = await sb.from('results').upsert(rows, { onConflict: 'id' });
-    if (error) throw error;
+    const fullRows = op.payload.map((r, i) =>
+      r.programId ? { ...baseRows[i], program_id: r.programId } : baseRows[i]
+    );
+    const { error } = await sb.from('results').upsert(fullRows, { onConflict: 'id' });
+    if (error) {
+      if (isMissingColumnError(error)) {
+        const { error: retryErr } = await sb
+          .from('results')
+          .upsert(baseRows, { onConflict: 'id' });
+        if (retryErr) throw retryErr;
+        return;
+      }
+      throw error;
+    }
     return;
   }
 
@@ -269,37 +363,110 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
     return;
   }
 
+  if (op.type === 'upsert_athlete') {
+    const a = op.payload;
+    const baseAth = {
+      id: a.id,
+      first_name: a.firstName,
+      last_name: a.lastName,
+      display_name: a.displayName,
+      aliases: a.aliases,
+      grad_year: a.gradYear,
+      gender: a.gender,
+      training_group: a.trainingGroup,
+      postseason_group: a.postseasonGroup,
+      manual_vdot: a.manualVdot,
+      is_active: a.isActive,
+    };
+    const fullAth = a.programId ? { ...baseAth, program_id: a.programId } : baseAth;
+    const { error } = await sb.from('athletes').upsert(fullAth, { onConflict: 'id' });
+    if (error) {
+      if (isMissingColumnError(error)) {
+        const { error: retryErr } = await sb
+          .from('athletes')
+          .upsert(baseAth, { onConflict: 'id' });
+        if (retryErr) throw retryErr;
+        return;
+      }
+      throw error;
+    }
+    return;
+  }
+
   if (op.type === 'upsert_plan_template') {
     const t = op.payload;
-    const { error } = await sb.from('plan_templates').upsert(
-      {
-        id: t.id,
-        name: t.name,
-        sport: t.sport,
-        duration_weeks: t.durationWeeks,
-        days: t.days,
-      },
-      { onConflict: 'id' }
-    );
-    if (error) throw error;
+    const baseTpl = {
+      id: t.id,
+      name: t.name,
+      sport: t.sport,
+      duration_weeks: t.durationWeeks,
+      days: t.days,
+    };
+    const fullTpl = t.programId ? { ...baseTpl, program_id: t.programId } : baseTpl;
+    const { error } = await sb.from('plan_templates').upsert(fullTpl, { onConflict: 'id' });
+    if (error) {
+      if (isMissingColumnError(error)) {
+        const { error: retryErr } = await sb
+          .from('plan_templates')
+          .upsert(baseTpl, { onConflict: 'id' });
+        if (retryErr) throw retryErr;
+        return;
+      }
+      throw error;
+    }
     return;
   }
 
   if (op.type === 'upsert_invite_code') {
     const c = op.payload;
-    const { error } = await sb.from('team_invite_codes').upsert(
-      {
-        code: c.code,
-        target_role: c.targetRole,
-        season_id: c.seasonId,
-        max_uses: c.maxUses,
-        uses_count: c.usesCount,
-        expires_at: c.expiresAt,
-        is_active: c.isActive,
-      },
-      { onConflict: 'code' }
-    );
-    if (error) throw error;
+    const baseCode = {
+      code: c.code,
+      target_role: c.targetRole,
+      season_id: c.seasonId,
+      max_uses: c.maxUses,
+      uses_count: c.usesCount,
+      expires_at: c.expiresAt,
+      is_active: c.isActive,
+    };
+    const fullCode = c.programId ? { ...baseCode, program_id: c.programId } : baseCode;
+    const { error } = await sb.from('team_invite_codes').upsert(fullCode, { onConflict: 'code' });
+    if (error) {
+      if (isMissingColumnError(error)) {
+        const { error: retryErr } = await sb
+          .from('team_invite_codes')
+          .upsert(baseCode, { onConflict: 'code' });
+        if (retryErr) throw retryErr;
+        return;
+      }
+      throw error;
+    }
+    return;
+  }
+
+  if (op.type === 'upsert_team_settings') {
+    const s = sanitizeTeamSettings(op.payload);
+    const fullSettingsRow = {
+      program_id: s.programId ?? 'cathedral',
+      coaching_mode: s.coachingMode,
+      team_name: s.teamName,
+      team_subtitle: s.teamSubtitle,
+      primary_color: s.primaryColor,
+      accent_color: s.accentColor,
+      logo_type: s.logoType,
+      logo_icon: s.logoIcon,
+      logo_data_url: s.logoDataUrl,
+      training_bands: s.trainingBands,
+      updated_at: s.updatedAt ?? new Date().toISOString(),
+    };
+    const { error } = await sb
+      .from('team_settings')
+      .upsert(fullSettingsRow, { onConflict: 'program_id' });
+    if (error && !isMissingTableError(error)) {
+      if (isMissingColumnError(error)) {
+        return;
+      }
+      throw error;
+    }
   }
 }
 
@@ -360,6 +527,7 @@ export async function pullCloudDataset(userId: string): Promise<{
     logsRes,
     eventsRes,
     rsvpsRes,
+    teamSettingsRes,
   ] = await Promise.all([
     sb.from('user_profiles').select('*').eq('user_id', userId).maybeSingle(),
     sb.from('seasons').select('*').order('start_date', { ascending: false }),
@@ -372,6 +540,7 @@ export async function pullCloudDataset(userId: string): Promise<{
     sb.from('workout_logs').select('*').order('log_date', { ascending: false }),
     sb.from('events').select('*').order('event_date', { ascending: true }),
     sb.from('event_rsvps').select('*'),
+    sb.from('team_settings').select('*').limit(1).maybeSingle(),
   ]);
 
   if (profileRes.error) throw profileRes.error;
@@ -385,6 +554,9 @@ export async function pullCloudDataset(userId: string): Promise<{
   if (logsRes.error) throw logsRes.error;
   if (eventsRes.error) throw eventsRes.error;
   if (rsvpsRes.error) throw rsvpsRes.error;
+  if (teamSettingsRes.error && !isMissingTableError(teamSettingsRes.error)) {
+    throw teamSettingsRes.error;
+  }
 
   const pRow = profileRes.data;
   const userProfile: UserProfile | null = pRow
@@ -392,6 +564,7 @@ export async function pullCloudDataset(userId: string): Promise<{
         userId: pRow.user_id,
         email: pRow.email,
         role: pRow.role,
+        programId: pRow.program_id ?? (pRow.athlete_id || pRow.coach_id || pRow.role !== 'athlete' ? 'cathedral' : null),
         athleteId: pRow.athlete_id ?? null,
         coachId: pRow.coach_id ?? null,
         displayName: pRow.display_name ?? '',
@@ -401,8 +574,11 @@ export async function pullCloudDataset(userId: string): Promise<{
       }
     : null;
 
+  const activeProgramId = userProfile?.programId ?? 'cathedral';
+
   const seasons: Season[] = (seasonsRes.data ?? []).map((r) => ({
     id: r.id,
+    programId: r.program_id ?? activeProgramId,
     name: r.name,
     sport: r.sport,
     startDate: String(r.start_date).slice(0, 10),
@@ -418,6 +594,7 @@ export async function pullCloudDataset(userId: string): Promise<{
 
   const coaches: Coach[] = (coachesRes.data ?? []).map((r) => ({
     id: r.id,
+    programId: r.program_id ?? activeProgramId,
     firstName: r.first_name,
     lastName: r.last_name,
     displayName: r.display_name,
@@ -428,6 +605,7 @@ export async function pullCloudDataset(userId: string): Promise<{
 
   const athletes: Athlete[] = (athletesRes.data ?? []).map((r) => ({
     id: r.id,
+    programId: r.program_id ?? activeProgramId,
     firstName: r.first_name,
     lastName: r.last_name,
     displayName: r.display_name,
@@ -479,8 +657,10 @@ export async function pullCloudDataset(userId: string): Promise<{
 
   const workouts: Workout[] = (workoutsRes.data ?? []).map((r) => ({
     id: r.id,
+    programId: r.program_id ?? activeProgramId,
     workoutDate: String(r.workout_date).slice(0, 10),
     seasonId: r.season_id,
+    athleteId: r.athlete_id ?? null,
     weekNum: Number(r.week_num),
     phase: r.phase ?? 'In Season',
     practiceTime: r.practice_time ?? '',
@@ -501,6 +681,7 @@ export async function pullCloudDataset(userId: string): Promise<{
 
   const results: RaceResult[] = (resultsRes.data ?? []).map((r) => ({
     id: r.id,
+    programId: r.program_id ?? activeProgramId,
     raceDate: String(r.race_date).slice(0, 10),
     seasonId: r.season_id,
     meetName: r.meet_name,
@@ -518,6 +699,7 @@ export async function pullCloudDataset(userId: string): Promise<{
 
   const workoutLogs: WorkoutLog[] = (logsRes.data ?? []).map((r) => ({
     id: r.id,
+    programId: r.program_id ?? activeProgramId,
     logDate: String(r.log_date).slice(0, 10),
     seasonId: r.season_id,
     workoutId: r.workout_id ?? null,
@@ -543,10 +725,14 @@ export async function pullCloudDataset(userId: string): Promise<{
 
   const events: TeamEvent[] = (eventsRes.data ?? []).map((r) => ({
     id: r.id,
+    programId: r.program_id ?? activeProgramId,
     seasonId: r.season_id,
+    athleteId: r.athlete_id ?? null,
     eventDate: String(r.event_date).slice(0, 10),
     eventType: r.event_type,
     title: r.title,
+    raceDistance: r.race_distance ?? '',
+    goalTime: r.goal_time ?? '',
     location: r.location ?? '',
     busTime: r.bus_time ?? '',
     raceSchedule: r.race_schedule ?? '',
@@ -581,6 +767,7 @@ export async function pullCloudDataset(userId: string): Promise<{
     if (!tplRes.error && tplRes.data) {
       planTemplates = tplRes.data.map((r) => ({
         id: r.id,
+        programId: r.program_id ?? activeProgramId,
         name: r.name,
         sport: r.sport,
         durationWeeks: Number(r.duration_weeks),
@@ -591,6 +778,7 @@ export async function pullCloudDataset(userId: string): Promise<{
     if (!invRes.error && invRes.data) {
       inviteCodes = invRes.data.map((r) => ({
         code: r.code,
+        programId: r.program_id ?? activeProgramId,
         targetRole: r.target_role,
         seasonId: r.season_id ?? null,
         maxUses: r.max_uses != null ? Number(r.max_uses) : null,
@@ -599,6 +787,37 @@ export async function pullCloudDataset(userId: string): Promise<{
         isActive: Boolean(r.is_active),
       }));
     }
+  }
+
+  let teamSettings: TeamSettings = loadTeamSettings(activeProgramId);
+  if (!teamSettingsRes.error && teamSettingsRes.data) {
+    const sRow = teamSettingsRes.data as {
+      program_id?: string;
+      coaching_mode?: TeamSettings['coachingMode'];
+      team_name?: string;
+      team_subtitle?: string;
+      primary_color?: string;
+      accent_color?: string;
+      logo_type?: 'icon' | 'image';
+      logo_icon?: TeamSettings['logoIcon'];
+      logo_data_url?: string | null;
+      training_bands?: TrainingBand[];
+      updated_at?: string;
+    };
+    teamSettings = sanitizeTeamSettings({
+      programId: sRow.program_id ?? activeProgramId,
+      coachingMode: sRow.coaching_mode,
+      teamName: sRow.team_name,
+      teamSubtitle: sRow.team_subtitle,
+      primaryColor: sRow.primary_color,
+      accentColor: sRow.accent_color,
+      logoType: sRow.logo_type,
+      logoIcon: sRow.logo_icon,
+      logoDataUrl: sRow.logo_data_url ?? null,
+      trainingBands: Array.isArray(sRow.training_bands) ? sRow.training_bands : undefined,
+      updatedAt: sRow.updated_at,
+    });
+    saveTeamSettings(teamSettings);
   }
 
   const dataset: AppDataset = {
@@ -614,6 +833,7 @@ export async function pullCloudDataset(userId: string): Promise<{
     eventRsvps,
     planTemplates,
     inviteCodes,
+    teamSettings,
   };
 
   saveCachedBundle({ dataset, userProfile, savedAt: new Date().toISOString() });
