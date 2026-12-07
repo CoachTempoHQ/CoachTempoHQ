@@ -1,0 +1,224 @@
+import { describe, expect, it } from 'vitest';
+import type { Athlete, Coach, TrainingBand, Workout } from '../types/domain';
+import {
+  filterAthletesByDisciplines,
+  filterBandsByDisciplines,
+  getAthleteDisciplines,
+  getCoachDisciplines,
+  getDefaultEventsForDisciplines,
+  getDefaultWorkoutTypesForDisciplines,
+  mergeScopedWorkoutSave,
+  resolveDisciplineDayDetails,
+  resolveWorkoutTemplate,
+} from './disciplines';
+
+const BANDS: TrainingBand[] = [
+  { id: 'Blue', name: 'Distance Blue', color: '#2563EB', discipline: 'distance', autoCascade: true },
+  { id: 'Red', name: 'Distance Red', color: '#DC2626', discipline: 'distance', autoCascade: true },
+  { id: 'MidD', name: 'Mid-Distance', color: '#0891B2', discipline: 'mid_distance', autoCascade: false },
+  { id: 'ShortSprints', name: 'Short Sprints', color: '#EA580C', discipline: 'sprints', autoCascade: false },
+  { id: 'Hurdles', name: 'Hurdles', color: '#7C3AED', discipline: 'hurdles', autoCascade: false },
+];
+
+const ATHLETES: Athlete[] = [
+  {
+    id: 'A-DIST',
+    firstName: 'Liam',
+    lastName: 'Grant',
+    displayName: 'Liam Grant',
+    aliases: [],
+    gradYear: 2027,
+    gender: 'M',
+    trainingGroup: 'Blue',
+    postseasonGroup: null,
+    manualVdot: 55,
+    isActive: true,
+    disciplines: ['distance'],
+  },
+  {
+    id: 'A-CROSS',
+    firstName: 'Maya',
+    lastName: 'Chen',
+    displayName: 'Maya Chen',
+    aliases: [],
+    gradYear: 2027,
+    gender: 'F',
+    trainingGroup: 'MidD',
+    postseasonGroup: null,
+    manualVdot: 52,
+    isActive: true,
+    disciplines: ['mid_distance', 'distance'],
+  },
+  {
+    id: 'A-SPR',
+    firstName: 'Jalen',
+    lastName: 'Brooks',
+    displayName: 'Jalen Brooks',
+    aliases: [],
+    gradYear: 2028,
+    gender: 'M',
+    trainingGroup: 'ShortSprints',
+    postseasonGroup: null,
+    manualVdot: null,
+    isActive: true,
+  },
+  {
+    id: 'A-HURD',
+    firstName: 'Zoe',
+    lastName: 'Vance',
+    displayName: 'Zoe Vance',
+    aliases: [],
+    gradYear: 2027,
+    gender: 'F',
+    trainingGroup: 'Hurdles',
+    postseasonGroup: null,
+    manualVdot: null,
+    isActive: true,
+    disciplines: ['hurdles', 'sprints'],
+  },
+];
+
+describe('multi-discipline & coach scoping helpers', () => {
+  it('derives events and workout types per enabled discipline cleanly', () => {
+    const distOnlyTypes = getDefaultWorkoutTypesForDisciplines(['distance']);
+    expect(distOnlyTypes.map((t) => t.label)).toContain('Easy / Base Run');
+    expect(distOnlyTypes.map((t) => t.label)).not.toContain('Block Starts / Accel');
+
+    const sprintHurdleTypes = getDefaultWorkoutTypesForDisciplines(['sprints', 'hurdles']);
+    expect(sprintHurdleTypes.map((t) => t.label)).toEqual(
+      expect.arrayContaining(['Block Starts / Accel', 'Max Velocity / Flys', 'Hurdle Rhythm'])
+    );
+
+    const events = getDefaultEventsForDisciplines(['sprints', 'hurdles']);
+    expect(events).toEqual(expect.arrayContaining(['100m', '200m', '400m', '110mH', '300mH']));
+    expect(events).not.toContain('5K');
+  });
+
+  it('scopes coaches, bands, and crossover athletes cleanly by discipline', () => {
+    expect(getAthleteDisciplines(ATHLETES[2], BANDS)).toEqual(['sprints']);
+    expect(getAthleteDisciplines(ATHLETES[1], BANDS)).toEqual(['mid_distance', 'distance']);
+
+    const distCoach: Coach = {
+      id: 'C1',
+      firstName: 'Brian',
+      lastName: 'Gross',
+      displayName: 'Brian Gross',
+      roleTitle: 'Distance Coach',
+      isActive: true,
+      disciplines: ['distance'],
+    };
+    const headCoach: Coach = {
+      id: 'C2',
+      firstName: 'John',
+      lastName: "O'Hara",
+      displayName: "John O'Hara",
+      roleTitle: 'Head Coach',
+      isActive: true,
+      disciplines: ['sprints', 'hurdles', 'mid_distance'],
+    };
+
+    const enabled: ('sprints' | 'hurdles' | 'mid_distance' | 'distance')[] = [
+      'sprints',
+      'hurdles',
+      'mid_distance',
+      'distance',
+    ];
+    const brianScope = getCoachDisciplines(distCoach, enabled);
+    const johnScope = getCoachDisciplines(headCoach, enabled);
+
+    expect(filterBandsByDisciplines(BANDS, brianScope).map((b) => b.id)).toEqual(['Blue', 'Red']);
+    expect(filterBandsByDisciplines(BANDS, johnScope).map((b) => b.id)).toEqual([
+      'MidD',
+      'ShortSprints',
+      'Hurdles',
+    ]);
+
+    // Crossover Mid-D + Distance athlete appears in BOTH Brian's and John's rosters
+    expect(filterAthletesByDisciplines(ATHLETES, brianScope, BANDS).map((a) => a.id)).toEqual([
+      'A-DIST',
+      'A-CROSS',
+    ]);
+    expect(filterAthletesByDisciplines(ATHLETES, johnScope, BANDS).map((a) => a.id)).toEqual([
+      'A-CROSS',
+      'A-SPR',
+      'A-HURD',
+    ]);
+  });
+
+  it('merges scoped same-day workout saves without overwriting other disciplines', () => {
+    const existing: Workout = {
+      id: 'W-1',
+      workoutDate: '2027-04-06',
+      seasonId: 'S1',
+      weekNum: 4,
+      phase: 'In Season',
+      practiceTime: '3:30p',
+      location: 'Fort Harrison',
+      isOyo: false,
+      workoutCategory: 'Easy / Base Run',
+      primaryPaceZone: 'Easy',
+      repDistanceM: null,
+      groupPrescriptions: {
+        Blue: { title: '42 min Easy Run', details: '' },
+        Red: { title: '39 min Easy Run', details: '' },
+      },
+      structuredSteps: [],
+      stridesRx: '4 x 20s',
+      routines: ['Alpha Easy'],
+      customAthletePaces: {},
+      coachNotes: 'Bring water',
+    };
+
+    const johnEdit: Workout = {
+      ...existing,
+      location: 'Cathedral Track',
+      practiceTime: '3:45p',
+      workoutCategory: 'Block Starts / Accel',
+      routines: ['Sprint Warmup'],
+      coachNotes: 'Spikes on turf',
+      groupPrescriptions: {
+        ShortSprints: { title: '4 x 30m @ 98%', details: '4 x 30m @ 98% (3m rest)' },
+        Hurdles: {
+          title: '5 x 3H 3-step',
+          details: '36" height',
+          workoutCategory: 'Hurdle Rhythm',
+        },
+      },
+    };
+
+    const merged = mergeScopedWorkoutSave({
+      existing,
+      edited: johnEdit,
+      scopedBandIds: ['ShortSprints', 'Hurdles'],
+      scopedDisciplines: ['sprints', 'hurdles'],
+      allBands: BANDS,
+    });
+
+    // Preserves Brian's Distance cells AND Fort Harrison details
+    expect(merged.groupPrescriptions.Blue?.title).toBe('42 min Easy Run');
+    expect(merged.groupPrescriptions.ShortSprints?.title).toBe('4 x 30m @ 98%');
+    expect(merged.groupPrescriptions.Hurdles?.workoutCategory).toBe('Hurdle Rhythm');
+    expect(resolveDisciplineDayDetails(merged, 'distance').location).toBe('Fort Harrison');
+    expect(resolveDisciplineDayDetails(merged, 'sprints').location).toBe('Cathedral Track');
+    expect(resolveDisciplineDayDetails(merged, 'hurdles').workoutCategory).toBe(
+      'Block Starts / Accel'
+    );
+  });
+
+  it('resolves workout input templates for built-in and custom tenant categories', () => {
+    expect(resolveWorkoutTemplate('Block Starts / Accel')).toBe('reps_sets');
+    expect(resolveWorkoutTemplate('Hurdle Rhythm')).toBe('freeform');
+    expect(
+      resolveWorkoutTemplate('Wicket Runs', [
+        {
+          id: 'custom-wickets',
+          label: 'Wicket Runs',
+          template: 'freeform',
+          enabled: true,
+          disciplines: ['sprints'],
+          isCustom: true,
+        },
+      ])
+    ).toBe('freeform');
+  });
+});

@@ -5,12 +5,36 @@ export type AnyTrainingGroup = TrainingGroup | PostseasonGroup;
 export type TeamLogoIconId = 'Award' | 'Flame' | 'Shield' | 'Trophy' | 'Zap' | 'Compass' | 'Star';
 export type CoachingMode = 'high_school' | 'adult';
 
+export type DisciplineId = 'sprints' | 'hurdles' | 'mid_distance' | 'distance';
+export type WorkoutInputTemplate =
+  | 'duration'
+  | 'wu_main_cd'
+  | 'reps_sets'
+  | 'freeform'
+  | 'recovery'
+  | 'race'
+  | 'off';
+
+export interface TenantWorkoutType {
+  id: string;
+  label: string;
+  template: WorkoutInputTemplate;
+  enabled: boolean;
+  disciplines: DisciplineId[];
+  defaultPaceZone?: PaceZone;
+  defaultIntensityPct?: number | null;
+  supportsAutoCutdown?: boolean;
+  isCustom?: boolean;
+}
+
 export interface TrainingBand {
   id: string;
   name: string;
   color: string;
   easyCutdownMin?: number;
   longCutdownMin?: number;
+  discipline?: DisciplineId;
+  autoCascade?: boolean;
 }
 
 export interface TeamSettings {
@@ -24,6 +48,9 @@ export interface TeamSettings {
   logoIcon: TeamLogoIconId;
   logoDataUrl: string | null;
   trainingBands: TrainingBand[];
+  enabledDisciplines?: DisciplineId[];
+  enabledEvents?: string[];
+  workoutTypes?: TenantWorkoutType[];
   weatherLabel?: string;
   weatherLat?: number | null;
   weatherLon?: number | null;
@@ -143,7 +170,7 @@ export interface AdminTenantDetail {
 export type SeasonSport = 'XC' | 'Track';
 export type SeasonPhase = 'Pre-Season' | 'In Season' | 'Competition' | 'Postseason';
 
-export type WorkoutCategory =
+export type BuiltInWorkoutCategory =
   | 'Easy / Base Run'
   | 'Long Run'
   | 'Tempo'
@@ -151,10 +178,19 @@ export type WorkoutCategory =
   | 'PPM'
   | 'Fartlek'
   | 'Intervals'
+  | 'Block Starts / Accel'
+  | 'Max Velocity / Flys'
+  | 'Speed Endurance'
+  | 'Lactate Tolerance'
+  | 'Extensive Tempo'
+  | 'Hurdle Rhythm'
+  | 'Plyos / Lift'
   | 'Premeet'
   | 'Race / Meet'
   | 'Recovery / XT'
   | 'Off';
+
+export type WorkoutCategory = BuiltInWorkoutCategory | (string & {});
 
 export type PaceZone =
   | 'Easy'
@@ -211,6 +247,8 @@ export interface Coach {
   email?: string;
   roleTitle: string;
   isActive: boolean;
+  disciplines?: DisciplineId[];
+  disciplineLocked?: boolean;
 }
 
 export interface Athlete {
@@ -227,6 +265,7 @@ export interface Athlete {
   manualVdot: number | null;
   isActive: boolean;
   email?: string;
+  disciplines?: DisciplineId[];
 }
 
 export interface WeatherLocationPreference {
@@ -303,11 +342,15 @@ export interface StructuredCellFields {
   mainValue?: number | null;
   mainUnit?: 'min' | 'mi';
   mainWorkout?: string;
+  sets?: number | null;
   reps?: number | null;
   workAmount?: number | null;
   workUnit?: DurationUnit | DistanceUnit;
   recoveryAmount?: number | null;
   recoveryUnit?: RecoveryUnit;
+  setRestAmount?: number | null;
+  setRestUnit?: DurationUnit;
+  intensityPct?: number | null;
   // Legacy optional string fields
   workTime?: string;
   workDistance?: string;
@@ -318,7 +361,20 @@ export interface GroupPrescription {
   title: string;
   details: string;
   rawText?: string;
+  workoutCategory?: WorkoutCategory;
+  intensityPct?: number | null;
   structured?: StructuredCellFields;
+}
+
+export interface DisciplineDayDetails {
+  practiceTime?: string;
+  location?: string;
+  isOyo?: boolean;
+  workoutCategory?: WorkoutCategory;
+  primaryPaceZone?: PaceZone;
+  routines?: string[];
+  stridesRx?: string;
+  coachNotes?: string;
 }
 
 export interface StructuredStepNode {
@@ -352,6 +408,7 @@ export interface Workout {
   routines: string[];
   customAthletePaces: Record<string, string>;
   coachNotes: string;
+  disciplineDetails?: Partial<Record<DisciplineId, DisciplineDayDetails>>;
 }
 
 export interface RaceResult {

@@ -1,6 +1,7 @@
 import type {
   AnyTrainingGroup,
   Athlete,
+  DisciplineId,
   GroupPrescription,
   PlanTemplate,
   PlanTemplateDay,
@@ -8,6 +9,7 @@ import type {
   Season,
   StructuredCellFields,
   StructuredStepNode,
+  TenantWorkoutType,
   TrainingBand,
   TrainingGroup,
   VdotEntry,
@@ -31,6 +33,11 @@ import {
   resolveGroupPrescription,
   sanitizeWorkoutOnCategoryChange,
 } from './schedule';
+import {
+  applyDisciplineDayDetailsToWorkout,
+  doesBandAutoCascade,
+  resolveWorkoutTemplate,
+} from '../lib/disciplines';
 import { getVdotEntry, resolveAthleteVdot } from './vdot';
 
 export interface WeeklyDraftDay {
@@ -182,7 +189,16 @@ export function detectLinkedGroups(
 
   for (const g of groupIds) {
     if (g === leader) continue;
+    const bandEntry = bands.find((b) => (typeof b === 'string' ? b : b.id) === g);
+    if (bandEntry && typeof bandEntry !== 'string' && !doesBandAutoCascade(bandEntry)) {
+      flags[g] = false;
+      continue;
+    }
     const rx = workout.groupPrescriptions[g];
+    if (rx?.workoutCategory && rx.workoutCategory !== workout.workoutCategory) {
+      flags[g] = false;
+      continue;
+    }
     if (!rx || (!rx.title.trim() && !rx.details.trim())) {
       flags[g] = true;
       continue;
@@ -205,7 +221,8 @@ export function detectLinkedGroups(
 function materializeLinkedCells(
   workout: Workout,
   linked: Record<TrainingGroup, boolean>,
-  bands: BandOrderInput = TRAINING_GROUPS
+  bands: BandOrderInput = TRAINING_GROUPS,
+  workoutTypes?: TenantWorkoutType[]
 ): Workout {
   if (!isAutoLevelCategory(workout.workoutCategory)) {
     return workout;
@@ -216,16 +233,27 @@ function materializeLinkedCells(
   const rawLeader =
     workout.groupPrescriptions[leader] ??
     workout.groupPrescriptions.Blue ?? { title: '', details: '' };
-  const parsedLeader = parsePrescriptionToStructured(rawLeader, cat);
+  const parsedLeader = parsePrescriptionToStructured(rawLeader, cat, workoutTypes);
   const nextRx = clonePrescriptions(workout.groupPrescriptions);
 
+  const canCascade = (g: TrainingGroup) => {
+    const entry = bands.find((b) => (typeof b === 'string' ? b : b.id) === g);
+    if (entry && typeof entry !== 'string' && !doesBandAutoCascade(entry)) return false;
+    if (nextRx[g]?.workoutCategory && nextRx[g]?.workoutCategory !== cat) return false;
+    return Boolean(linked[g]);
+  };
+
   if (parsedLeader.minutes != null && parsedLeader.minutes > 0) {
-    nextRx[leader] = formatStructuredToPrescription({ minutes: parsedLeader.minutes }, cat);
+    nextRx[leader] = formatStructuredToPrescription(
+      { minutes: parsedLeader.minutes },
+      cat,
+      workoutTypes
+    );
     for (const g of groupIds) {
       if (g === leader) continue;
-      if (linked[g]) {
+      if (canCascade(g)) {
         const leveledMin = levelMinutesFromBlue(parsedLeader.minutes, g, cat, bands);
-        nextRx[g] = formatStructuredToPrescription({ minutes: leveledMin }, cat);
+        nextRx[g] = formatStructuredToPrescription({ minutes: leveledMin }, cat, workoutTypes);
       } else if (!nextRx[g]) {
         nextRx[g] = { title: '', details: '', structured: { minutes: null } };
       }
@@ -238,7 +266,7 @@ function materializeLinkedCells(
     };
     for (const g of groupIds) {
       if (g === leader) continue;
-      if (linked[g] && rawLeader.title.trim()) {
+      if (canCascade(g) && rawLeader.title.trim()) {
         nextRx[g] = computeLeveledPrescription(rawLeader, g, cat, bands);
       } else if (!nextRx[g]) {
         nextRx[g] = { title: '', details: '' };
@@ -311,6 +339,8 @@ export function buildDraftWeek(params: {
   seasonWorkouts: Workout[];
   groupIds?: TrainingGroup[];
   trainingBands?: TrainingBand[];
+  workoutTypes?: TenantWorkoutType[];
+  scopedDisciplines?: DisciplineId[];
   defaultLocation?: string;
 }): WeeklyDraftDay[] {
   const {
@@ -318,6 +348,8 @@ export function buildDraftWeek(params: {
     targetWeekNum,
     season,
     seasonWorkouts,
+    workoutTypes,
+    scopedDisciplines = [],
     defaultLocation = 'Track',
   } = params;
   const bands: BandOrderInput = params.trainingBands ?? params.groupIds ?? TRAINING_GROUPS;
@@ -335,18 +367,20 @@ export function buildDraftWeek(params: {
   return dates.map((date, dayIndex) => {
     const existing = byDate.get(date);
     if (existing) {
-      const cloned: Workout = {
+      const baseCloned: Workout = {
         ...existing,
         groupPrescriptions: clonePrescriptions(existing.groupPrescriptions),
         structuredSteps: cloneStepNodes(existing.structuredSteps),
         routines: [...existing.routines],
         customAthletePaces: { ...existing.customAthletePaces },
+        ...(existing.disciplineDetails ? { disciplineDetails: { ...existing.disciplineDetails } } : {}),
       };
+      const cloned = applyDisciplineDayDetailsToWorkout(baseCloned, scopedDisciplines);
       const linked = detectLinkedGroups(cloned, bands);
       return {
         date,
         dayIndex,
-        workout: materializeLinkedCells(cloned, linked, bands),
+        workout: materializeLinkedCells(cloned, linked, bands, workoutTypes),
         linkedGroups: linked,
       };
     }
@@ -414,27 +448,36 @@ export function updateStructuredCellInDraft(
   day: WeeklyDraftDay,
   group: AnyTrainingGroup,
   patch: Partial<StructuredCellFields>,
-  bands: BandOrderInput = TRAINING_GROUPS
+  bands: BandOrderInput = TRAINING_GROUPS,
+  workoutTypes?: TenantWorkoutType[]
 ): WeeklyDraftDay {
   const groupIds = extractBandIds(bands);
   const leader = groupIds[0] ?? 'Blue';
-  const cat = day.workout.workoutCategory;
+  const existingCell = day.workout.groupPrescriptions[group];
+  const overrideCat = existingCell?.workoutCategory;
+  const cat = overrideCat ?? day.workout.workoutCategory;
   const nextRx = clonePrescriptions(day.workout.groupPrescriptions);
-  const currentFields = parsePrescriptionToStructured(nextRx[group], cat);
+  const currentFields = parsePrescriptionToStructured(nextRx[group], cat, workoutTypes);
   const mergedFields: StructuredCellFields = { ...currentFields, ...patch };
-  nextRx[group] = formatStructuredToPrescription(mergedFields, cat);
+  const formatted = formatStructuredToPrescription(mergedFields, cat, workoutTypes);
+  nextRx[group] = overrideCat ? { ...formatted, workoutCategory: overrideCat } : formatted;
 
   const nextLinked = { ...day.linkedGroups };
   let nextPaceZone = day.workout.primaryPaceZone;
   let nextRepDistanceM = day.workout.repDistanceM;
 
-  if (group === leader) {
+  if (group === leader && !overrideCat) {
     if (isAutoLevelCategory(cat)) {
       const leaderMin = mergedFields.minutes ?? null;
       for (const g of groupIds) {
         if (g === leader || !nextLinked[g]) continue;
+        const bandEntry = bands.find((b) => (typeof b === 'string' ? b : b.id) === g);
+        if (bandEntry && typeof bandEntry !== 'string' && !doesBandAutoCascade(bandEntry)) {
+          continue;
+        }
+        if (nextRx[g]?.workoutCategory && nextRx[g]?.workoutCategory !== cat) continue;
         const leveledMin = levelMinutesFromBlue(leaderMin, g, cat, bands);
-        nextRx[g] = formatStructuredToPrescription({ minutes: leveledMin }, cat);
+        nextRx[g] = formatStructuredToPrescription({ minutes: leveledMin }, cat, workoutTypes);
       }
     }
 
@@ -467,10 +510,57 @@ export function updateStructuredCellInDraft(
   };
 }
 
+export function setGroupCategoryOverrideInDraft(
+  day: WeeklyDraftDay,
+  group: AnyTrainingGroup,
+  overrideCategory: WorkoutCategory | null,
+  _bands: BandOrderInput = TRAINING_GROUPS,
+  workoutTypes?: TenantWorkoutType[]
+): WeeklyDraftDay {
+  const nextRx = clonePrescriptions(day.workout.groupPrescriptions);
+  const nextLinked = { ...day.linkedGroups };
+  const targetCat = overrideCategory ?? day.workout.workoutCategory;
+  const existing = nextRx[group];
+  const parsed = parsePrescriptionToStructured(existing, targetCat, workoutTypes);
+
+  const template = resolveWorkoutTemplate(targetCat, workoutTypes);
+  const matchedWt = workoutTypes?.find(
+    (wt) => wt.label.trim().toLowerCase() === targetCat.trim().toLowerCase()
+  );
+  if (
+    template === 'reps_sets' &&
+    parsed.intensityPct == null &&
+    matchedWt?.defaultIntensityPct != null
+  ) {
+    parsed.intensityPct = matchedWt.defaultIntensityPct;
+  }
+  const formatted = formatStructuredToPrescription(parsed, targetCat, workoutTypes);
+
+  if (overrideCategory && overrideCategory !== day.workout.workoutCategory) {
+    nextRx[group] = { ...formatted, workoutCategory: overrideCategory };
+    if (group !== 'Varsity' && group !== 'JV' && group !== 'Alt') {
+      nextLinked[group] = false;
+    }
+  } else {
+    const { workoutCategory: _cleared, ...rest } = formatted;
+    nextRx[group] = rest;
+  }
+
+  return {
+    ...day,
+    workout: {
+      ...day.workout,
+      groupPrescriptions: nextRx,
+    },
+    linkedGroups: nextLinked,
+  };
+}
+
 export function changeDayCategoryInDraft(
   day: WeeklyDraftDay,
   nextCategory: WorkoutCategory,
-  bands: BandOrderInput = TRAINING_GROUPS
+  bands: BandOrderInput = TRAINING_GROUPS,
+  workoutTypes?: TenantWorkoutType[]
 ): WeeklyDraftDay {
   const groupIds = extractBandIds(bands);
   const leader = groupIds[0] ?? 'Blue';
@@ -484,7 +574,8 @@ export function changeDayCategoryInDraft(
   if (nextCategory === 'Off') {
     const offRx = clonePrescriptions(baseWorkout.groupPrescriptions);
     for (const g of groupIds) {
-      offRx[g] = formatStructuredToPrescription({}, 'Off');
+      if (offRx[g]?.workoutCategory) continue;
+      offRx[g] = formatStructuredToPrescription({}, 'Off', workoutTypes);
     }
     return {
       ...day,
@@ -498,17 +589,23 @@ export function changeDayCategoryInDraft(
   if (isAutoLevelCategory(nextCategory)) {
     const nextRx = clonePrescriptions(baseWorkout.groupPrescriptions);
     for (const g of groupIds) {
+      if (nextRx[g]?.workoutCategory) continue;
       if (g === leader || !day.linkedGroups[g]) {
-        const parsed = parsePrescriptionToStructured(nextRx[g], nextCategory);
+        const parsed = parsePrescriptionToStructured(nextRx[g], nextCategory, workoutTypes);
         if (parsed.minutes != null && parsed.minutes > 0) {
-          nextRx[g] = formatStructuredToPrescription({ minutes: parsed.minutes }, nextCategory);
+          nextRx[g] = formatStructuredToPrescription(
+            { minutes: parsed.minutes },
+            nextCategory,
+            workoutTypes
+          );
         }
       }
     }
     const materialized = materializeLinkedCells(
       { ...baseWorkout, groupPrescriptions: nextRx },
       day.linkedGroups,
-      bands
+      bands,
+      workoutTypes
     );
     return {
       ...day,
@@ -519,7 +616,8 @@ export function changeDayCategoryInDraft(
   if (nextCategory === 'Recovery / XT' || nextCategory === 'Premeet') {
     const nextRx = clonePrescriptions(baseWorkout.groupPrescriptions);
     for (const g of groupIds) {
-      const parsed = parsePrescriptionToStructured(nextRx[g], nextCategory);
+      if (nextRx[g]?.workoutCategory) continue;
+      const parsed = parsePrescriptionToStructured(nextRx[g], nextCategory, workoutTypes);
       nextRx[g] = formatStructuredToPrescription(
         {
           minutes: parsed.minutes ?? null,
@@ -527,7 +625,8 @@ export function changeDayCategoryInDraft(
             ? { mainWorkout: parsed.mainWorkout || 'Recovery Run' }
             : {}),
         },
-        nextCategory
+        nextCategory,
+        workoutTypes
       );
     }
     return {
@@ -539,23 +638,28 @@ export function changeDayCategoryInDraft(
     };
   }
 
-  if (isStructuredWuCdCategory(nextCategory)) {
+  const resolvedTemplate = resolveWorkoutTemplate(nextCategory, workoutTypes);
+  if (isStructuredWuCdCategory(nextCategory) || resolvedTemplate === 'wu_main_cd' || resolvedTemplate === 'reps_sets') {
     const nextRx = clonePrescriptions(baseWorkout.groupPrescriptions);
     const defaultWu = nextCategory === 'Race / Meet' ? 15 : 10;
     const defaultCd = 10;
     const stripDefaultLabel = (text: string | undefined) =>
       text && /\b(easy run|long run|off\s*\/\s*rest)\b/i.test(text) ? '' : text ?? '';
+    const matchedWt = workoutTypes?.find(
+      (wt) => wt.label.trim().toLowerCase() === nextCategory.trim().toLowerCase()
+    );
 
     const applyDefaults = (parsed: StructuredCellFields): StructuredCellFields => {
       const cleaned: StructuredCellFields = {
         ...parsed,
         mainWorkout: stripDefaultLabel(parsed.mainWorkout),
-        warmupMin: parsed.warmupMin ?? defaultWu,
-        cooldownMin: parsed.cooldownMin ?? defaultCd,
+        ...(resolvedTemplate === 'wu_main_cd' || isStructuredWuCdCategory(nextCategory)
+          ? { warmupMin: parsed.warmupMin ?? defaultWu, cooldownMin: parsed.cooldownMin ?? defaultCd }
+          : {}),
       };
       if (nextCategory === 'PPM') {
         cleaned.mainUnit = parsed.mainUnit ?? 'mi';
-      } else if (nextCategory === 'Tempo' || nextCategory === 'Progression') {
+      } else if (nextCategory === 'Tempo' || nextCategory === 'Progression' || resolvedTemplate === 'wu_main_cd') {
         cleaned.mainUnit = 'min';
       } else if (nextCategory === 'Fartlek') {
         cleaned.workUnit = parsed.workUnit === 'sec' ? 'sec' : 'min';
@@ -565,24 +669,37 @@ export function changeDayCategoryInDraft(
         cleaned.recoveryUnit = parsed.recoveryUnit ?? 'min';
       } else if (nextCategory === 'Race / Meet') {
         cleaned.mainWorkout = cleaned.mainWorkout || '5K';
+      } else if (resolvedTemplate === 'reps_sets') {
+        cleaned.workUnit = parsed.workUnit ?? 'm';
+        cleaned.recoveryUnit = parsed.recoveryUnit ?? 'min';
+        if (cleaned.intensityPct == null && matchedWt?.defaultIntensityPct != null) {
+          cleaned.intensityPct = matchedWt.defaultIntensityPct;
+        }
       }
       return cleaned;
     };
 
-    const leaderParsed = parsePrescriptionToStructured(
-      nextRx[leader] ?? nextRx.Blue,
-      nextCategory
-    );
-    nextRx[leader] = formatStructuredToPrescription(applyDefaults(leaderParsed), nextCategory);
+    if (!nextRx[leader]?.workoutCategory) {
+      const leaderParsed = parsePrescriptionToStructured(
+        nextRx[leader] ?? nextRx.Blue,
+        nextCategory,
+        workoutTypes
+      );
+      nextRx[leader] = formatStructuredToPrescription(
+        applyDefaults(leaderParsed),
+        nextCategory,
+        workoutTypes
+      );
+    }
 
     for (const g of groupIds) {
-      if (g === leader) continue;
+      if (g === leader || nextRx[g]?.workoutCategory) continue;
       const existing = nextRx[g];
       if (existing && (existing.title.trim() || existing.details.trim())) {
-        const parsed = parsePrescriptionToStructured(existing, nextCategory);
-        nextRx[g] = formatStructuredToPrescription(applyDefaults(parsed), nextCategory);
+        const parsed = parsePrescriptionToStructured(existing, nextCategory, workoutTypes);
+        nextRx[g] = formatStructuredToPrescription(applyDefaults(parsed), nextCategory, workoutTypes);
       } else {
-        nextRx[g] = formatStructuredToPrescription(applyDefaults({}), nextCategory);
+        nextRx[g] = formatStructuredToPrescription(applyDefaults({}), nextCategory, workoutTypes);
       }
     }
 
@@ -603,7 +720,8 @@ export function changeDayCategoryInDraft(
 
 export function resyncOrCopyBlueDown(
   day: WeeklyDraftDay,
-  bands: BandOrderInput = TRAINING_GROUPS
+  bands: BandOrderInput = TRAINING_GROUPS,
+  workoutTypes?: TenantWorkoutType[]
 ): WeeklyDraftDay {
   const groupIds = extractBandIds(bands);
   const leader = groupIds[0] ?? 'Blue';
@@ -617,13 +735,13 @@ export function resyncOrCopyBlueDown(
     const nextLinked = buildLinkedFlags(groupIds, true);
     return {
       ...day,
-      workout: materializeLinkedCells(day.workout, nextLinked, bands),
+      workout: materializeLinkedCells(day.workout, nextLinked, bands, workoutTypes),
       linkedGroups: nextLinked,
     };
   }
 
   for (const g of groupIds) {
-    if (g === leader) continue;
+    if (g === leader || nextRx[g]?.workoutCategory) continue;
     nextRx[g] = {
       title: leaderRx.title,
       details: leaderRx.details,
@@ -644,7 +762,8 @@ export function resyncOrCopyBlueDown(
 export function relinkSingleGroup(
   day: WeeklyDraftDay,
   group: TrainingGroup,
-  bands: BandOrderInput = TRAINING_GROUPS
+  bands: BandOrderInput = TRAINING_GROUPS,
+  workoutTypes?: TenantWorkoutType[]
 ): WeeklyDraftDay {
   const groupIds = extractBandIds(bands);
   const leader = groupIds[0] ?? 'Blue';
@@ -657,10 +776,10 @@ export function relinkSingleGroup(
   const nextRx = clonePrescriptions(day.workout.groupPrescriptions);
 
   if (isAutoLevelCategory(cat)) {
-    const parsedLeader = parsePrescriptionToStructured(leaderRx, cat);
+    const parsedLeader = parsePrescriptionToStructured(leaderRx, cat, workoutTypes);
     if (parsedLeader.minutes != null && parsedLeader.minutes > 0) {
       const leveledMin = levelMinutesFromBlue(parsedLeader.minutes, group, cat, bands);
-      nextRx[group] = formatStructuredToPrescription({ minutes: leveledMin }, cat);
+      nextRx[group] = formatStructuredToPrescription({ minutes: leveledMin }, cat, workoutTypes);
     } else {
       nextRx[group] = leaderRx.title.trim()
         ? computeLeveledPrescription(leaderRx, group, cat, bands)

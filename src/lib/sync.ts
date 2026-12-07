@@ -8,6 +8,8 @@ import type {
   Athlete,
   Coach,
   CompletionStatus,
+  DisciplineDayDetails,
+  DisciplineId,
   EventRsvp,
   GroupPrescription,
   InjuryFlag,
@@ -23,6 +25,7 @@ import type {
   TeamEvent,
   TeamInviteCode,
   TeamSettings,
+  TenantWorkoutType,
   TrainingBand,
   TrainingGroup,
   UserProfile,
@@ -412,6 +415,7 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
     const extendedRow = {
       ...baseRow,
       athlete_id: w.athleteId ?? null,
+      discipline_details: w.disciplineDetails ?? {},
       ...(w.programId ? { program_id: w.programId } : {}),
     };
 
@@ -525,16 +529,23 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
 
   if (op.type === 'update_athlete') {
     const a = sanitizeAthleteForCloud(op.payload);
-    const { error } = await sb
-      .from('athletes')
-      .update({
-        training_group: a.trainingGroup,
-        postseason_group: a.postseasonGroup,
-        manual_vdot: a.manualVdot,
-        is_active: a.isActive,
-      })
-      .eq('id', a.id);
-    if (error) throw error;
+    const baseUpdate = {
+      training_group: a.trainingGroup,
+      postseason_group: a.postseasonGroup,
+      manual_vdot: a.manualVdot,
+      is_active: a.isActive,
+    };
+    const fullUpdate =
+      a.disciplines !== undefined ? { ...baseUpdate, disciplines: a.disciplines } : baseUpdate;
+    const { error } = await sb.from('athletes').update(fullUpdate).eq('id', a.id);
+    if (error) {
+      if (isMissingColumnError(error)) {
+        const { error: retryErr } = await sb.from('athletes').update(baseUpdate).eq('id', a.id);
+        if (retryErr) throw retryErr;
+        return;
+      }
+      throw error;
+    }
     return;
   }
 
@@ -553,7 +564,11 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
       manual_vdot: a.manualVdot,
       is_active: a.isActive,
     };
-    const fullAth = a.programId ? { ...baseAth, program_id: a.programId } : baseAth;
+    const fullAth = {
+      ...baseAth,
+      ...(a.programId ? { program_id: a.programId } : {}),
+      ...(a.disciplines !== undefined ? { disciplines: a.disciplines } : {}),
+    };
     const { error } = await sb.from('athletes').upsert(fullAth, { onConflict: 'id' });
     if (error) {
       if (isMissingColumnError(error)) {
@@ -687,6 +702,9 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
       weather_lon: s.weatherLon ?? null,
       practice_locations: s.practiceLocations ?? null,
       practice_times: s.practiceTimes ?? null,
+      enabled_disciplines: s.enabledDisciplines ?? null,
+      enabled_events: s.enabledEvents ?? null,
+      workout_types: s.workoutTypes ?? null,
     };
     const { error } = await sb
       .from('team_settings')
@@ -755,7 +773,7 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
   if (op.type === 'upsert_coach') {
     const c = op.payload;
     const fallbackEmail = `coach-${c.id.toLowerCase().replace(/[^a-z0-9_-]/g, '')}@local.coach`;
-    const row = {
+    const baseRow = {
       id: c.id,
       ...(c.programId ? { program_id: c.programId } : {}),
       first_name: c.firstName,
@@ -765,8 +783,20 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
       role_title: c.roleTitle || 'Coach',
       is_active: c.isActive,
     };
-    const { error } = await sb.from('coaches').upsert(row, { onConflict: 'id' });
-    if (error) throw error;
+    const fullRow = {
+      ...baseRow,
+      ...(c.disciplines !== undefined ? { disciplines: c.disciplines } : {}),
+      ...(c.disciplineLocked !== undefined ? { discipline_locked: c.disciplineLocked } : {}),
+    };
+    const { error } = await sb.from('coaches').upsert(fullRow, { onConflict: 'id' });
+    if (error) {
+      if (isMissingColumnError(error)) {
+        const { error: retryErr } = await sb.from('coaches').upsert(baseRow, { onConflict: 'id' });
+        if (retryErr) throw retryErr;
+        return;
+      }
+      throw error;
+    }
   }
 }
 
@@ -1143,6 +1173,10 @@ export async function pullCloudDataset(userId: string): Promise<{
     email: r.email,
     roleTitle: r.role_title,
     isActive: Boolean(r.is_active),
+    ...(Array.isArray(r.disciplines) ? { disciplines: r.disciplines as DisciplineId[] } : {}),
+    ...(typeof r.discipline_locked === 'boolean'
+      ? { disciplineLocked: r.discipline_locked }
+      : {}),
   }));
 
   const athletes: Athlete[] = (athletesRes.data ?? []).map((r) => ({
@@ -1158,6 +1192,7 @@ export async function pullCloudDataset(userId: string): Promise<{
     postseasonGroup: (r.postseason_group as PostseasonGroup | null) ?? null,
     manualVdot: r.manual_vdot != null ? Number(r.manual_vdot) : null,
     isActive: Boolean(r.is_active),
+    ...(Array.isArray(r.disciplines) ? { disciplines: r.disciplines as DisciplineId[] } : {}),
   }));
 
   const vdotTable: VdotEntry[] =
@@ -1219,6 +1254,13 @@ export async function pullCloudDataset(userId: string): Promise<{
     routines: Array.isArray(r.routines) ? r.routines : [],
     customAthletePaces: (r.custom_athlete_paces ?? {}) as Record<string, string>,
     coachNotes: r.coach_notes ?? '',
+    ...(r.discipline_details && typeof r.discipline_details === 'object'
+      ? {
+          disciplineDetails: r.discipline_details as Partial<
+            Record<DisciplineId, DisciplineDayDetails>
+          >,
+        }
+      : {}),
   }));
 
   const results: RaceResult[] = (resultsRes.data ?? []).map((r) => ({
@@ -1231,7 +1273,7 @@ export async function pullCloudDataset(userId: string): Promise<{
     athleteId: r.athlete_id,
     formattedTime: r.formatted_time,
     timeSeconds: Number(r.time_seconds),
-    calculatedVdot: Number(r.calculated_vdot),
+    calculatedVdot: r.calculated_vdot != null ? Number(r.calculated_vdot) : 0,
     teamPlace: r.team_place != null ? Number(r.team_place) : null,
     isPr: Boolean(r.is_pr),
     isSb: Boolean(r.is_sb),
@@ -1385,6 +1427,9 @@ export async function pullCloudDataset(userId: string): Promise<{
       weather_lon?: number | null;
       practice_locations?: string[] | null;
       practice_times?: string[] | null;
+      enabled_disciplines?: DisciplineId[] | null;
+      enabled_events?: string[] | null;
+      workout_types?: TenantWorkoutType[] | null;
       is_suspended?: boolean;
       suspended_reason?: string;
       updated_at?: string;
@@ -1405,6 +1450,11 @@ export async function pullCloudDataset(userId: string): Promise<{
       weatherLon: sRow.weather_lon != null ? Number(sRow.weather_lon) : undefined,
       practiceLocations: Array.isArray(sRow.practice_locations) ? sRow.practice_locations : undefined,
       practiceTimes: Array.isArray(sRow.practice_times) ? sRow.practice_times : undefined,
+      enabledDisciplines: Array.isArray(sRow.enabled_disciplines)
+        ? sRow.enabled_disciplines
+        : undefined,
+      enabledEvents: Array.isArray(sRow.enabled_events) ? sRow.enabled_events : undefined,
+      workoutTypes: Array.isArray(sRow.workout_types) ? sRow.workout_types : undefined,
       isSuspended: Boolean(sRow.is_suspended),
       suspendedReason: typeof sRow.suspended_reason === 'string' ? sRow.suspended_reason : '',
       updatedAt: sRow.updated_at,

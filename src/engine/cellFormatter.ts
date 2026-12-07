@@ -4,6 +4,7 @@ import type {
   GroupPrescription,
   RecoveryUnit,
   StructuredCellFields,
+  TenantWorkoutType,
   TrainingGroup,
   WorkoutCategory,
 } from '../types/domain';
@@ -12,6 +13,7 @@ import {
   type BandOrderInput,
   getBandCutdownMinutes,
 } from './schedule';
+import { resolveWorkoutTemplate } from '../lib/disciplines';
 
 export const STRUCTURED_WU_CD_CATEGORIES: WorkoutCategory[] = [
   'Tempo',
@@ -185,13 +187,19 @@ function normalizePosNum(val: number | null | undefined): number | null {
 
 export function parsePrescriptionToStructured(
   rx: GroupPrescription | undefined,
-  category: WorkoutCategory
+  category: WorkoutCategory,
+  workoutTypes?: TenantWorkoutType[]
 ): StructuredCellFields {
+  const effectiveCat = rx?.workoutCategory ?? category;
+  const resolvedTemplate = resolveWorkoutTemplate(effectiveCat, workoutTypes);
   if (rx?.structured) {
     const s = { ...rx.structured };
 
     if (
-      (category === 'Tempo' || category === 'Progression' || category === 'PPM') &&
+      (resolvedTemplate === 'wu_main_cd' ||
+        effectiveCat === 'Tempo' ||
+        effectiveCat === 'Progression' ||
+        effectiveCat === 'PPM') &&
       s.mainValue == null &&
       s.mainWorkout
     ) {
@@ -206,7 +214,7 @@ export function parsePrescriptionToStructured(
       }
     }
 
-    if (category === 'Fartlek') {
+    if (effectiveCat === 'Fartlek') {
       if (s.workAmount == null && s.workTime) {
         const parsed = parseNumericDurationToken(s.workTime);
         s.workAmount = parsed.amount;
@@ -219,7 +227,7 @@ export function parsePrescriptionToStructured(
       }
     }
 
-    if (category === 'Intervals') {
+    if (effectiveCat === 'Intervals') {
       if (s.workAmount == null && s.workDistance) {
         const parsed = parseNumericDistanceToken(s.workDistance);
         s.workAmount = parsed.amount;
@@ -238,11 +246,21 @@ export function parsePrescriptionToStructured(
   const title = (rx?.title ?? '').trim();
   const details = (rx?.details ?? '').trim();
 
-  if (category === 'Off') {
+  if (resolvedTemplate === 'off' || effectiveCat === 'Off') {
     return {};
   }
 
-  if (category === 'Easy / Base Run' || category === 'Long Run') {
+  if (
+    resolvedTemplate === 'duration' ||
+    effectiveCat === 'Easy / Base Run' ||
+    effectiveCat === 'Long Run'
+  ) {
+    if (effectiveCat === 'Premeet') {
+      const minMatch = title.match(/(\d+(?:\.\d+)?)\s*(?:min|minutes|m\b)/i);
+      return {
+        minutes: minMatch ? Math.round(Number(minMatch[1])) : null,
+      };
+    }
     const miMatch = title.match(/(\d+(?:\.\d+)?)\s*(?:mi|mile|miles)\b/i);
     if (miMatch) {
       const val = Math.round(Number(miMatch[1]) * 100) / 100;
@@ -254,14 +272,7 @@ export function parsePrescriptionToStructured(
     return { minutes: val != null && Number.isFinite(val) ? val : null };
   }
 
-  if (category === 'Premeet') {
-    const minMatch = title.match(/(\d+(?:\.\d+)?)\s*(?:min|minutes|m\b)/i);
-    return {
-      minutes: minMatch ? Math.round(Number(minMatch[1])) : null,
-    };
-  }
-
-  if (category === 'Recovery / XT') {
+  if (resolvedTemplate === 'recovery' || effectiveCat === 'Recovery / XT') {
     const minMatch = title.match(/^(\d+(?:\.\d+)?)\s*(?:min|minutes|m\b)\s*(.*)$/i);
     const rawActivity = minMatch ? minMatch[2].trim() : title;
     const matchedPreset =
@@ -281,10 +292,17 @@ export function parsePrescriptionToStructured(
     };
   }
 
+  if (resolvedTemplate === 'freeform') {
+    return {
+      mainWorkout: title,
+      workTime: details,
+    };
+  }
+
   const { warmupMin, cooldownMin } = parseWuCdFromDetails(details);
   const combined = `${title} ${details}`;
 
-  if (category === 'Fartlek') {
+  if (effectiveCat === 'Fartlek') {
     const repTimeMatch = combined.match(
       /(\d+)\s*[x×]\s*([0-9:]+\s*(?:sec|secs|s|min|mins|minutes|m)?)/i
     );
@@ -308,7 +326,7 @@ export function parsePrescriptionToStructured(
     };
   }
 
-  if (category === 'Intervals') {
+  if (effectiveCat === 'Intervals') {
     const repDistMatch = combined.match(/(\d+)\s*[x×]\s*([0-9.]+\s*(?:mi|miles|km|k|m)?)/i);
     const parenRec = combined.match(/\(([^)]+?)\)/);
     const distParsed = parseNumericDistanceToken(repDistMatch?.[2]);
@@ -325,7 +343,32 @@ export function parsePrescriptionToStructured(
     };
   }
 
-  if (category === 'Race / Meet') {
+  if (resolvedTemplate === 'reps_sets') {
+    const setRepMatch = combined.match(
+      /(?:(\d+)\s*[x×]\s*)?(\d+)\s*[x×]\s*([0-9.]+\s*(?:sec|secs|s|min|mins|minutes|mi|miles|km|k|m)?)/i
+    );
+    const pctMatch = combined.match(/@\s*(\d{2,3})\s*%/);
+    const amtRaw = setRepMatch?.[3] ?? '';
+    const isSecOrMin = /(?:sec|secs|s|min|mins|minutes)\b/i.test(amtRaw);
+    const parsedWork = isSecOrMin
+      ? parseNumericDurationToken(amtRaw)
+      : parseNumericDistanceToken(amtRaw);
+    const parenRec = combined.match(/\(([^)]+?)\)/);
+    const recParsed = parenRec
+      ? parseNumericRecoveryToken(parenRec[1].replace(/\s*(?:rec|recovery|rest)\s*$/i, ''))
+      : { amount: null, unit: 'min' as RecoveryUnit };
+    return {
+      sets: setRepMatch?.[1] ? Number(setRepMatch[1]) : null,
+      reps: setRepMatch?.[2] ? Number(setRepMatch[2]) : null,
+      workAmount: parsedWork.amount,
+      workUnit: parsedWork.unit,
+      recoveryAmount: recParsed.amount,
+      recoveryUnit: recParsed.unit,
+      intensityPct: pctMatch ? Number(pctMatch[1]) : rx?.intensityPct ?? null,
+    };
+  }
+
+  if (resolvedTemplate === 'race' || effectiveCat === 'Race / Meet') {
     const allKnown = [...ADULT_RACE_DISTANCES, ...RACE_DISTANCES];
     const matchedRace =
       allKnown.find((d) => combined.toLowerCase().includes(d.toLowerCase())) ??
@@ -337,10 +380,10 @@ export function parsePrescriptionToStructured(
     };
   }
 
-  // Tempo, Progression, PPM
+  // Tempo, Progression, PPM, or custom wu_main_cd
   const miMatch = title.match(/(\d+(?:\.\d+)?)\s*(?:mi|mile|miles)\b/i);
   const minMatch = title.match(/(\d+(?:\.\d+)?)\s*(?:min|minutes|m\b)/i);
-  const defaultUnit: 'min' | 'mi' = category === 'PPM' ? 'mi' : 'min';
+  const defaultUnit: 'min' | 'mi' = effectiveCat === 'PPM' ? 'mi' : 'min';
 
   return {
     warmupMin,
@@ -357,9 +400,11 @@ export function parsePrescriptionToStructured(
 
 export function formatStructuredToPrescription(
   fields: StructuredCellFields,
-  category: WorkoutCategory
+  category: WorkoutCategory,
+  workoutTypes?: TenantWorkoutType[]
 ): GroupPrescription {
-  if (category === 'Off') {
+  const resolvedTemplate = resolveWorkoutTemplate(category, workoutTypes);
+  if (resolvedTemplate === 'off' || category === 'Off') {
     return {
       title: 'Off / Rest',
       details: '',
@@ -410,13 +455,43 @@ export function formatStructuredToPrescription(
     };
   }
 
-  if (category === 'Recovery / XT') {
+  if (resolvedTemplate === 'duration') {
+    const miles = normalizePosNum(fields.miles);
+    if (miles != null) {
+      return {
+        title: `${miles} mi ${category}`,
+        details: '',
+        structured: { miles, minutes: null },
+      };
+    }
+    const min = normalizePosInt(fields.minutes);
+    return {
+      title: min != null ? `${min} min ${category}` : '',
+      details: '',
+      structured: { minutes: min },
+    };
+  }
+
+  if (resolvedTemplate === 'recovery' || category === 'Recovery / XT') {
     const min = normalizePosInt(fields.minutes);
     const activity = (fields.mainWorkout ?? '').trim() || 'Recovery Run';
     return {
       title: min != null ? `${min} min ${activity}` : activity,
       details: '',
       structured: { minutes: min, mainWorkout: activity },
+    };
+  }
+
+  if (resolvedTemplate === 'freeform') {
+    const title = (fields.mainWorkout ?? '').trim();
+    const notes = (fields.workTime ?? '').trim();
+    return {
+      title,
+      details: notes,
+      structured: {
+        mainWorkout: title,
+        ...(notes ? { workTime: notes } : {}),
+      },
     };
   }
 
@@ -506,7 +581,82 @@ export function formatStructuredToPrescription(
     };
   }
 
-  if (category === 'Race / Meet') {
+  if (resolvedTemplate === 'reps_sets') {
+    const sets = normalizePosInt(fields.sets);
+    const reps = normalizePosInt(fields.reps);
+    const workAmount = normalizePosNum(fields.workAmount);
+    const workUnit: DurationUnit | DistanceUnit =
+      fields.workUnit === 'sec' || fields.workUnit === 'min' || fields.workUnit === 'mi'
+        ? fields.workUnit
+        : 'm';
+    const recoveryAmount = normalizePosNum(fields.recoveryAmount);
+    const recoveryUnit: RecoveryUnit =
+      fields.recoveryUnit === 'sec' || fields.recoveryUnit === 'm'
+        ? fields.recoveryUnit
+        : 'min';
+    const setRestAmount = normalizePosNum(fields.setRestAmount);
+    const setRestUnit: DurationUnit = fields.setRestUnit === 'sec' ? 'sec' : 'min';
+    const intensityPct =
+      fields.intensityPct != null && Number.isFinite(fields.intensityPct) && fields.intensityPct > 0
+        ? Math.max(50, Math.min(100, Math.round(fields.intensityPct)))
+        : null;
+
+    const amtLabel =
+      workAmount != null
+        ? workUnit === 'm'
+          ? `${Math.round(workAmount)}m`
+          : workUnit === 'sec'
+            ? `${Math.round(workAmount)}s`
+            : `${workAmount} ${workUnit}`
+        : '';
+    const countLabel =
+      sets != null && sets > 1 && reps != null
+        ? `${sets} x ${reps}`
+        : reps != null
+          ? `${reps}`
+          : '';
+    const intensitySuffix = intensityPct != null ? ` @ ${intensityPct}%` : '';
+    const baseWork =
+      countLabel && amtLabel
+        ? `${countLabel} x ${amtLabel}${intensitySuffix}`
+        : amtLabel
+          ? `${amtLabel}${intensitySuffix}`
+          : '';
+
+    const repRecLabel =
+      recoveryAmount != null
+        ? recoveryUnit === 'm'
+          ? `${Math.round(recoveryAmount)}m`
+          : `${recoveryAmount}${recoveryUnit === 'min' ? 'm' : 's'}`
+        : '';
+    const setRecLabel =
+      sets != null && sets > 1 && setRestAmount != null
+        ? `${setRestAmount}${setRestUnit === 'min' ? 'm' : 's'} set`
+        : '';
+    const recSeg = [repRecLabel ? `${repRecLabel} rest` : '', setRecLabel]
+      .filter(Boolean)
+      .join(' / ');
+    const details = baseWork && recSeg ? `${baseWork} (${recSeg})` : baseWork;
+
+    return {
+      title: baseWork,
+      details,
+      ...(intensityPct != null ? { intensityPct } : {}),
+      structured: {
+        sets,
+        reps,
+        workAmount,
+        workUnit,
+        recoveryAmount,
+        recoveryUnit,
+        setRestAmount,
+        setRestUnit,
+        intensityPct,
+      },
+    };
+  }
+
+  if (resolvedTemplate === 'race' || category === 'Race / Meet') {
     const dist = (fields.mainWorkout ?? '').trim() || '5K';
     const title = dist === 'Invite / Meet' ? 'Invite / Meet' : `${dist} Race`;
     const details = [wuPart, dist, cdPart].filter(Boolean).join(' • ');
@@ -521,7 +671,7 @@ export function formatStructuredToPrescription(
     };
   }
 
-  // Tempo, Progression, PPM
+  // Tempo, Progression, PPM, or custom wu_main_cd
   const mainValue = normalizePosNum(fields.mainValue);
   const mainUnit: 'min' | 'mi' =
     fields.mainUnit === 'mi' || fields.mainUnit === 'min'
@@ -531,12 +681,7 @@ export function formatStructuredToPrescription(
         : 'min';
   const legacyText = (fields.mainWorkout ?? '').trim();
 
-  const label =
-    category === 'Tempo'
-      ? 'Tempo'
-      : category === 'Progression'
-        ? 'Progression'
-        : 'PPM';
+  const label = category;
 
   const title =
     mainValue != null

@@ -8,10 +8,11 @@ import {
   copyWeekIntoDraft,
   relinkSingleGroup,
   resyncOrCopyBlueDown,
+  setGroupCategoryOverrideInDraft,
   updateGroupCellInDraft,
   updateStructuredCellInDraft,
 } from './weeklyPlanner';
-import type { Athlete, Season, Workout } from '../types/domain';
+import type { Athlete, Season, TrainingBand, Workout } from '../types/domain';
 
 const TRACK_SEASON: Season = {
   id: 'season-2027-track',
@@ -342,5 +343,36 @@ describe('weeklyPlanner engine', () => {
     mon = resyncOrCopyBlueDown(mon, bands);
     expect(mon.linkedGroups.Red).toBe(true);
     expect(mon.workout.groupPrescriptions.Red?.title).toBe('41 min Long Run');
+  });
+
+  it('supports per-group category overrides and skips auto-cascade on Sprint/Hurdle bands', () => {
+    const mixedBands: TrainingBand[] = [
+      { id: 'Blue', name: 'Distance', color: '#2563EB', discipline: 'distance', autoCascade: true },
+      { id: 'ShortSprints', name: 'Short Sprints', color: '#DC2626', discipline: 'sprints', autoCascade: false },
+      { id: 'Hurdles', name: 'Hurdles', color: '#7C3AED', discipline: 'hurdles', autoCascade: false },
+    ];
+    const draft = buildDraftWeek({
+      targetMondayIso: '2027-03-08',
+      targetWeekNum: 4,
+      season: TRACK_SEASON,
+      seasonWorkouts: [],
+      trainingBands: mixedBands,
+    });
+
+    let mon = updateStructuredCellInDraft(draft[0], 'Blue', { minutes: 45 }, mixedBands);
+    // Sprint/Hurdle bands should NOT receive auto-cascaded Distance minutes
+    expect(mon.workout.groupPrescriptions.ShortSprints?.title ?? '').toBe('');
+
+    // Override Hurdles cell to Hurdle Rhythm on a Block Starts day
+    mon = changeDayCategoryInDraft(mon, 'Block Starts / Accel', mixedBands);
+    mon = setGroupCategoryOverrideInDraft(mon, 'Hurdles', 'Hurdle Rhythm', mixedBands);
+    mon = updateStructuredCellInDraft(
+      mon,
+      'Hurdles',
+      { mainWorkout: '4 x 5H 3-step', workTime: '36" height' },
+      mixedBands
+    );
+    expect(mon.workout.groupPrescriptions.Hurdles?.workoutCategory).toBe('Hurdle Rhythm');
+    expect(mon.workout.groupPrescriptions.Hurdles?.title).toBe('4 x 5H 3-step');
   });
 });

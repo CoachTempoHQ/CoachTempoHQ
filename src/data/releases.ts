@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.13.0',
+    date: '2026-12-07',
+    title: 'Multi-Discipline Coaching, Custom Workouts & Coach Scoping (Phase 1)',
+    highlights: [
+      'Added Settings → Coached Disciplines & Race Events (Sprints, Hurdles, Mid-Distance, Distance) plus checkbox-activatable Workout Types and an Add Custom Workout studio (Sets/Reps/% Effort, Time/Miles, WU/Main/CD, Freeform/Drills).',
+      'Added multi-discipline Coaching Staff assignments (with optional scope lock), multi-discipline crossover athlete tags, per-group workout type overrides in the Weekly Planner, and non-cascading Sprint/Hurdle bands.',
+      'Scoped Coach Command, Week Planner, Roster, Accountability, Results, and View-As automatically to each coach’s assigned disciplines while preventing same-day schedule overwrites across event groups.',
+    ],
+  },
+  {
     version: '1.12.1',
     date: '2026-12-07',
     title: 'Editable Easy & Long Run Band Cut-Down Times',

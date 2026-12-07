@@ -5,6 +5,7 @@ import type {
   PaceZone,
   Routine,
   StructuredStepNode,
+  TenantWorkoutType,
   TrainingBand,
   WorkoutCategory,
 } from '../../types/domain';
@@ -42,6 +43,7 @@ interface DaySettingsDrawerProps {
   routines: Routine[];
   coachingMode?: CoachingMode;
   trainingBands?: TrainingBand[];
+  workoutTypes?: TenantWorkoutType[];
   practiceLocations?: string[];
   practiceTimes?: string[];
   onChangeDay: (updated: WeeklyDraftDay) => void;
@@ -74,6 +76,7 @@ export function DaySettingsDrawer({
   routines,
   coachingMode = 'high_school',
   trainingBands,
+  workoutTypes,
   practiceLocations,
   practiceTimes,
   onChangeDay,
@@ -119,6 +122,10 @@ export function DaySettingsDrawer({
     patchWorkout({ routines: next });
   };
 
+  const categoryOptions =
+    workoutTypes && workoutTypes.length > 0
+      ? Array.from(new Set([...workoutTypes.map((wt) => wt.label), w.workoutCategory]))
+      : ALL_WORKOUT_CATEGORIES;
   const isPresetTime = timeChoices.includes(w.practiceTime);
   const showCustomTimeInput = forceCustomTime || (Boolean(w.practiceTime) && !isPresetTime);
 
@@ -334,13 +341,14 @@ export function DaySettingsDrawer({
                     changeDayCategoryInDraft(
                       day,
                       e.target.value as WorkoutCategory,
-                      trainingBands
+                      trainingBands,
+                      workoutTypes
                     )
                   )
                 }
                 className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm"
               >
-                {ALL_WORKOUT_CATEGORIES.map((c) => (
+                {categoryOptions.map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>

@@ -20,6 +20,7 @@ import type {
   Athlete,
   Coach,
   CoachingMode,
+  DisciplineId,
   PostseasonGroup,
   ProgramMemberProfile,
   RaceResult,
@@ -53,6 +54,11 @@ import {
 } from '../../lib/invites';
 import { DEFAULT_TRAINING_BANDS } from '../../lib/teamSettings';
 import { PLATFORM_NAME } from '../../lib/platform';
+import {
+  ALL_DISCIPLINES,
+  getAthleteDisciplines,
+  getBandDiscipline,
+} from '../../lib/disciplines';
 
 interface RosterManagerPanelProps {
   athletes: Athlete[];
@@ -63,6 +69,7 @@ interface RosterManagerPanelProps {
   inviteCodes: TeamInviteCode[];
   activeSeasonId: string | null;
   trainingBands?: TrainingBand[];
+  enabledDisciplines?: DisciplineId[];
   coachingMode?: CoachingMode;
   teamName?: string;
   isAdmin?: boolean;
@@ -150,6 +157,7 @@ export function RosterManagerPanel({
   inviteCodes,
   activeSeasonId,
   trainingBands = DEFAULT_TRAINING_BANDS,
+  enabledDisciplines = ['distance'],
   coachingMode = 'high_school',
   teamName = PLATFORM_NAME,
   isAdmin = false,
@@ -161,6 +169,13 @@ export function RosterManagerPanel({
   onSaveInviteCode,
 }: RosterManagerPanelProps) {
   const isAdult = coachingMode === 'adult';
+  const showDisciplineTools =
+    !isAdult &&
+    (enabledDisciplines.length > 1 || enabledDisciplines.some((d) => d !== 'distance'));
+  const visibleDisciplineChoices = useMemo(
+    () => ALL_DISCIPLINES.filter((d) => enabledDisciplines.includes(d.id)),
+    [enabledDisciplines]
+  );
   const bandIds = useMemo(() => trainingBands.map((b) => b.id), [trainingBands]);
   const [search, setSearch] = useState('');
   const [showInactive, setShowInactive] = useState(false);
@@ -190,6 +205,8 @@ export function RosterManagerPanel({
   const [coachLast, setCoachLast] = useState('');
   const [coachEmail, setCoachEmail] = useState('');
   const [coachRoleTitle, setCoachRoleTitle] = useState('Assistant Coach');
+  const [coachDisciplines, setCoachDisciplines] = useState<DisciplineId[]>([]);
+  const [newAthleteDisciplines, setNewAthleteDisciplines] = useState<DisciplineId[]>([]);
   const [promoteModal, setPromoteModal] = useState<{
     athlete: Athlete;
     roleTitle: string;
@@ -423,11 +440,13 @@ export function RosterManagerPanel({
       email: cleanEmail || `coach-${id.toLowerCase()}@local.coach`,
       roleTitle: coachRoleTitle.trim() || 'Assistant Coach',
       isActive: true,
+      ...(coachDisciplines.length > 0 ? { disciplines: coachDisciplines } : {}),
     });
     setCoachFirst('');
     setCoachLast('');
     setCoachEmail('');
     setCoachRoleTitle('Assistant Coach');
+    setCoachDisciplines([]);
     setShowAddCoach(false);
   };
 
@@ -561,6 +580,13 @@ export function RosterManagerPanel({
     const validGrad = parsedGrad != null && Number.isFinite(parsedGrad) ? parsedGrad : null;
     const cleanEmail = newEmail.trim().toLowerCase();
 
+    const resolvedDiscs =
+      newAthleteDisciplines.length > 0
+        ? newAthleteDisciplines
+        : showDisciplineTools
+          ? [getBandDiscipline(trainingBands.find((b) => b.id === resolvedBand))]
+          : undefined;
+
     onAddAthlete({
       id: `ATH-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
       firstName,
@@ -574,12 +600,14 @@ export function RosterManagerPanel({
       manualVdot: validVdot,
       isActive: true,
       ...(cleanEmail ? { email: cleanEmail } : {}),
+      ...(resolvedDiscs ? { disciplines: resolvedDiscs } : {}),
     });
     setNewFirst('');
     setNewLast('');
     setNewEmail('');
     setNewGradYear('');
     setNewManualVdot('');
+    setNewAthleteDisciplines([]);
     setShowAddAthlete(false);
   };
 
@@ -617,28 +645,69 @@ export function RosterManagerPanel({
           {(() => {
             const pill = getBandPillProps(athlete.trainingGroup, trainingBands);
             const hasKnownBand = bandIds.includes(athlete.trainingGroup);
+            const athleteDiscs = getAthleteDisciplines(athlete, trainingBands);
+            const toggleAthleteDisc = (discId: DisciplineId) => {
+              const has = athleteDiscs.includes(discId);
+              if (has && athleteDiscs.length <= 1) return;
+              const next = has
+                ? athleteDiscs.filter((d) => d !== discId)
+                : [...athleteDiscs, discId];
+              onUpdateAthlete({ ...athlete, disciplines: next });
+            };
             return (
-              <select
-                value={athlete.trainingGroup}
-                aria-label={`${athlete.displayName} training group`}
-                onChange={(e) =>
-                  onUpdateAthlete({
-                    ...athlete,
-                    trainingGroup: e.target.value as TrainingGroup,
-                  })
-                }
-                style={pill.style}
-                className={`px-2 py-1 rounded-lg border font-bold ${pill.className}`}
-              >
-                {!hasKnownBand && (
-                  <option value={athlete.trainingGroup}>{athlete.trainingGroup}</option>
+              <div className="space-y-1">
+                <select
+                  value={athlete.trainingGroup}
+                  aria-label={`${athlete.displayName} training group`}
+                  onChange={(e) => {
+                    const nextGroup = e.target.value as TrainingGroup;
+                    const nextBand = trainingBands.find((b) => b.id === nextGroup);
+                    const nextDiscs =
+                      athlete.disciplines && athlete.disciplines.length > 0
+                        ? athlete.disciplines
+                        : nextBand
+                          ? [getBandDiscipline(nextBand)]
+                          : undefined;
+                    onUpdateAthlete({
+                      ...athlete,
+                      trainingGroup: nextGroup,
+                      ...(nextDiscs ? { disciplines: nextDiscs } : {}),
+                    });
+                  }}
+                  style={pill.style}
+                  className={`px-2 py-1 rounded-lg border font-bold ${pill.className}`}
+                >
+                  {!hasKnownBand && (
+                    <option value={athlete.trainingGroup}>{athlete.trainingGroup}</option>
+                  )}
+                  {trainingBands.map((band) => (
+                    <option key={band.id} value={band.id}>
+                      {band.name}
+                    </option>
+                  ))}
+                </select>
+                {showDisciplineTools && (
+                  <div className="flex flex-wrap gap-1">
+                    {visibleDisciplineChoices.map((d) => {
+                      const active = athleteDiscs.includes(d.id);
+                      return (
+                        <button
+                          key={d.id}
+                          type="button"
+                          onClick={() => toggleAthleteDisc(d.id)}
+                          className={`px-1.5 py-0.5 rounded text-[9px] font-bold border transition ${
+                            active
+                              ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-[var(--brand-primary)]'
+                              : 'bg-[var(--bg-input)] text-[var(--text-muted)] border-[var(--border-subtle)]'
+                          }`}
+                        >
+                          {d.shortLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
-                {trainingBands.map((band) => (
-                  <option key={band.id} value={band.id}>
-                    {band.name}
-                  </option>
-                ))}
-              </select>
+              </div>
             );
           })()}
         </td>
@@ -940,6 +1009,34 @@ export function RosterManagerPanel({
             >
               Save Coach
             </button>
+            {showDisciplineTools && (
+              <div className="col-span-2 sm:col-span-5 flex flex-wrap items-center gap-1.5 pt-1 border-t border-[var(--border-subtle)]">
+                <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                  Assigned Disciplines (blank = All):
+                </span>
+                {visibleDisciplineChoices.map((d) => {
+                  const active = coachDisciplines.includes(d.id);
+                  return (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() =>
+                        setCoachDisciplines((prev) =>
+                          prev.includes(d.id) ? prev.filter((x) => x !== d.id) : [...prev, d.id]
+                        )
+                      }
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-bold border transition ${
+                        active
+                          ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-[var(--brand-primary)]'
+                          : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
+                      }`}
+                    >
+                      {d.shortLabel}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </form>
         )}
 
@@ -954,6 +1051,7 @@ export function RosterManagerPanel({
                 <tr className="border-b border-[var(--border-subtle)] text-[var(--text-muted)] uppercase">
                   <th className="py-2 pr-2">Coach</th>
                   <th className="py-2 pr-2">Role Title</th>
+                  {showDisciplineTools && <th className="py-2 pr-2">Disciplines</th>}
                   <th className="py-2 pr-2">Email</th>
                   <th className="py-2 pr-2">Account</th>
                   <th className="py-2">Actions</th>
@@ -990,6 +1088,57 @@ export function RosterManagerPanel({
                           c.roleTitle
                         )}
                       </td>
+                      {showDisciplineTools && (
+                        <td className="py-2 pr-2">
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap gap-1">
+                              {visibleDisciplineChoices.map((d) => {
+                                const assigned = c.disciplines ?? [];
+                                const active = assigned.includes(d.id);
+                                return (
+                                  <button
+                                    key={d.id}
+                                    type="button"
+                                    disabled={!onSaveCoach}
+                                    onClick={() => {
+                                      if (!onSaveCoach) return;
+                                      const next = active
+                                        ? assigned.filter((x) => x !== d.id)
+                                        : [...assigned, d.id];
+                                      onSaveCoach({
+                                        ...c,
+                                        disciplines: next,
+                                      });
+                                    }}
+                                    className={`px-1.5 py-0.5 rounded text-[10px] font-bold border transition ${
+                                      active
+                                        ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-[var(--brand-primary)]'
+                                        : 'bg-[var(--bg-input)] text-[var(--text-muted)] border-[var(--border-subtle)]'
+                                    }`}
+                                  >
+                                    {d.shortLabel}
+                                  </button>
+                                );
+                              })}
+                              {(!c.disciplines || c.disciplines.length === 0) && (
+                                <span className="text-[10px] text-[var(--text-muted)]">All</span>
+                              )}
+                            </div>
+                            {onSaveCoach && !isProtectedCoach && (c.disciplines?.length ?? 0) > 0 && (
+                              <label className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--text-secondary)] cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(c.disciplineLocked)}
+                                  onChange={(e) =>
+                                    onSaveCoach({ ...c, disciplineLocked: e.target.checked })
+                                  }
+                                />
+                                <span>Lock to scope</span>
+                              </label>
+                            )}
+                          </div>
+                        </td>
+                      )}
                       <td className="py-2 pr-2 text-[var(--text-muted)]">
                         {cleanEmail || 'Not set'}
                       </td>
@@ -1217,6 +1366,34 @@ export function RosterManagerPanel({
             >
               Save
             </button>
+            {showDisciplineTools && (
+              <div className="col-span-2 sm:col-span-7 flex flex-wrap items-center gap-1.5 pt-1 border-t border-[var(--border-subtle)]">
+                <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                  Disciplines (crossover athletes can select multiple):
+                </span>
+                {visibleDisciplineChoices.map((d) => {
+                  const active = newAthleteDisciplines.includes(d.id);
+                  return (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() =>
+                        setNewAthleteDisciplines((prev) =>
+                          prev.includes(d.id) ? prev.filter((x) => x !== d.id) : [...prev, d.id]
+                        )
+                      }
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-bold border transition ${
+                        active
+                          ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-[var(--brand-primary)]'
+                          : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
+                      }`}
+                    >
+                      {d.shortLabel}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </form>
         )}
 
