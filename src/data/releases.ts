@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.8.4',
+    date: '2026-12-07',
+    title: 'Invite via Email & Pre-Built Join Links',
+    highlights: [
+      'Added an Invite via Email workflow on Roster & Invites (both team-wide and per-runner 1-to-1 buttons) that generates a pre-built ?invite=CODE link and opens a ready-to-send email draft or Gmail compose window.',
+      'Pre-populated saved athlete email addresses automatically for coaches and persisted URL invite codes cleanly through Google or email sign-in.',
+      'Auto-verified invite codes on account setup so invited athletes and runners can join with one tap without re-typing a code.',
+    ],
+  },
+  {
     version: '1.8.3',
     date: '2026-12-07',
     title: 'Reliable Roster Sync & Queue Protection',

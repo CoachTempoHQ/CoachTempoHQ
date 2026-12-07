@@ -3,11 +3,16 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  Check,
+  Copy,
+  ExternalLink,
   KeyRound,
   Layers,
+  Mail,
   Plus,
   Search,
   Users,
+  X,
 } from 'lucide-react';
 import type {
   Athlete,
@@ -35,6 +40,11 @@ import {
   getBandPillProps,
   getBandToggleProps,
 } from '../../lib/groupColors';
+import {
+  buildInviteEmailDraft,
+  buildInviteUrl,
+  generatePersonalInviteCode,
+} from '../../lib/invites';
 import { DEFAULT_TRAINING_BANDS } from '../../lib/teamSettings';
 
 interface RosterManagerPanelProps {
@@ -44,6 +54,7 @@ interface RosterManagerPanelProps {
   activeSeasonId: string | null;
   trainingBands?: TrainingBand[];
   coachingMode?: CoachingMode;
+  teamName?: string;
   isAdmin?: boolean;
   onUpdateAthlete: (athlete: Athlete) => void;
   onAddAthlete?: (athlete: Athlete) => void;
@@ -120,6 +131,7 @@ export function RosterManagerPanel({
   activeSeasonId,
   trainingBands = DEFAULT_TRAINING_BANDS,
   coachingMode = 'high_school',
+  teamName = 'Distance Hub',
   isAdmin = false,
   onUpdateAthlete,
   onAddAthlete,
@@ -147,6 +159,14 @@ export function RosterManagerPanel({
   const [newGradYear, setNewGradYear] = useState('');
   const [newBandId, setNewBandId] = useState<string>(() => trainingBands[0]?.id ?? 'Blue');
   const [newManualVdot, setNewManualVdot] = useState('');
+  const [inviteModal, setInviteModal] = useState<{
+    code: string;
+    targetRole: 'athlete' | 'coach' | 'program_owner';
+    recipientName: string;
+    recipientEmail: string;
+    isPersonal: boolean;
+  } | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const visibleColumns = useMemo(
     () =>
@@ -235,6 +255,96 @@ export function RosterManagerPanel({
     for (const a of athletes) map.set(a.id, a.displayName);
     return map;
   }, [athletes]);
+
+  const handleCopyInviteLink = async (code: string, key = code) => {
+    const url = buildInviteUrl(code);
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey((cur) => (cur === key ? null : cur)), 2000);
+    } catch {
+      window.prompt('Copy Invite Link:', url);
+    }
+  };
+
+  const openAthleteEmailInvite = (athlete: Athlete) => {
+    const existingPersonal = inviteCodes.find(
+      (c) =>
+        c.isActive &&
+        c.targetRole === 'athlete' &&
+        c.targetAthleteId === athlete.id &&
+        (c.maxUses == null || c.usesCount < c.maxUses)
+    );
+    let code = existingPersonal?.code ?? '';
+    if (!code) {
+      code = generatePersonalInviteCode(
+        athlete,
+        inviteCodes.map((c) => c.code)
+      );
+      onSaveInviteCode({
+        code,
+        targetRole: 'athlete',
+        targetAthleteId: athlete.id,
+        seasonId: activeSeasonId,
+        maxUses: 1,
+        usesCount: 0,
+        expiresAt: null,
+        isActive: true,
+      });
+    }
+    setInviteModal({
+      code,
+      targetRole: 'athlete',
+      recipientName: athlete.displayName,
+      recipientEmail: athlete.email ?? '',
+      isPersonal: true,
+    });
+  };
+
+  const openCodeEmailInvite = (ic: TeamInviteCode) => {
+    const linkedAthlete = ic.targetAthleteId
+      ? athletes.find((a) => a.id === ic.targetAthleteId)
+      : undefined;
+    setInviteModal({
+      code: ic.code,
+      targetRole: ic.targetRole,
+      recipientName: linkedAthlete?.displayName ?? '',
+      recipientEmail: linkedAthlete?.email ?? '',
+      isPersonal: Boolean(ic.targetAthleteId),
+    });
+  };
+
+  const handleQuickTeamEmailInvite = () => {
+    const activeAthleteCode =
+      inviteCodes.find((c) => c.isActive && c.targetRole === 'athlete' && !c.targetAthleteId) ??
+      inviteCodes.find((c) => c.isActive && c.targetRole === 'athlete');
+    if (activeAthleteCode) {
+      openCodeEmailInvite(activeAthleteCode);
+      return;
+    }
+
+    const prefixRaw = teamName.replace(/[^a-zA-Z]/g, '').toUpperCase();
+    const prefix = prefixRaw.length >= 2 ? prefixRaw.slice(0, 5) : 'TEAM';
+    const existingSet = new Set(inviteCodes.map((c) => c.code.toUpperCase()));
+    let generated = `${prefix}-JOIN-26`;
+    let n = 2;
+    while (existingSet.has(generated)) {
+      generated = `${prefix}-JOIN-${n}`;
+      n++;
+    }
+    const created: TeamInviteCode = {
+      code: generated,
+      targetRole: 'athlete',
+      targetAthleteId: null,
+      seasonId: activeSeasonId,
+      maxUses: null,
+      usesCount: 0,
+      expiresAt: null,
+      isActive: true,
+    };
+    onSaveInviteCode(created);
+    openCodeEmailInvite(created);
+  };
 
   const handleCreateCode = (e: React.FormEvent) => {
     e.preventDefault();
@@ -389,17 +499,31 @@ export function RosterManagerPanel({
         <td className="py-2 pr-2 font-bold tabular-nums">{vdot.activeVdot}</td>
 
         <td className="py-2">
-          <button
-            type="button"
-            onClick={() => onUpdateAthlete({ ...athlete, isActive: !athlete.isActive })}
-            className={`px-2.5 py-1 rounded-full font-semibold ${
-              athlete.isActive
-                ? 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
-                : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
-            }`}
-          >
-            {athlete.isActive ? 'Active' : 'Inactive'}
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => onUpdateAthlete({ ...athlete, isActive: !athlete.isActive })}
+              className={`px-2.5 py-1 rounded-full font-semibold ${
+                athlete.isActive
+                  ? 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
+                  : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
+              }`}
+            >
+              {athlete.isActive ? 'Active' : 'Inactive'}
+            </button>
+            {athlete.isActive && (
+              <button
+                type="button"
+                onClick={() => openAthleteEmailInvite(athlete)}
+                title={`Invite ${athlete.displayName} via email with a pre-built link`}
+                aria-label={`Invite ${athlete.displayName} via email`}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-[11px] font-semibold text-[var(--text-primary)] transition"
+              >
+                <Mail className="w-3 h-3 text-[var(--brand-accent)]" />
+                Invite
+              </button>
+            )}
+          </div>
         </td>
       </tr>
     );
@@ -409,11 +533,21 @@ export function RosterManagerPanel({
     <div className="space-y-4">
       {/* Team Invite Codes */}
       <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
-        <div className="flex items-center gap-2">
-          <KeyRound className="w-4 h-4 text-[var(--brand-accent)]" />
-          <h3 className="text-sm font-bold uppercase tracking-wide">
-            Team Invite Codes ({inviteCodes.length})
-          </h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <KeyRound className="w-4 h-4 text-[var(--brand-accent)]" />
+            <h3 className="text-sm font-bold uppercase tracking-wide">
+              Team Invite Codes ({inviteCodes.length})
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={handleQuickTeamEmailInvite}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-bold text-[var(--text-primary)] transition"
+          >
+            <Mail className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+            Invite via Email
+          </button>
         </div>
 
         <form onSubmit={handleCreateCode} className="flex flex-wrap gap-2">
@@ -466,25 +600,58 @@ export function RosterManagerPanel({
 
         <div className="flex flex-wrap gap-2">
           {inviteCodes.map((ic) => (
-            <button
+            <div
               key={ic.code}
-              type="button"
-              onClick={() => onSaveInviteCode({ ...ic, isActive: !ic.isActive })}
-              className={`px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-2 ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-semibold ${
                 ic.isActive
                   ? 'bg-[var(--emerald-soft)] border-[var(--emerald)]/40 text-[var(--emerald)]'
-                  : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-muted)] line-through'
+                  : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-muted)]'
               }`}
             >
-              <span className="font-mono font-bold">{ic.code}</span>
-              <span>({ic.targetRole})</span>
-              {ic.targetAthleteId && (
-                <span className="px-1.5 py-0.5 rounded bg-white/40 dark:bg-black/20 text-[10px]">
-                  {athleteNameById.get(ic.targetAthleteId) ?? ic.targetAthleteId}
-                </span>
+              <button
+                type="button"
+                onClick={() => onSaveInviteCode({ ...ic, isActive: !ic.isActive })}
+                title={ic.isActive ? 'Click to deactivate code' : 'Click to reactivate code'}
+                className={`inline-flex items-center gap-1.5 ${
+                  ic.isActive ? '' : 'line-through'
+                }`}
+              >
+                <span className="font-mono font-bold">{ic.code}</span>
+                <span>({ic.targetRole})</span>
+                {ic.targetAthleteId && (
+                  <span className="px-1.5 py-0.5 rounded bg-white/40 dark:bg-black/20 text-[10px]">
+                    {athleteNameById.get(ic.targetAthleteId) ?? ic.targetAthleteId}
+                  </span>
+                )}
+                <span className="tabular-nums opacity-80">uses: {ic.usesCount}</span>
+              </button>
+              {ic.isActive && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyInviteLink(ic.code)}
+                    title={`Copy pre-built link for ${ic.code}`}
+                    aria-label={`Copy invite link for ${ic.code}`}
+                    className="p-1 rounded-lg hover:bg-black/10 dark:hover:bg-white/10 transition"
+                  >
+                    {copiedKey === ic.code ? (
+                      <Check className="w-3.5 h-3.5" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openCodeEmailInvite(ic)}
+                    title={`Send ${ic.code} via email`}
+                    aria-label={`Invite via email with ${ic.code}`}
+                    className="p-1 rounded-lg hover:bg-black/10 dark:hover:bg-white/10 transition"
+                  >
+                    <Mail className="w-3.5 h-3.5" />
+                  </button>
+                </>
               )}
-              <span className="tabular-nums opacity-80">uses: {ic.usesCount}</span>
-            </button>
+            </div>
           ))}
         </div>
       </section>
@@ -779,6 +946,154 @@ export function RosterManagerPanel({
           </table>
         </div>
       </section>
+
+      {inviteModal && (() => {
+        const inviteUrl = buildInviteUrl(inviteModal.code);
+        const draft = buildInviteEmailDraft({
+          code: inviteModal.code,
+          inviteUrl,
+          teamName,
+          recipientEmail: inviteModal.recipientEmail,
+          recipientName: inviteModal.recipientName,
+          targetRole: inviteModal.targetRole,
+          coachingMode,
+        });
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="invite-email-modal-title"
+          >
+            <div className="w-full max-w-lg rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-2xl overflow-hidden">
+              <div className="flex items-center justify-between px-5 py-3.5 bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-b-2 border-[var(--brand-accent)]">
+                <div className="flex items-center gap-2">
+                  <Mail className="w-4 h-4 text-[var(--brand-accent)]" />
+                  <h4 id="invite-email-modal-title" className="text-sm font-bold">
+                    Invite via Email
+                  </h4>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setInviteModal(null)}
+                  aria-label="Close invite dialog"
+                  className="p-1 rounded-lg hover:bg-white/15"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="px-2.5 py-1 rounded-lg bg-[var(--gold-soft)] border border-[var(--brand-accent)]/40 font-mono font-bold text-[var(--text-primary)]">
+                    {inviteModal.code}
+                  </span>
+                  <span className="text-[var(--text-secondary)] font-semibold">
+                    {inviteModal.targetRole === 'coach'
+                      ? 'Assistant Coach Invite'
+                      : inviteModal.isPersonal
+                        ? '1-to-1 Personal Invite Link'
+                        : 'Team Invite Link'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)] mb-1">
+                      Recipient Email
+                    </label>
+                    <input
+                      type="email"
+                      value={inviteModal.recipientEmail}
+                      onChange={(e) =>
+                        setInviteModal((cur) =>
+                          cur ? { ...cur, recipientEmail: e.target.value } : null
+                        )
+                      }
+                      placeholder="runner@example.com"
+                      className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)] mb-1">
+                      First / Display Name (optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={inviteModal.recipientName}
+                      onChange={(e) =>
+                        setInviteModal((cur) =>
+                          cur ? { ...cur, recipientName: e.target.value } : null
+                        )
+                      }
+                      placeholder="Alex"
+                      className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                    Pre-Built Invite Link
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      readOnly
+                      value={inviteUrl}
+                      aria-label="Pre-built invite link"
+                      className="flex-1 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-mono text-[var(--text-secondary)]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyInviteLink(inviteModal.code, 'modal')}
+                      className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-bold shrink-0"
+                    >
+                      {copiedKey === 'modal' ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-[var(--emerald)]" />
+                          Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                          Copy
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-3 space-y-1 text-xs">
+                  <p className="font-bold text-[var(--text-primary)]">{draft.subject}</p>
+                  <p className="whitespace-pre-line text-[var(--text-secondary)] leading-relaxed">
+                    {draft.body}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <a
+                    href={draft.mailtoHref}
+                    className="flex-1 min-w-[160px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold hover:opacity-95 transition"
+                  >
+                    <Mail className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                    Open Email Draft
+                  </a>
+                  <a
+                    href={draft.gmailHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-bold text-[var(--text-primary)] transition"
+                  >
+                    Compose in Gmail
+                    <ExternalLink className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                  </a>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

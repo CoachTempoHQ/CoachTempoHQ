@@ -1,0 +1,168 @@
+import type { Athlete, CoachingMode } from '../types/domain';
+
+const PENDING_INVITE_KEY = 'cdh_pending_invite_code_v1';
+const DEFAULT_APP_URL = 'https://bgross19.github.io/cathedral-distance-hub/';
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function getStorage(): Storage | null {
+  return typeof globalThis !== 'undefined' && 'localStorage' in globalThis
+    ? globalThis.localStorage
+    : null;
+}
+
+export function normalizeInviteCode(raw: string | null | undefined): string {
+  return (raw ?? '').trim().toUpperCase();
+}
+
+export function extractInviteCodeFromSearch(search: string): string | null {
+  if (!search) return null;
+  try {
+    const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+    const raw = params.get('invite') ?? params.get('code');
+    const normalized = normalizeInviteCode(raw);
+    return normalized || null;
+  } catch {
+    return null;
+  }
+}
+
+export function buildInviteUrl(code: string, baseUrl?: string): string {
+  const cleanCode = normalizeInviteCode(code);
+  const resolvedBase =
+    baseUrl ??
+    (typeof window !== 'undefined' && window.location
+      ? `${window.location.origin}${window.location.pathname}`
+      : DEFAULT_APP_URL);
+  const url = new URL(resolvedBase, DEFAULT_APP_URL);
+  url.searchParams.set('invite', cleanCode);
+  url.hash = '';
+  return url.toString();
+}
+
+export function generatePersonalInviteCode(
+  athlete: Pick<Athlete, 'firstName' | 'lastName'>,
+  existingCodes: string[]
+): string {
+  const existing = new Set(existingCodes.map((c) => normalizeInviteCode(c)));
+  const rawLetters = `${athlete.firstName ?? ''}`.replace(/[^a-zA-Z]/g, '').toUpperCase();
+  const prefix = rawLetters.length >= 2 ? rawLetters.slice(0, 6) : 'RUN';
+
+  for (let attempt = 0; attempt < 20; attempt++) {
+    let suffix = '';
+    for (let i = 0; i < 4; i++) {
+      suffix += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
+    }
+    const candidate = `${prefix}-${suffix}`;
+    if (!existing.has(candidate)) return candidate;
+  }
+
+  return `${prefix}-${Date.now().toString(36).slice(-4).toUpperCase()}`;
+}
+
+export interface InviteEmailDraft {
+  to: string;
+  subject: string;
+  body: string;
+  mailtoHref: string;
+  gmailHref: string;
+}
+
+export function buildInviteEmailDraft(opts: {
+  code: string;
+  inviteUrl: string;
+  teamName: string;
+  recipientEmail?: string;
+  recipientName?: string;
+  targetRole: 'athlete' | 'coach' | 'program_owner';
+  coachingMode?: CoachingMode;
+}): InviteEmailDraft {
+  const cleanCode = normalizeInviteCode(opts.code);
+  const to = (opts.recipientEmail ?? '').trim();
+  const recipientName = (opts.recipientName ?? '').trim();
+  const teamName = opts.teamName.trim() || 'Distance Hub';
+  const greeting = recipientName ? `Hi ${recipientName},` : 'Hi there,';
+
+  const roleLine =
+    opts.targetRole === 'coach'
+      ? `You're invited to join the coaching staff for ${teamName}.`
+      : opts.targetRole === 'program_owner'
+        ? `You're invited to set up your own coaching workspace on ${teamName}.`
+        : opts.coachingMode === 'adult'
+          ? `You're invited to join ${teamName} so you can view your workouts, training paces, and log runs.`
+          : `You're invited to join the ${teamName} roster to view your training schedule, paces, and log runs.`;
+
+  const subject =
+    opts.targetRole === 'coach'
+      ? `Coach invite for ${teamName}`
+      : `You're invited to join ${teamName}`;
+
+  const body = [
+    greeting,
+    '',
+    roleLine,
+    '',
+    '1. Open your pre-built invite link:',
+    opts.inviteUrl,
+    '',
+    '2. Sign in with Google or email, then tap Finish Setup.',
+    '',
+    `If asked for a code directly, enter: ${cleanCode}`,
+  ].join('\n');
+
+  const queryParams = `subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  const mailtoHref = to ? `mailto:${encodeURIComponent(to)}?${queryParams}` : `mailto:?${queryParams}`;
+  const gmailHref = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+
+  return { to, subject, body, mailtoHref, gmailHref };
+}
+
+export function loadPendingInviteCode(): string | null {
+  const storage = getStorage();
+  if (!storage) return null;
+  try {
+    const clean = normalizeInviteCode(storage.getItem(PENDING_INVITE_KEY));
+    return clean || null;
+  } catch {
+    return null;
+  }
+}
+
+export function savePendingInviteCode(code: string | null): void {
+  const storage = getStorage();
+  if (!storage) return;
+  try {
+    const clean = normalizeInviteCode(code);
+    if (clean) {
+      storage.setItem(PENDING_INVITE_KEY, clean);
+    } else {
+      storage.removeItem(PENDING_INVITE_KEY);
+    }
+  } catch {
+    // ignore storage quota failures
+  }
+}
+
+export function clearPendingInviteCode(): void {
+  savePendingInviteCode(null);
+}
+
+export function captureInviteCodeFromWindow(): string | null {
+  if (typeof window === 'undefined' || !window.location) {
+    return loadPendingInviteCode();
+  }
+  const fromUrl = extractInviteCodeFromSearch(window.location.search);
+  if (fromUrl) {
+    savePendingInviteCode(fromUrl);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('invite');
+      url.searchParams.delete('code');
+      const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+      window.history.replaceState({}, '', nextUrl);
+    } catch {
+      // ignore history errors
+    }
+    return fromUrl;
+  }
+  return loadPendingInviteCode();
+}
