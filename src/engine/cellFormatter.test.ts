@@ -319,4 +319,53 @@ describe('cellFormatter & number-first planner cells', () => {
     );
     expect(estimatePrescribedMinutesAndMiles(intervals, vdot50).minutes).toBeGreaterThanOrEqual(45);
   });
+
+  it('formats and parses structured hurdle rhythm and reps_sets hurdle specs', () => {
+    const hurdleRx = formatStructuredToPrescription(
+      {
+        reps: 4,
+        hurdleCount: 5,
+        hurdleHeight: '33"',
+        hurdleRhythm: '3-step',
+        hurdleSpacing: 'Discounted -2 ft',
+        workTime: '4m rest',
+      },
+      'Hurdle Rhythm'
+    );
+    expect(hurdleRx.title).toBe('4 x 5H @ 33" (3-step)');
+    expect(hurdleRx.details).toBe('Discounted -2 ft • 4m rest');
+    expect(hurdleRx.structured?.hurdleCount).toBe(5);
+
+    const reparsed = parsePrescriptionToStructured(
+      { title: hurdleRx.title, details: hurdleRx.details },
+      'Hurdle Rhythm'
+    );
+    expect(reparsed).toEqual({
+      reps: 4,
+      hurdleCount: 5,
+      hurdleHeight: '33"',
+      hurdleRhythm: '3-step',
+      hurdleSpacing: 'Discounted -2 ft',
+      workTime: '4m rest',
+    });
+
+    const repsWithHurdles = formatStructuredToPrescription(
+      {
+        sets: 1,
+        reps: 4,
+        workAmount: 150,
+        workUnit: 'm',
+        recoveryAmount: 5,
+        recoveryUnit: 'min',
+        intensityPct: 95,
+        hurdleCount: 4,
+        hurdleHeight: '36"',
+        hurdleRhythm: '15-step',
+      },
+      'Speed Endurance'
+    );
+    expect(repsWithHurdles.title).toBe('4 x 150m @ 95%');
+    expect(repsWithHurdles.details).toBe('4 x 150m @ 95% (5m rest) • 4H @ 36" • 15-step');
+    expect(repsWithHurdles.structured?.hurdleHeight).toBe('36"');
+  });
 });

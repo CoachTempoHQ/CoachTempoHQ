@@ -96,6 +96,76 @@ export const STRIDE_EFFORT_PRESETS = [
   'closing 800m effort',
 ] as const;
 
+export const HURDLE_HEIGHT_OPTIONS = ['30"', '33"', '36"', '39"', '42"'] as const;
+
+export const HURDLE_SPACING_OPTIONS = [
+  'Race Spacing',
+  'Discounted -1 ft',
+  'Discounted -2 ft',
+  'Discounted -3 ft',
+  'Discounted -4 ft',
+  '27 ft (Girls 100H)',
+  '30 ft (Boys 110H)',
+  '35m (300H/400H)',
+] as const;
+
+export const HURDLE_RHYTHM_OPTIONS = [
+  '3-step',
+  '4-step',
+  '5-step',
+  '1-step',
+  '13-step',
+  '15-step',
+  '17-step',
+] as const;
+
+export function isHurdleCategory(category: WorkoutCategory): boolean {
+  return /\bhurdle/i.test(category);
+}
+
+export function formatHurdleSpecSummary(
+  fields: Pick<
+    StructuredCellFields,
+    'hurdleCount' | 'hurdleHeight' | 'hurdleSpacing' | 'hurdleRhythm'
+  >
+): string {
+  const count = normalizePosInt(fields.hurdleCount);
+  const height = (fields.hurdleHeight ?? '').trim();
+  const rhythm = (fields.hurdleRhythm ?? '').trim();
+  const spacing = (fields.hurdleSpacing ?? '').trim();
+  const mainPart = [count != null ? `${count}H` : '', height ? `@ ${height}` : '']
+    .filter(Boolean)
+    .join(' ');
+  const subParts = [rhythm, spacing].filter(Boolean);
+  return [mainPart, ...subParts].filter(Boolean).join(' • ');
+}
+
+function parseHurdleSpecsFromText(text: string): {
+  reps: number | null;
+  hurdleCount: number | null;
+  hurdleHeight?: string;
+  hurdleRhythm?: string;
+  hurdleSpacing?: string;
+} {
+  const repHurdle = text.match(/(\d+)\s*[x×]\s*(\d+)\s*H\b/i);
+  const bareHurdle = text.match(/\b(\d+)\s*H\b/i);
+  const heightMatch = text.match(/\b(30|33|36|39|42)\s*(?:"|in\b)/i);
+  const lower = text.toLowerCase();
+  const rhythmMatch = HURDLE_RHYTHM_OPTIONS.find((r) => lower.includes(r.toLowerCase()));
+  const spacingMatch = HURDLE_SPACING_OPTIONS.find((s) => lower.includes(s.toLowerCase()));
+  return {
+    reps: repHurdle ? Number(repHurdle[1]) : null,
+    hurdleCount: repHurdle
+      ? Number(repHurdle[2])
+      : bareHurdle
+        ? Number(bareHurdle[1])
+        : null,
+    ...(heightMatch ? { hurdleHeight: `${heightMatch[1]}"` } : {}),
+    ...(rhythmMatch ? { hurdleRhythm: rhythmMatch } : {}),
+    ...(spacingMatch ? { hurdleSpacing: spacingMatch } : {}),
+  };
+}
+
 export function isStructuredWuCdCategory(category: WorkoutCategory): boolean {
   return STRUCTURED_WU_CD_CATEGORIES.includes(category);
 }
@@ -292,6 +362,28 @@ export function parsePrescriptionToStructured(
     };
   }
 
+  if (isHurdleCategory(effectiveCat)) {
+    const parsedHurdles = parseHurdleSpecsFromText(`${title} ${details}`);
+    let restNotes = details;
+    if (parsedHurdles.hurdleSpacing) {
+      restNotes = restNotes
+        .replace(parsedHurdles.hurdleSpacing, '')
+        .replace(/^\s*•\s*|\s*•\s*$/g, '')
+        .trim();
+    }
+    return {
+      ...(parsedHurdles.reps != null ? { reps: parsedHurdles.reps } : {}),
+      ...(parsedHurdles.hurdleCount != null ? { hurdleCount: parsedHurdles.hurdleCount } : {}),
+      ...(parsedHurdles.hurdleHeight ? { hurdleHeight: parsedHurdles.hurdleHeight } : {}),
+      ...(parsedHurdles.hurdleRhythm ? { hurdleRhythm: parsedHurdles.hurdleRhythm } : {}),
+      ...(parsedHurdles.hurdleSpacing ? { hurdleSpacing: parsedHurdles.hurdleSpacing } : {}),
+      ...(parsedHurdles.reps == null && parsedHurdles.hurdleCount == null && title
+        ? { mainWorkout: title }
+        : {}),
+      ...(restNotes ? { workTime: restNotes } : {}),
+    };
+  }
+
   if (resolvedTemplate === 'freeform') {
     return {
       mainWorkout: title,
@@ -482,6 +574,53 @@ export function formatStructuredToPrescription(
     };
   }
 
+  if (isHurdleCategory(category) && resolvedTemplate !== 'reps_sets') {
+    const reps = normalizePosInt(fields.reps);
+    const hurdleCount = normalizePosInt(fields.hurdleCount);
+    const hurdleHeight = (fields.hurdleHeight ?? '').trim() || undefined;
+    const hurdleSpacing = (fields.hurdleSpacing ?? '').trim() || undefined;
+    const hurdleRhythm = (fields.hurdleRhythm ?? '').trim() || undefined;
+    const notes = (fields.workTime ?? '').trim();
+    const rawFallback = (fields.mainWorkout ?? '').trim();
+
+    const hasStructuredHurdle =
+      reps != null ||
+      hurdleCount != null ||
+      Boolean(hurdleHeight) ||
+      Boolean(hurdleSpacing) ||
+      Boolean(hurdleRhythm);
+
+    let title = rawFallback;
+    if (hasStructuredHurdle) {
+      const countPart =
+        reps != null && hurdleCount != null
+          ? `${reps} x ${hurdleCount}H`
+          : reps != null
+            ? `${reps} x Hurdles`
+            : hurdleCount != null
+              ? `${hurdleCount}H`
+              : rawFallback || 'Hurdle Rhythm';
+      const heightPart = hurdleHeight ? ` @ ${hurdleHeight}` : '';
+      const rhythmPart = hurdleRhythm ? ` (${hurdleRhythm})` : '';
+      title = `${countPart}${heightPart}${rhythmPart}`.trim();
+    }
+
+    const details = [hurdleSpacing, notes].filter(Boolean).join(' • ');
+    return {
+      title,
+      details,
+      structured: {
+        ...(reps != null ? { reps } : {}),
+        ...(hurdleCount != null ? { hurdleCount } : {}),
+        ...(hurdleHeight ? { hurdleHeight } : {}),
+        ...(hurdleSpacing ? { hurdleSpacing } : {}),
+        ...(hurdleRhythm ? { hurdleRhythm } : {}),
+        ...(rawFallback && !hasStructuredHurdle ? { mainWorkout: rawFallback } : {}),
+        ...(notes ? { workTime: notes } : {}),
+      },
+    };
+  }
+
   if (resolvedTemplate === 'freeform') {
     const title = (fields.mainWorkout ?? '').trim();
     const notes = (fields.workTime ?? '').trim();
@@ -636,7 +775,18 @@ export function formatStructuredToPrescription(
     const recSeg = [repRecLabel ? `${repRecLabel} rest` : '', setRecLabel]
       .filter(Boolean)
       .join(' / ');
-    const details = baseWork && recSeg ? `${baseWork} (${recSeg})` : baseWork;
+    const hurdleCount = normalizePosInt(fields.hurdleCount);
+    const hurdleHeight = (fields.hurdleHeight ?? '').trim() || undefined;
+    const hurdleSpacing = (fields.hurdleSpacing ?? '').trim() || undefined;
+    const hurdleRhythm = (fields.hurdleRhythm ?? '').trim() || undefined;
+    const hurdleSeg = formatHurdleSpecSummary({
+      hurdleCount,
+      hurdleHeight,
+      hurdleSpacing,
+      hurdleRhythm,
+    });
+    const baseDetails = baseWork && recSeg ? `${baseWork} (${recSeg})` : baseWork;
+    const details = [baseDetails, hurdleSeg].filter(Boolean).join(' • ');
 
     return {
       title: baseWork,
@@ -652,6 +802,10 @@ export function formatStructuredToPrescription(
         setRestAmount,
         setRestUnit,
         intensityPct,
+        ...(hurdleCount != null ? { hurdleCount } : {}),
+        ...(hurdleHeight ? { hurdleHeight } : {}),
+        ...(hurdleSpacing ? { hurdleSpacing } : {}),
+        ...(hurdleRhythm ? { hurdleRhythm } : {}),
       },
     };
   }

@@ -58,6 +58,7 @@ import {
   getBandDisplayName,
   getBandPillProps,
 } from '../../lib/groupColors';
+import { getBandDiscipline } from '../../lib/disciplines';
 import { DEFAULT_TRAINING_BANDS } from '../../lib/teamSettings';
 
 interface WeeklyWorkoutPlannerProps {
@@ -754,6 +755,11 @@ export function WeeklyWorkoutPlanner({
                             workoutTypes={workoutTypes}
                             availableCategories={activeWorkoutTypes}
                             overrideCategory={rx?.workoutCategory ?? null}
+                            bandDiscipline={
+                              isPrimaryBand
+                                ? getBandDiscipline(trainingBands.find((b) => b.id === group))
+                                : undefined
+                            }
                             onUpdateFields={(patch) =>
                               updateDayInState(day.dayIndex, (cur) =>
                                 updateStructuredCellInDraft(
@@ -872,6 +878,7 @@ export function WeeklyWorkoutPlanner({
         routines={routines}
         trainingBands={trainingBands}
         workoutTypes={activeWorkoutTypes}
+        scopedDisciplines={scopedDisciplines}
         practiceLocations={practiceLocations}
         practiceTimes={practiceTimes}
         onChangeDay={(updated) => {

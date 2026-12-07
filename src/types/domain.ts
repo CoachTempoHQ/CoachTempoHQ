@@ -51,6 +51,8 @@ export interface TeamSettings {
   enabledDisciplines?: DisciplineId[];
   enabledEvents?: string[];
   workoutTypes?: TenantWorkoutType[];
+  customRoutines?: Routine[];
+  hiddenRoutineIds?: string[];
   weatherLabel?: string;
   weatherLat?: number | null;
   weatherLon?: number | null;
@@ -321,6 +323,13 @@ export interface RoutineExercise {
   prescription: string;
 }
 
+export type RoutineDefaultSlot = 'before' | 'after';
+
+export interface PracticeFlowBlock {
+  kind: 'routine' | 'workout' | 'strides';
+  routineName?: string;
+}
+
 export interface Routine {
   id: string;
   name: string;
@@ -328,6 +337,9 @@ export interface Routine {
   description: string;
   exercises: RoutineExercise[];
   sortOrder: number;
+  disciplines?: DisciplineId[];
+  defaultSlot?: RoutineDefaultSlot;
+  isCustom?: boolean;
 }
 
 export type DurationUnit = 'min' | 'sec';
@@ -351,6 +363,10 @@ export interface StructuredCellFields {
   setRestAmount?: number | null;
   setRestUnit?: DurationUnit;
   intensityPct?: number | null;
+  hurdleCount?: number | null;
+  hurdleHeight?: string;
+  hurdleSpacing?: string;
+  hurdleRhythm?: string;
   // Legacy optional string fields
   workTime?: string;
   workDistance?: string;
@@ -373,6 +389,7 @@ export interface DisciplineDayDetails {
   workoutCategory?: WorkoutCategory;
   primaryPaceZone?: PaceZone;
   routines?: string[];
+  practiceFlow?: PracticeFlowBlock[];
   stridesRx?: string;
   coachNotes?: string;
 }
@@ -406,6 +423,7 @@ export interface Workout {
   structuredSteps: StructuredStepNode[];
   stridesRx: string;
   routines: string[];
+  practiceFlow?: PracticeFlowBlock[];
   customAthletePaces: Record<string, string>;
   coachNotes: string;
   disciplineDetails?: Partial<Record<DisciplineId, DisciplineDayDetails>>;
@@ -500,6 +518,7 @@ export interface PlanTemplateDay {
   structuredSteps: StructuredStepNode[];
   stridesRx: string;
   routines: string[];
+  practiceFlow?: PracticeFlowBlock[];
   coachNotes: string;
 }
 

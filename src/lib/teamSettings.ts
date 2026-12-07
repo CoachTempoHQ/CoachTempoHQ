@@ -13,6 +13,7 @@ import {
   PLATFORM_BRAND_PRIMARY,
   formatPlatformDocumentTitle,
 } from './platform';
+import { sanitizeCustomRoutines } from './practiceFlow';
 
 export const ALLOWED_LOGO_ICONS: TeamLogoIconId[] = [
   'Award',
@@ -380,6 +381,17 @@ export function sanitizeTeamSettings(
         .filter((wt) => Boolean(wt.label))
     : undefined;
 
+  const customRoutines = sanitizeCustomRoutines(raw.customRoutines);
+  const hiddenRoutineIds = Array.isArray(raw.hiddenRoutineIds)
+    ? Array.from(
+        new Set(
+          raw.hiddenRoutineIds
+            .map((id) => (typeof id === 'string' ? id.trim() : ''))
+            .filter(Boolean)
+        )
+      )
+    : undefined;
+
   return {
     programId,
     coachingMode,
@@ -397,6 +409,8 @@ export function sanitizeTeamSettings(
     ...(enabledDisciplines && enabledDisciplines.length > 0 ? { enabledDisciplines } : {}),
     ...(enabledEvents ? { enabledEvents } : {}),
     ...(workoutTypes && workoutTypes.length > 0 ? { workoutTypes } : {}),
+    ...(customRoutines && customRoutines.length > 0 ? { customRoutines } : {}),
+    ...(hiddenRoutineIds && hiddenRoutineIds.length > 0 ? { hiddenRoutineIds } : {}),
     weatherLabel,
     weatherLat,
     weatherLon,

@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { Link2 } from 'lucide-react';
 import type {
   AnyTrainingGroup,
+  DisciplineId,
   DistanceUnit,
   DurationUnit,
   GroupPrescription,
@@ -10,8 +12,12 @@ import type {
   WorkoutCategory,
 } from '../../types/domain';
 import {
+  HURDLE_HEIGHT_OPTIONS,
+  HURDLE_RHYTHM_OPTIONS,
+  HURDLE_SPACING_OPTIONS,
   RACE_DISTANCES,
   RECOVERY_ACTIVITIES,
+  isHurdleCategory,
   parsePrescriptionToStructured,
 } from '../../engine/cellFormatter';
 import { resolveWorkoutTemplate } from '../../lib/disciplines';
@@ -32,6 +38,7 @@ interface PlannerCellEditorProps {
   workoutTypes?: TenantWorkoutType[];
   availableCategories?: TenantWorkoutType[];
   overrideCategory?: WorkoutCategory | null;
+  bandDiscipline?: DisciplineId;
   onUpdateFields: (patch: Partial<StructuredCellFields>) => void;
   onRelink?: () => void;
   onChangeOverrideCategory?: (nextCategory: WorkoutCategory | null) => void;
@@ -65,10 +72,12 @@ export function PlannerCellEditor({
   workoutTypes,
   availableCategories,
   overrideCategory = null,
+  bandDiscipline,
   onUpdateFields,
   onRelink,
   onChangeOverrideCategory,
 }: PlannerCellEditorProps) {
+  const [showHurdlePanel, setShowHurdlePanel] = useState(false);
   const displayGroup = groupLabel ?? group;
   const effectiveCategory = overrideCategory ?? prescription?.workoutCategory ?? category;
   const resolvedTemplate = resolveWorkoutTemplate(effectiveCategory, workoutTypes);
@@ -213,7 +222,104 @@ export function PlannerCellEditor({
     );
   }
 
-  // Freeform / Drill Notes template (Hurdle Rhythm, Plyos / Lift, custom freeform workouts)
+  // Dedicated Hurdle Rhythm / Technique Prescription Editor
+  if (isHurdleCategory(effectiveCategory) && resolvedTemplate !== 'reps_sets') {
+    return (
+      <div className="space-y-1">
+        <div className="grid grid-cols-3 gap-1">
+          <label className="flex flex-col text-[9px] font-bold uppercase text-[var(--text-muted)]">
+            <span className="px-0.5">Reps</span>
+            <input
+              type="number"
+              min={1}
+              max={20}
+              value={fields.reps ?? ''}
+              onChange={(e) => onUpdateFields({ reps: parseOptionalInt(e.target.value) })}
+              placeholder="4"
+              aria-label={`${displayGroup} hurdle reps`}
+              className="w-full px-1 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] text-center text-xs font-bold text-[var(--text-primary)] tabular-nums"
+            />
+          </label>
+          <label className="flex flex-col text-[9px] font-bold uppercase text-[var(--text-muted)]">
+            <span className="px-0.5"># Hurdles</span>
+            <input
+              type="number"
+              min={1}
+              max={12}
+              value={fields.hurdleCount ?? ''}
+              onChange={(e) => onUpdateFields({ hurdleCount: parseOptionalInt(e.target.value) })}
+              placeholder="5"
+              aria-label={`${displayGroup} hurdle count`}
+              className="w-full px-1 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] text-center text-xs font-bold text-[var(--text-primary)] tabular-nums"
+            />
+          </label>
+          <label className="flex flex-col text-[9px] font-bold uppercase text-[var(--text-muted)]">
+            <span className="px-0.5">Rhythm</span>
+            <select
+              value={fields.hurdleRhythm ?? ''}
+              onChange={(e) => onUpdateFields({ hurdleRhythm: e.target.value })}
+              aria-label={`${displayGroup} hurdle rhythm`}
+              className="w-full px-1 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] text-[11px] font-bold text-[var(--text-primary)]"
+            >
+              <option value="">&mdash;</option>
+              {HURDLE_RHYTHM_OPTIONS.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <div className="grid grid-cols-5 gap-1">
+          <label className="col-span-2 flex flex-col text-[9px] font-bold uppercase text-[var(--text-muted)]">
+            <span className="px-0.5">Height</span>
+            <select
+              value={fields.hurdleHeight ?? ''}
+              onChange={(e) => onUpdateFields({ hurdleHeight: e.target.value })}
+              aria-label={`${displayGroup} hurdle height`}
+              className="w-full px-1 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] text-[11px] font-bold text-[var(--text-primary)]"
+            >
+              <option value="">&mdash;</option>
+              {HURDLE_HEIGHT_OPTIONS.map((h) => (
+                <option key={h} value={h}>
+                  {h}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="col-span-3 flex flex-col text-[9px] font-bold uppercase text-[var(--text-muted)]">
+            <span className="px-0.5">Spacing</span>
+            <select
+              value={fields.hurdleSpacing ?? ''}
+              onChange={(e) => onUpdateFields({ hurdleSpacing: e.target.value })}
+              aria-label={`${displayGroup} hurdle spacing`}
+              className="w-full px-1 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] text-[11px] font-semibold text-[var(--text-primary)] truncate"
+            >
+              <option value="">Race / Default</option>
+              {HURDLE_SPACING_OPTIONS.map((sp) => (
+                <option key={sp} value={sp}>
+                  {sp}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <input
+          type="text"
+          value={fields.workTime ?? ''}
+          onChange={(e) => onUpdateFields({ workTime: e.target.value })}
+          placeholder="Rest & cues (e.g. 4m rest, quick trail leg)"
+          aria-label={`${displayGroup} hurdle notes`}
+          className="w-full px-2 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[11px] text-[var(--text-secondary)] focus:outline-none focus:border-[var(--brand-accent)]"
+        />
+        {overrideSelector}
+      </div>
+    );
+  }
+
+  // Freeform / Drill Notes template (Plyos / Lift, custom freeform workouts)
   if (resolvedTemplate === 'freeform') {
     return (
       <div className="space-y-1">
@@ -534,6 +640,17 @@ export function PlannerCellEditor({
       m: 'min',
     };
 
+    const hasHurdleData = Boolean(
+      fields.hurdleCount ||
+        fields.hurdleHeight ||
+        fields.hurdleSpacing ||
+        fields.hurdleRhythm
+    );
+    const showHurdles =
+      hasHurdleData ||
+      showHurdlePanel ||
+      (bandDiscipline === 'hurdles' && isHurdleCategory(effectiveCategory));
+
     return (
       <div className="space-y-1">
         <div className="grid grid-cols-3 gap-1">
@@ -631,7 +748,95 @@ export function PlannerCellEditor({
             </div>
           </label>
         </div>
-        {overrideSelector}
+
+        {showHurdles && (
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5 space-y-1">
+            <div className="flex items-center justify-between text-[9px] font-bold uppercase text-[var(--text-muted)]">
+              <span>Hurdle Specs</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowHurdlePanel(false);
+                  onUpdateFields({
+                    hurdleCount: null,
+                    hurdleHeight: '',
+                    hurdleSpacing: '',
+                    hurdleRhythm: '',
+                  });
+                }}
+                className="text-[9px] text-[var(--rose)] hover:underline"
+              >
+                Clear
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-1">
+              <input
+                type="number"
+                min={1}
+                max={12}
+                value={fields.hurdleCount ?? ''}
+                onChange={(e) =>
+                  onUpdateFields({ hurdleCount: parseOptionalInt(e.target.value) })
+                }
+                placeholder="#H (e.g. 5)"
+                aria-label={`${displayGroup} hurdle count`}
+                className="w-full px-1.5 py-0.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[11px] font-bold text-center tabular-nums"
+              />
+              <select
+                value={fields.hurdleHeight ?? ''}
+                onChange={(e) => onUpdateFields({ hurdleHeight: e.target.value })}
+                aria-label={`${displayGroup} hurdle height`}
+                className="w-full px-1 py-0.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[11px] font-semibold"
+              >
+                <option value="">Height</option>
+                {HURDLE_HEIGHT_OPTIONS.map((h) => (
+                  <option key={h} value={h}>
+                    {h}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={fields.hurdleRhythm ?? ''}
+                onChange={(e) => onUpdateFields({ hurdleRhythm: e.target.value })}
+                aria-label={`${displayGroup} hurdle rhythm`}
+                className="w-full px-1 py-0.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[11px] font-semibold"
+              >
+                <option value="">Rhythm</option>
+                {HURDLE_RHYTHM_OPTIONS.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={fields.hurdleSpacing ?? ''}
+                onChange={(e) => onUpdateFields({ hurdleSpacing: e.target.value })}
+                aria-label={`${displayGroup} hurdle spacing`}
+                className="w-full px-1 py-0.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[11px] font-semibold truncate"
+              >
+                <option value="">Spacing</option>
+                {HURDLE_SPACING_OPTIONS.map((sp) => (
+                  <option key={sp} value={sp}>
+                    {sp}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        )}
+
+        <div className="flex items-center justify-between gap-1">
+          <div className="min-w-0 flex-1">{overrideSelector}</div>
+          {!showHurdles && (
+            <button
+              type="button"
+              onClick={() => setShowHurdlePanel(true)}
+              className="shrink-0 text-[9px] font-bold px-1.5 py-0.5 rounded border border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:border-[var(--brand-accent)]"
+            >
+              + Hurdles
+            </button>
+          )}
+        </div>
       </div>
     );
   }

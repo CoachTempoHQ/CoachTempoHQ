@@ -372,6 +372,9 @@ export function buildDraftWeek(params: {
         groupPrescriptions: clonePrescriptions(existing.groupPrescriptions),
         structuredSteps: cloneStepNodes(existing.structuredSteps),
         routines: [...existing.routines],
+        ...(existing.practiceFlow
+          ? { practiceFlow: existing.practiceFlow.map((b) => ({ ...b })) }
+          : {}),
         customAthletePaces: { ...existing.customAthletePaces },
         ...(existing.disciplineDetails ? { disciplineDetails: { ...existing.disciplineDetails } } : {}),
       };
@@ -996,6 +999,7 @@ export function copyWeekIntoDraft(params: {
       structuredSteps: cloneStepNodes(src.structuredSteps),
       stridesRx: src.stridesRx,
       routines: [...src.routines],
+      ...(src.practiceFlow ? { practiceFlow: src.practiceFlow.map((b) => ({ ...b })) } : {}),
       customAthletePaces: {},
       coachNotes: src.coachNotes,
     };
@@ -1078,6 +1082,7 @@ export function copyTemplateIntoDraft(params: {
       structuredSteps: cloneStepNodes(src.structuredSteps),
       stridesRx: src.stridesRx,
       routines: [...src.routines],
+      ...(src.practiceFlow ? { practiceFlow: src.practiceFlow.map((b) => ({ ...b })) } : {}),
       customAthletePaces: {},
       coachNotes: src.coachNotes,
     };
@@ -1109,6 +1114,9 @@ export function draftWeekToTemplate(
     structuredSteps: cloneStepNodes(d.workout.structuredSteps),
     stridesRx: d.workout.stridesRx,
     routines: [...d.workout.routines],
+    ...(d.workout.practiceFlow
+      ? { practiceFlow: d.workout.practiceFlow.map((b) => ({ ...b })) }
+      : {}),
     coachNotes: d.workout.coachNotes,
   }));
 
