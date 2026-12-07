@@ -31,6 +31,7 @@ import {
   type AdminStatusFilter,
 } from '../../lib/admin';
 import { getSupabaseClient } from '../../lib/supabase';
+import { PLATFORM_NAME } from '../../lib/platform';
 
 interface AdminProgramsPanelProps {
   currentProgramId?: string | null;
@@ -244,10 +245,10 @@ export function AdminProgramsPanel({
           <Building2 className="w-5 h-5 text-[var(--brand-accent)]" />
           <div>
             <h2 className="text-sm font-bold uppercase tracking-wide">
-              Platform Programs &amp; Tenant Monitor (Admin)
+              {PLATFORM_NAME} Programs &amp; Tenant Monitor (Admin)
             </h2>
             <p className="text-xs text-[var(--text-muted)]">
-              Monitor coaching workspaces across the platform, inspect member accounts, or suspend/delete tenants.
+              Monitor coaching workspaces across {PLATFORM_NAME}, inspect member accounts, or suspend/delete tenants.
             </p>
           </div>
         </div>
@@ -379,7 +380,7 @@ export function AdminProgramsPanel({
                 {isProtectedProgram(detail.program.programId, currentProgramId) ? (
                   <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--gold-soft)] border border-[var(--brand-accent)]/40 text-xs font-bold">
                     <ShieldCheck className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
-                    Protected Platform Workspace
+                    Protected {PLATFORM_NAME} Workspace
                   </span>
                 ) : (
                   <>
@@ -1012,7 +1013,7 @@ export function AdminProgramsPanel({
             <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
               Permanently delete account <strong>{deleteUserTarget.email}</strong> (
               {deleteUserTarget.displayName || deleteUserTarget.role})? They will be signed out and
-              will no longer be able to access this platform unless they re-register.
+              will no longer be able to access {PLATFORM_NAME} unless they re-register.
             </p>
             <div className="flex justify-end gap-2 pt-1">
               <button

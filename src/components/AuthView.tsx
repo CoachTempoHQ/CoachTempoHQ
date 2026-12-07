@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Building2, KeyRound, Lock, LogIn, ShieldCheck, UserCheck, Users } from 'lucide-react';
+import { Activity, Building2, KeyRound, Lock, LogIn, ShieldCheck, UserCheck, Users } from 'lucide-react';
 import type { Athlete, CoachingMode, TeamSettings, UserProfile } from '../types/domain';
 import { buildInviteUrl } from '../lib/invites';
+import { PLATFORM_NAME, PLATFORM_TAGLINE } from '../lib/platform';
 import { getSupabaseClient } from '../lib/supabase';
 import { isSupabaseConfigured } from '../lib/supabaseConfig';
 import { getBandDisplayName, getBandPillProps } from '../lib/groupColors';
@@ -232,17 +233,51 @@ export function AuthView({
     a.displayName.toLowerCase().includes(athleteSearch.toLowerCase().trim())
   );
   const isAdultDemo = teamSettings.coachingMode === 'adult';
+  const showInvitedTeamHeader =
+    mode === 'claim_profile' &&
+    Boolean(invitePreview?.teamName) &&
+    invitePreview?.targetRole !== 'program_owner';
+  const showDemoTeamHeader = mode === 'demo_only' || !isSupabaseConfigured;
+  const headerTitle = showDemoTeamHeader
+    ? teamSettings.teamName
+    : showInvitedTeamHeader
+      ? (invitePreview?.teamName ?? PLATFORM_NAME)
+      : PLATFORM_NAME;
+  const headerSubtitle = showDemoTeamHeader
+    ? teamSettings.teamSubtitle
+    : showInvitedTeamHeader
+      ? invitePreview?.teamSubtitle || `Powered by ${PLATFORM_NAME}`
+      : PLATFORM_TAGLINE;
 
   return (
     <div className="min-h-screen flex items-center justify-center p-4 bg-[var(--bg-canvas)]">
       <div className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-xl overflow-hidden">
         <div className="bg-[var(--brand-primary)] text-[var(--brand-on-primary)] px-6 py-6 border-b-4 border-[var(--brand-accent)]">
-          <div className="flex items-center gap-3">
-            <TeamLogo settings={teamSettings} size="md" />
-            <div>
-              <h1 className="text-lg font-bold tracking-tight">{teamSettings.teamName}</h1>
-              <p className="text-xs opacity-80">{teamSettings.teamSubtitle}</p>
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              {showDemoTeamHeader ? (
+                <TeamLogo settings={teamSettings} size="md" />
+              ) : (
+                <div
+                  className="h-11 w-11 rounded-xl border flex items-center justify-center shrink-0"
+                  style={{
+                    backgroundColor: 'rgba(200, 169, 81, 0.2)',
+                    borderColor: 'var(--brand-accent)',
+                  }}
+                >
+                  <Activity className="w-6 h-6 text-[var(--brand-accent)]" />
+                </div>
+              )}
+              <div className="min-w-0">
+                <h1 className="text-lg font-bold tracking-tight truncate">{headerTitle}</h1>
+                <p className="text-xs opacity-80 truncate">{headerSubtitle}</p>
+              </div>
             </div>
+            {showDemoTeamHeader && (
+              <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-white/15 text-[var(--brand-on-primary)] shrink-0">
+                {PLATFORM_NAME} Demo
+              </span>
+            )}
           </div>
         </div>
 
@@ -404,7 +439,7 @@ export function AuthView({
                     <div className="space-y-3 rounded-xl border border-[var(--brand-accent)]/40 bg-[var(--gold-soft)] p-3.5">
                       <p className="text-xs font-bold flex items-center gap-1.5 text-[var(--text-primary)]">
                         <Building2 className="w-4 h-4 text-[var(--brand-accent)]" />
-                        Create Your Coaching Workspace
+                        Create Your {PLATFORM_NAME} Coaching Workspace
                       </p>
                       <div>
                         <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
@@ -643,6 +678,9 @@ export function AuthView({
               )}
             </div>
           )}
+        </div>
+        <div className="px-6 py-2.5 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/50 text-center text-[11px] font-medium text-[var(--text-muted)]">
+          Powered by {PLATFORM_NAME}
         </div>
       </div>
     </div>
