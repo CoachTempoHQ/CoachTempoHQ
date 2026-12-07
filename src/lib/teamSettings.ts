@@ -1,4 +1,9 @@
 import type { CoachingMode, TeamLogoIconId, TeamSettings, TrainingBand } from '../types/domain';
+import {
+  PLATFORM_BRAND_ACCENT,
+  PLATFORM_BRAND_PRIMARY,
+  formatPlatformDocumentTitle,
+} from './platform';
 
 export const ALLOWED_LOGO_ICONS: TeamLogoIconId[] = [
   'Award',
@@ -306,6 +311,22 @@ export function sanitizeTeamSettings(
   };
 }
 
+export function applyPlatformBrandingToDom(): void {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  root.style.setProperty('--brand-primary', PLATFORM_BRAND_PRIMARY);
+  root.style.setProperty('--brand-accent', PLATFORM_BRAND_ACCENT);
+  root.style.setProperty('--brand-accent-soft', hexToRgba(PLATFORM_BRAND_ACCENT, 0.16));
+  root.style.setProperty('--brand-on-primary', getContrastTextColor(PLATFORM_BRAND_PRIMARY));
+  root.style.setProperty('--brand-on-accent', getContrastTextColor(PLATFORM_BRAND_ACCENT));
+  document.title = formatPlatformDocumentTitle();
+
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeMeta) {
+    themeMeta.setAttribute('content', PLATFORM_BRAND_PRIMARY);
+  }
+}
+
 export function applyTeamBrandingToDom(settings: TeamSettings): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
@@ -316,9 +337,7 @@ export function applyTeamBrandingToDom(settings: TeamSettings): void {
   root.style.setProperty('--brand-on-accent', getContrastTextColor(settings.accentColor));
 
   if (settings.teamName) {
-    document.title = settings.teamSubtitle
-      ? `${settings.teamName} — ${settings.teamSubtitle}`
-      : settings.teamName;
+    document.title = formatPlatformDocumentTitle(settings.teamName, settings.teamSubtitle);
   }
   const themeMeta = document.querySelector('meta[name="theme-color"]');
   if (themeMeta) {

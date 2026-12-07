@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.12.0',
+    date: '2026-12-07',
+    title: 'TempoHQ Platform Brand Rollout',
+    highlights: [
+      'Introduced TempoHQ as the overarching multi-tenant coaching platform brand across login, onboarding, PWA app icons/metadata, update banners, and What’s New.',
+      'Preserved each team and private coaching workspace’s custom branding inside the app (Cathedral Distance Hub remains Cathedral’s instance name while coaches keep full control over their team name, colors, and logo).',
+      'Updated external coach setup invites, Admin Tenant Monitor copy, and invite email footers with Powered by TempoHQ branding.',
+    ],
+  },
+  {
     version: '1.11.0',
     date: '2026-12-07',
     title: 'Coaching Staff Roster, Role Conversion & Bulk Unregistered Invites',

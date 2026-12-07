@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { PLATFORM_NAME, formatPlatformDocumentTitle } from './platform';
 import {
   DEFAULT_TEAM_SETTINGS,
   DEFAULT_TRAINING_BANDS,
@@ -106,5 +107,14 @@ describe('teamSettings & dynamic group colors', () => {
     const activeToggle = getBandToggleProps('band-gold', true, customBands);
     expect(activeToggle.className).toContain('band-toggle-active');
     expect((activeToggle.style as Record<string, string>)['--band-contrast']).toBe('#0B1D3A');
+  });
+
+  it('formats platform and workspace document titles with TempoHQ branding', () => {
+    expect(PLATFORM_NAME).toBe('TempoHQ');
+    expect(formatPlatformDocumentTitle()).toBe('TempoHQ — Distance Running Coaching Platform');
+    expect(
+      formatPlatformDocumentTitle('Cathedral Distance Hub', 'Irish Cross Country & Distance Track')
+    ).toBe('Cathedral Distance Hub — Irish Cross Country & Distance Track | TempoHQ');
+    expect(formatPlatformDocumentTitle('TM Distance')).toBe('TM Distance | TempoHQ');
   });
 });

@@ -2,10 +2,16 @@
   <rect width="192" height="192" rx="42" fill="#0B1D3A" />
   <rect x="12" y="12" width="168" height="168" rx="34" stroke="#C8A951" stroke-width="6" />
   <path
-    d="M118 65C111 58.5 102 54.5 91.5 54.5C68 54.5 50.5 72.8 50.5 96C50.5 119.2 68 137.5 91.5 137.5C102.5 137.5 112.2 133.2 119 126"
+    d="M48 60H120M84 60V135"
     stroke="#C8A951"
     stroke-width="15"
     stroke-linecap="round"
   />
-  <path d="M106 96H144M130 79L147 96L130 113" stroke="#F8FAFC" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" />
+  <path
+    d="M105 99H144M129 81L147 99L129 117"
+    stroke="#F8FAFC"
+    stroke-width="10"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
 </svg>

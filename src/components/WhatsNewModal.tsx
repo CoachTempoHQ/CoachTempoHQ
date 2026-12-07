@@ -1,5 +1,6 @@
 import { Sparkles, X } from 'lucide-react';
 import type { ReleaseEntry } from '../types/domain';
+import { PLATFORM_NAME } from '../lib/platform';
 
 interface WhatsNewModalProps {
   release: ReleaseEntry | null;
@@ -23,7 +24,7 @@ export function WhatsNewModal({ release, onClose }: WhatsNewModalProps) {
             <Sparkles className="w-5 h-5 text-[var(--brand-accent)]" />
             <div>
               <span className="text-[11px] uppercase tracking-wider text-[var(--brand-accent)] font-semibold">
-                What&apos;s New • v{release.version}
+                {PLATFORM_NAME} &bull; What&apos;s New &bull; v{release.version}
               </span>
               <h3 className="text-base font-bold">{release.title}</h3>
             </div>
