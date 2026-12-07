@@ -60,12 +60,21 @@ import {
   type SyncStatus,
 } from './lib/sync';
 import {
+  getNotificationPermissionStatus,
+  getVisiblePinnedAnnouncements,
+  notifyForAnnouncement,
+  requestNotificationPermission,
+  type NotificationPermissionState,
+} from './lib/announcements';
+import {
   fetchApproxIpLocation,
   fetchProgramWeather,
   loadCachedWeather,
   resolveWeatherTarget,
 } from './lib/weather';
 import type {
+  AnnouncementPriority,
+  AnnouncementRead,
   AnyTrainingGroup,
   AppDataset,
   Athlete,
@@ -74,6 +83,7 @@ import type {
   RaceResult,
   Routine,
   Season,
+  TeamAnnouncement,
   TeamEvent,
   TeamInviteCode,
   TeamSettings,
@@ -86,6 +96,7 @@ import type {
   WorkoutLog,
 } from './types/domain';
 import { AuthView } from './components/AuthView';
+import { AnnouncementBanner } from './components/AnnouncementBanner';
 import { RoutineDrawer } from './components/RoutineDrawer';
 import { TeamLogo } from './components/TeamLogo';
 import { WhatsNewModal } from './components/WhatsNewModal';
@@ -162,6 +173,8 @@ export default function App() {
       ...cached,
       planTemplates: cached.planTemplates ?? [],
       inviteCodes: cached.inviteCodes ?? [],
+      announcements: cached.announcements ?? [],
+      announcementReads: cached.announcementReads ?? [],
       events: (cached.events ?? []).map((e) => ({
         ...e,
         relayRosters: e.relayRosters ?? {},
@@ -260,6 +273,9 @@ export default function App() {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [pendingInviteCode, setPendingInviteCode] = useState<string | null>(() =>
     captureInviteCodeFromWindow()
+  );
+  const [notificationStatus, setNotificationStatus] = useState<NotificationPermissionState>(() =>
+    getNotificationPermissionStatus()
   );
 
   const todayIso = useMemo(() => getTodayIsoIndianapolis(), []);
@@ -506,6 +522,23 @@ export default function App() {
     [dataset.inviteCodes, activeProgramId]
   );
 
+  const programAnnouncements = useMemo(
+    () => (dataset.announcements ?? []).filter((a) => (a.programId ?? 'cathedral') === activeProgramId),
+    [dataset.announcements, activeProgramId]
+  );
+
+  const programAnnouncementReads = useMemo(
+    () =>
+      (dataset.announcementReads ?? []).filter(
+        (r) => (r.programId ?? 'cathedral') === activeProgramId
+      ),
+    [dataset.announcementReads, activeProgramId]
+  );
+
+  const activeReadUserId = isSupabaseConfigured
+    ? (userProfile?.userId ?? 'anon')
+    : `demo-${demoRole}-${demoAthleteId}`;
+
   const activeSeason = useMemo(
     () => programSeasons.find((s) => s.isActive) ?? programSeasons[0] ?? null,
     [programSeasons]
@@ -556,6 +589,111 @@ export default function App() {
     () => getVdotEntry(resolvedVdot.effectiveVdot, dataset.vdotTable),
     [resolvedVdot.effectiveVdot, dataset.vdotTable]
   );
+
+  const visiblePinnedAnnouncements = useMemo(
+    () =>
+      getVisiblePinnedAnnouncements(programAnnouncements, programAnnouncementReads, {
+        userId: activeReadUserId,
+        athleteGroup: currentAthlete.trainingGroup,
+        isCoach,
+      }),
+    [programAnnouncements, programAnnouncementReads, activeReadUserId, currentAthlete.trainingGroup, isCoach]
+  );
+
+  const handleEnableNotifications = useCallback(async () => {
+    const next = await requestNotificationPermission();
+    setNotificationStatus(next);
+    if (next === 'granted') {
+      showToast('Announcement alerts enabled!');
+    } else if (next === 'denied') {
+      showToast('Notifications blocked in browser settings');
+    }
+  }, [showToast]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !session?.user || !activeProgramId) return;
+    const sb = getSupabaseClient();
+    if (!sb) return;
+
+    const channel = sb
+      .channel(`announcements:${activeProgramId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'announcements',
+          filter: `program_id=eq.${activeProgramId}`,
+        },
+        (payload) => {
+          if (payload.eventType === 'DELETE') {
+            const oldId = (payload.old as { id?: string } | null)?.id;
+            if (!oldId) return;
+            setDataset((prev) => ({
+              ...prev,
+              announcements: (prev.announcements ?? []).filter((a) => a.id !== oldId),
+            }));
+            return;
+          }
+
+          const row = payload.new as Record<string, unknown> | null;
+          if (!row || typeof row.id !== 'string') return;
+          const incoming: TeamAnnouncement = {
+            id: row.id,
+            programId: typeof row.program_id === 'string' ? row.program_id : activeProgramId,
+            title: typeof row.title === 'string' ? row.title : '',
+            body: typeof row.body === 'string' ? row.body : '',
+            priority:
+              (row.priority as AnnouncementPriority) === 'urgent' ? 'urgent' : 'normal',
+            isPinned: Boolean(row.is_pinned),
+            notifyAthletes: Boolean(row.notify_athletes),
+            targetGroups: Array.isArray(row.target_groups)
+              ? (row.target_groups as string[])
+              : [],
+            authorName: typeof row.author_name === 'string' ? row.author_name : 'Coach',
+            expiresAt: typeof row.expires_at === 'string' ? row.expires_at : null,
+            createdBy: typeof row.created_by === 'string' ? row.created_by : null,
+            createdAt:
+              typeof row.created_at === 'string' ? row.created_at : new Date().toISOString(),
+            updatedAt:
+              typeof row.updated_at === 'string' ? row.updated_at : new Date().toISOString(),
+          };
+          setDataset((prev) => {
+            const list = prev.announcements ?? [];
+            const exists = list.some((a) => a.id === incoming.id);
+            const nextList = exists
+              ? list.map((a) => (a.id === incoming.id ? incoming : a))
+              : [incoming, ...list];
+            return { ...prev, announcements: nextList };
+          });
+          if (
+            incoming.isPinned &&
+            incoming.notifyAthletes &&
+            incoming.createdBy !== userProfile?.userId
+          ) {
+            void notifyForAnnouncement(incoming, teamSettings.teamName);
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      void sb.removeChannel(channel);
+    };
+  }, [session?.user, activeProgramId, userProfile?.userId, teamSettings.teamName]);
+
+  useEffect(() => {
+    if (notificationStatus !== 'granted') return;
+    for (const item of visiblePinnedAnnouncements) {
+      if (
+        !item.opened &&
+        item.announcement.notifyAthletes &&
+        item.announcement.createdBy !== userProfile?.userId
+      ) {
+        void notifyForAnnouncement(item.announcement, teamSettings.teamName);
+      }
+    }
+  }, [visiblePinnedAnnouncements, notificationStatus, userProfile?.userId, teamSettings.teamName]);
 
   const handleSwitchDemoProgram = useCallback(
     (nextProgramId: string) => {
@@ -885,6 +1023,99 @@ export default function App() {
     }
 
     showToast(`Invite code ${stamped.code} updated`);
+  };
+
+  const handleSaveAnnouncement = (saved: TeamAnnouncement) => {
+    const stamped: TeamAnnouncement = {
+      ...saved,
+      programId: saved.programId ?? activeProgramId,
+      createdBy: saved.createdBy ?? userProfile?.userId ?? null,
+    };
+    const existing = dataset.announcements ?? [];
+    const exists = existing.some((a) => a.id === stamped.id);
+    const nextAnnouncements = exists
+      ? existing.map((a) => (a.id === stamped.id ? stamped : a))
+      : [stamped, ...existing];
+    const nextDataset: AppDataset = { ...dataset, announcements: nextAnnouncements };
+    setDataset(nextDataset);
+    persistLocalBundle(nextDataset);
+
+    if (isSupabaseConfigured && session?.user && isCoach) {
+      const queue = enqueueSyncOp({ type: 'upsert_announcement', payload: stamped });
+      setPendingOpsCount(queue.length);
+      syncAfterQueue();
+    }
+
+    showToast(
+      exists
+        ? 'Announcement updated'
+        : stamped.isPinned
+          ? 'Announcement posted & pinned!'
+          : 'Announcement saved'
+    );
+  };
+
+  const handleDeleteAnnouncement = (announcementId: string) => {
+    const nextAnnouncements = (dataset.announcements ?? []).filter(
+      (a) => a.id !== announcementId
+    );
+    const nextReads = (dataset.announcementReads ?? []).filter(
+      (r) => r.announcementId !== announcementId
+    );
+    const nextDataset: AppDataset = {
+      ...dataset,
+      announcements: nextAnnouncements,
+      announcementReads: nextReads,
+    };
+    setDataset(nextDataset);
+    persistLocalBundle(nextDataset);
+
+    if (isSupabaseConfigured && session?.user && isCoach) {
+      const queue = enqueueSyncOp({
+        type: 'delete_announcement',
+        payload: { announcementId },
+      });
+      setPendingOpsCount(queue.length);
+      syncAfterQueue();
+    }
+
+    showToast('Announcement deleted');
+  };
+
+  const upsertAnnouncementRead = (announcementId: string, dismiss: boolean) => {
+    const nowIso = new Date().toISOString();
+    const existingReads = dataset.announcementReads ?? [];
+    const prev = existingReads.find(
+      (r) => r.announcementId === announcementId && r.userId === activeReadUserId
+    );
+    if (!dismiss && prev?.openedAt) return;
+
+    const record: AnnouncementRead = {
+      announcementId,
+      userId: activeReadUserId,
+      programId: activeProgramId,
+      openedAt: prev?.openedAt ?? nowIso,
+      dismissedAt: dismiss ? nowIso : (prev?.dismissedAt ?? null),
+    };
+    const nextReads = prev
+      ? existingReads.map((r) =>
+          r.announcementId === announcementId && r.userId === activeReadUserId ? record : r
+        )
+      : [...existingReads, record];
+
+    const nextDataset: AppDataset = { ...dataset, announcementReads: nextReads };
+    setDataset(nextDataset);
+    persistLocalBundle(nextDataset);
+
+    if (isSupabaseConfigured && session?.user) {
+      const queue = enqueueSyncOp({ type: 'upsert_announcement_read', payload: record });
+      setPendingOpsCount(queue.length);
+      syncAfterQueue();
+    }
+
+    if (dismiss) {
+      showToast('Announcement cleared');
+    }
   };
 
   const handleSaveTeamSettings = (
@@ -1491,6 +1722,22 @@ export default function App() {
           </div>
         )}
 
+        {activeTab !== 'coach' && (
+          <AnnouncementBanner
+            items={visiblePinnedAnnouncements}
+            trainingBands={teamSettings.trainingBands}
+            isCoach={isCoach}
+            notificationStatus={notificationStatus}
+            onOpen={(id) => upsertAnnouncementRead(id, false)}
+            onDismiss={(id) => upsertAnnouncementRead(id, true)}
+            onEnableNotifications={() => void handleEnableNotifications()}
+            onManageAnnouncements={() => {
+              setCoachNavIntent({ subtab: 'announcements', nonce: Date.now() });
+              setActiveTab('coach');
+            }}
+          />
+        )}
+
         {activeTab === 'schedule' && (
           <ScheduleView
             season={activeSeason}
@@ -1601,6 +1848,9 @@ export default function App() {
               trainingBands={teamSettings.trainingBands}
               coachingMode={teamSettings.coachingMode}
               teamName={teamSettings.teamName}
+              coachDisplayName={userProfile?.displayName || 'Coach'}
+              announcements={programAnnouncements}
+              announcementReads={programAnnouncementReads}
               practiceLocations={teamSettings.practiceLocations}
               practiceTimes={teamSettings.practiceTimes}
               isAdmin={isAdmin}
@@ -1615,6 +1865,8 @@ export default function App() {
               onUpdateAthlete={handleUpdateAthlete}
               onAddAthlete={handleAddAthlete}
               onSaveInviteCode={handleSaveInviteCode}
+              onSaveAnnouncement={handleSaveAnnouncement}
+              onDeleteAnnouncement={handleDeleteAnnouncement}
             />
           </Suspense>
         )}
@@ -1638,6 +1890,8 @@ export default function App() {
               userWeatherOverride={userWeatherOverride}
               activeWeatherLabel={resolvedWeather.location?.label ?? ''}
               activeWeatherSource={resolvedWeather.source}
+              notificationStatus={notificationStatus}
+              onEnableNotifications={() => void handleEnableNotifications()}
               demoProgramId={!isSupabaseConfigured ? demoProgramId : undefined}
               onSwitchDemoProgram={!isSupabaseConfigured ? handleSwitchDemoProgram : undefined}
               onChangeTheme={setTheme}

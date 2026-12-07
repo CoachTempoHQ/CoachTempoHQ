@@ -8,6 +8,7 @@ import {
   CheckCheck,
   Copy,
   KeyRound,
+  Megaphone,
   MessageSquare,
   Search,
   ShieldAlert,
@@ -15,12 +16,14 @@ import {
   Users,
 } from 'lucide-react';
 import type {
+  AnnouncementRead,
   Athlete,
   CoachingMode,
   PlanTemplate,
   RaceResult,
   Routine,
   Season,
+  TeamAnnouncement,
   TeamEvent,
   TeamInviteCode,
   TrainingBand,
@@ -39,8 +42,15 @@ import { WeeklyWorkoutPlanner } from '../components/coach/WeeklyWorkoutPlanner';
 import { AdultWeeklyPlanner } from '../components/coach/AdultWeeklyPlanner';
 import { ResultsManagerPanel } from '../components/coach/ResultsManagerPanel';
 import { RosterManagerPanel } from '../components/coach/RosterManagerPanel';
+import { AnnouncementsManagerPanel } from '../components/coach/AnnouncementsManagerPanel';
 
-export type CoachSubtab = 'watchlist' | 'accountability' | 'templates' | 'results' | 'roster';
+export type CoachSubtab =
+  | 'watchlist'
+  | 'accountability'
+  | 'templates'
+  | 'results'
+  | 'roster'
+  | 'announcements';
 
 interface CoachViewProps {
   season: Season | null;
@@ -60,6 +70,9 @@ interface CoachViewProps {
   trainingBands?: TrainingBand[];
   coachingMode?: CoachingMode;
   teamName?: string;
+  coachDisplayName?: string;
+  announcements?: TeamAnnouncement[];
+  announcementReads?: AnnouncementRead[];
   practiceLocations?: string[];
   practiceTimes?: string[];
   isAdmin?: boolean;
@@ -74,6 +87,8 @@ interface CoachViewProps {
   onUpdateAthlete: (athlete: Athlete) => void;
   onAddAthlete?: (athlete: Athlete) => void;
   onSaveInviteCode: (invite: TeamInviteCode) => void;
+  onSaveAnnouncement?: (announcement: TeamAnnouncement) => void;
+  onDeleteAnnouncement?: (announcementId: string) => void;
 }
 
 export function CoachView({
@@ -94,6 +109,9 @@ export function CoachView({
   trainingBands = DEFAULT_TRAINING_BANDS,
   coachingMode = 'high_school',
   teamName,
+  coachDisplayName = 'Coach',
+  announcements = [],
+  announcementReads = [],
   practiceLocations,
   practiceTimes,
   isAdmin = false,
@@ -108,6 +126,8 @@ export function CoachView({
   onUpdateAthlete,
   onAddAthlete,
   onSaveInviteCode,
+  onSaveAnnouncement,
+  onDeleteAnnouncement,
 }: CoachViewProps) {
   const [editingFeedbackId, setEditingFeedbackId] = useState<string | null>(null);
   const [feedbackDraft, setFeedbackDraft] = useState('');
@@ -196,6 +216,11 @@ export function CoachView({
     }
   };
 
+  const pinnedAnnouncementsCount = useMemo(
+    () => announcements.filter((a) => a.isPinned).length,
+    [announcements]
+  );
+
   const tabs: { id: CoachSubtab; label: string; badge?: number; icon: typeof ShieldAlert }[] = [
     {
       id: 'watchlist',
@@ -207,6 +232,12 @@ export function CoachView({
     { id: 'templates', label: 'Week Planner', icon: CalendarRange },
     { id: 'results', label: 'Results', icon: Trophy },
     { id: 'roster', label: 'Roster & Invites', icon: KeyRound },
+    {
+      id: 'announcements',
+      label: 'Announcements',
+      badge: pinnedAnnouncementsCount > 0 ? pinnedAnnouncementsCount : undefined,
+      icon: Megaphone,
+    },
   ];
 
   return (
@@ -633,6 +664,19 @@ export function CoachView({
           onUpdateAthlete={onUpdateAthlete}
           onAddAthlete={onAddAthlete}
           onSaveInviteCode={onSaveInviteCode}
+        />
+      )}
+
+      {/* Subtab 6: Pinned Announcements & Alerts */}
+      {subtab === 'announcements' && onSaveAnnouncement && onDeleteAnnouncement && (
+        <AnnouncementsManagerPanel
+          announcements={announcements}
+          announcementReads={announcementReads}
+          trainingBands={trainingBands}
+          coachingMode={coachingMode}
+          defaultAuthorName={coachDisplayName}
+          onSaveAnnouncement={onSaveAnnouncement}
+          onDeleteAnnouncement={onDeleteAnnouncement}
         />
       )}
     </div>

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  Bell,
   Image as ImageIcon,
   Layers,
   Lock,
@@ -46,6 +47,7 @@ import {
   geocodeWeatherLocation,
   type WeatherTargetSource,
 } from '../lib/weather';
+import type { NotificationPermissionState } from '../lib/announcements';
 import { TeamLogo, renderTeamLogoGlyph } from '../components/TeamLogo';
 import { SeasonManagerPanel } from '../components/coach/SeasonManagerPanel';
 import { AdminProgramsPanel } from '../components/coach/AdminProgramsPanel';
@@ -61,6 +63,8 @@ interface SettingsViewProps {
   userWeatherOverride?: WeatherLocationPreference | null;
   activeWeatherLabel?: string;
   activeWeatherSource?: WeatherTargetSource;
+  notificationStatus?: NotificationPermissionState;
+  onEnableNotifications?: () => void;
   demoProgramId?: string;
   onSwitchDemoProgram?: (programId: string) => void;
   onChangeTheme: (theme: ThemeMode) => void;
@@ -100,6 +104,8 @@ export function SettingsView({
   userWeatherOverride = null,
   activeWeatherLabel = '',
   activeWeatherSource = 'none',
+  notificationStatus = 'unsupported',
+  onEnableNotifications,
   demoProgramId,
   onSwitchDemoProgram,
   onChangeTheme,
@@ -550,6 +556,44 @@ export function SettingsView({
           </button>
         </div>
       </section>
+
+      {/* Announcement Alert Notifications */}
+      {notificationStatus !== 'unsupported' && onEnableNotifications && (
+        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Bell className="w-4 h-4 text-[var(--brand-accent)] shrink-0" />
+            <div>
+              <h3 className="text-sm font-bold">Announcement Notifications</h3>
+              <p className="text-xs text-[var(--text-muted)]">
+                {notificationStatus === 'granted'
+                  ? 'Alerts enabled on this device for pinned coach announcements.'
+                  : notificationStatus === 'denied'
+                    ? 'Notifications are blocked in your browser site settings.'
+                    : 'Get notified right away when your coach posts a pinned announcement.'}
+              </p>
+            </div>
+          </div>
+
+          {notificationStatus === 'granted' ? (
+            <span className="px-2.5 py-1 rounded-full bg-[var(--emerald-soft)] text-[var(--emerald)] text-xs font-bold">
+              Enabled
+            </span>
+          ) : notificationStatus === 'denied' ? (
+            <span className="px-2.5 py-1 rounded-full bg-[var(--rose-soft)] text-[var(--rose)] text-xs font-bold">
+              Blocked in Browser
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={onEnableNotifications}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold"
+            >
+              <Bell className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+              Enable Notifications
+            </button>
+          )}
+        </section>
+      )}
 
       {/* Personal Weather Location Override (available to all Athletes & Coaches) */}
       {onSaveUserWeatherOverride && (

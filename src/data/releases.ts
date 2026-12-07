@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.10.0',
+    date: '2026-12-07',
+    title: 'Pinned Team Announcements & Alert Notifications',
+    highlights: [
+      'Added a dedicated Announcements studio in Coach Command where coaches can compose standard or urgent notices, target specific training groups, set optional expiry dates, and track opened/cleared counts.',
+      'Pinned announcements appear prominently at the top of athlete views; athletes open the notice to read full details and can clear it afterward.',
+      'Added real-time cloud delivery and opt-in device notifications when new coach announcements are posted.',
+    ],
+  },
+  {
     version: '1.9.0',
     date: '2026-12-07',
     title: 'Admin Tenant Monitor Mode & Account Moderation',
