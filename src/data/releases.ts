@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.15.0',
+    date: '2026-12-07',
+    title: 'Sprint % PR Paces, Fly-Zone Splits & Sprint Volume Tracking (Phase 3)',
+    highlights: [
+      'Added Sprint % PR & Fly-Zone Engine in Paces and Schedule View: automatic 60m–400m intensity target matrices (75%–100% of PR), estimated or timed 10m/20m/30m fly splits, mph & m/s top speed, and per-session rep target banners.',
+      'Added Sprint % PR mode on the Trackside Clipboard Split Sheet plus discipline-aware header badges (showing primary Sprint/Hurdle PR for pure sprinters/hurdlers while preserving VDOT for distance/mid-distance).',
+      'Added Sprint Meter Volume & ≥90% High-Intensity Meter rollups in the Weekly Planner, daily Workout Log modal, Log summary cards, and Progress analytics charts, plus nullable VDOT on sprint/hurdle race marks.',
+    ],
+  },
+  {
     version: '1.14.0',
     date: '2026-12-07',
     title: 'Sprint/Hurdle Routines, Practice Flow & Hurdle Helpers (Phase 2)',

@@ -247,4 +247,21 @@ describe('coachTools engine', () => {
     expect(adultDigest).toContain('Summit Endurance Coaching — Weekly Coaching Digest');
     expect(adultDigest).not.toContain('Cathedral');
   });
+
+  it('leaves calculatedVdot null and countForVdot false on Sprint & Hurdle events', () => {
+    expect(estimateVdotFromRaceTime('100m', 11.4, demo.vdotTable)).toBeNull();
+    expect(estimateVdotFromRaceTime('110H', 14.9, demo.vdotTable)).toBeNull();
+
+    const csv = 'Athlete,Time,Place\nAlex Miller,11.42,1';
+    const res = parseBatchMeetResultsCsv(csv, sampleAthletes, demo.vdotTable, {
+      seasonId: 'S1',
+      raceDate: '2026-12-04',
+      meetName: 'Sprint Opener',
+      distance: '100m',
+      countForVdot: true,
+    });
+    expect(res.matched).toHaveLength(1);
+    expect(res.matched[0].calculatedVdot).toBeNull();
+    expect(res.matched[0].countForVdot).toBe(false);
+  });
 });

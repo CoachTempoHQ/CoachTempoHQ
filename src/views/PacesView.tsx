@@ -1,6 +1,19 @@
 import { useMemo, useState } from 'react';
 import { Calculator, Gauge, Minus, Plus, RotateCcw } from 'lucide-react';
-import type { CoachingMode, PaceZone, VdotEntry, VdotPreferenceMode } from '../types/domain';
+import type {
+  Athlete,
+  CoachingMode,
+  DisciplineId,
+  PaceZone,
+  RaceResult,
+  TrainingBand,
+  VdotEntry,
+  VdotPreferenceMode,
+} from '../types/domain';
+import { extractAthleteSprintPrs } from '../engine/sprintPaces';
+import { getAthleteDisciplines } from '../lib/disciplines';
+import { DEFAULT_TRAINING_BANDS } from '../lib/teamSettings';
+import { SprintPacesPanel } from '../components/SprintPacesPanel';
 import {
   computeCustomSplit,
   deriveRoadRaceTimesAndPaces,
@@ -16,6 +29,9 @@ interface PacesViewProps {
   vdotMode: VdotPreferenceMode;
   customVdot: number | null;
   coachingMode?: CoachingMode;
+  athlete?: Athlete;
+  results?: RaceResult[];
+  trainingBands?: TrainingBand[];
   onChangeVdotMode: (mode: VdotPreferenceMode, customVdot: number | null) => void;
 }
 
@@ -70,9 +86,31 @@ export function PacesView({
   vdotMode,
   customVdot,
   coachingMode = 'high_school',
+  athlete,
+  results = [],
+  trainingBands = DEFAULT_TRAINING_BANDS,
   onChangeVdotMode,
 }: PacesViewProps) {
   const isAdult = coachingMode === 'adult';
+  const athleteDisciplines = useMemo(
+    () => (athlete ? getAthleteDisciplines(athlete, trainingBands) : (['distance'] as DisciplineId[])),
+    [athlete, trainingBands]
+  );
+  const hasSprintDisc =
+    !isAdult &&
+    athleteDisciplines.some((d) => d === 'sprints' || d === 'hurdles' || d === 'mid_distance');
+  const isSprintOnly =
+    !isAdult &&
+    !athleteDisciplines.includes('distance') &&
+    !athleteDisciplines.includes('mid_distance');
+  const [paceEngineTab, setPaceEngineTab] = useState<'vdot' | 'sprint'>(() =>
+    isSprintOnly ? 'sprint' : 'vdot'
+  );
+  const sprintPrs = useMemo(
+    () => (athlete ? extractAthleteSprintPrs(results, athlete.id) : extractAthleteSprintPrs([], '')),
+    [results, athlete]
+  );
+  const activeEngineTab = !hasSprintDisc ? 'vdot' : paceEngineTab;
   const splitDistances = isAdult ? ADULT_SPLIT_DISTANCES : HS_SPLIT_DISTANCES;
   const paceZoneOptions = isAdult ? ADULT_PACE_ZONE_OPTIONS : HS_PACE_ZONE_OPTIONS;
   const [splitDist, setSplitDist] = useState<number>(isAdult ? 1609.344 : 400);
@@ -94,7 +132,38 @@ export function PacesView({
 
   return (
     <div className="space-y-4">
-      {/* VDOT Hero Card */}
+      {hasSprintDisc && (
+        <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-1 gap-1">
+          <button
+            type="button"
+            onClick={() => setPaceEngineTab('sprint')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+              activeEngineTab === 'sprint'
+                ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            Sprint % PR &amp; Flys
+          </button>
+          <button
+            type="button"
+            onClick={() => setPaceEngineTab('vdot')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+              activeEngineTab === 'vdot'
+                ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            VDOT Distance Paces
+          </button>
+        </div>
+      )}
+
+      {activeEngineTab === 'sprint' ? (
+        <SprintPacesPanel athletePrs={sprintPrs} />
+      ) : (
+        <>
+          {/* VDOT Hero Card */}
       <div className="rounded-2xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] p-5 border-b-4 border-[var(--brand-accent)] shadow-md space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -335,6 +404,8 @@ export function PacesView({
           </span>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }

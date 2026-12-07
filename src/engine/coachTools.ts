@@ -21,6 +21,7 @@ import {
   parseTimeToSeconds,
   resolveAthleteVdot,
 } from './vdot';
+import { isVdotEligibleDistance } from './sprintPaces';
 
 export interface AccountabilityDayCell {
   date: string;
@@ -179,7 +180,8 @@ export function estimateVdotFromRaceTime(
   distance: string,
   timeSeconds: number,
   vdotTable: VdotEntry[]
-): number {
+): number | null {
+  if (!isVdotEligibleDistance(distance)) return null;
   if (!Number.isFinite(timeSeconds) || timeSeconds <= 0 || vdotTable.length === 0) return 45;
   const distLower = distance.toLowerCase();
 
@@ -310,7 +312,7 @@ export function parseBatchMeetResultsCsv(
       teamPlace: placeNum,
       isPr: false,
       isSb: false,
-      countForVdot: meta.countForVdot,
+      countForVdot: vdot != null && meta.countForVdot,
       notes: '',
     });
   });

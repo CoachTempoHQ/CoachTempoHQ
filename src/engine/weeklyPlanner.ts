@@ -38,6 +38,7 @@ import {
   doesBandAutoCascade,
   resolveWorkoutTemplate,
 } from '../lib/disciplines';
+import { estimatePrescribedSprintMeters } from './sprintPaces';
 import { getVdotEntry, resolveAthleteVdot } from './vdot';
 
 export interface WeeklyDraftDay {
@@ -76,6 +77,11 @@ export interface WeeklyGroupTotal {
   prevMiles: number | null;
   deltaPct: number | null;
   hasJumpWarning: boolean;
+  totalMeters: number;
+  highIntensityMeters: number;
+  prevMeters: number | null;
+  meterDeltaPct: number | null;
+  hasMeterJumpWarning: boolean;
 }
 
 const DEFAULT_GROUP_VDOTS: Record<AnyTrainingGroup, number> = {
@@ -1182,6 +1188,8 @@ export function computeWeeklyGroupTotals(
     const vdotEntry = getVdotEntry(groupVdots[grp] ?? fallbackVdot, vdotTable);
     let totalMinutes = 0;
     let estMiles = 0;
+    let totalMeters = 0;
+    let highIntensityMeters = 0;
     const isPost = grp === 'Varsity' || grp === 'JV' || grp === 'Alt';
 
     for (const w of list) {
@@ -1190,11 +1198,17 @@ export function computeWeeklyGroupTotals(
       const { minutes, miles } = estimatePrescribedMinutesAndMiles(rx, vdotEntry);
       if (minutes != null) totalMinutes += minutes;
       if (miles != null) estMiles += miles;
+      const effCat = rx.workoutCategory ?? w.workoutCategory;
+      const sprintVol = estimatePrescribedSprintMeters(rx, effCat);
+      totalMeters += sprintVol.totalMeters;
+      highIntensityMeters += sprintVol.highIntensityMeters;
     }
 
     return {
       totalMinutes: Math.round(totalMinutes),
       estMiles: Math.round(estMiles * 10) / 10,
+      totalMeters: Math.round(totalMeters),
+      highIntensityMeters: Math.round(highIntensityMeters),
     };
   };
 
@@ -1212,12 +1226,25 @@ export function computeWeeklyGroupTotals(
     const hasJumpWarning =
       prevMiles != null && prevMiles >= 10 && deltaPct != null && deltaPct > 20;
 
+    const prevMeters = prev ? prev.totalMeters : null;
+    const meterDeltaPct =
+      prevMeters != null && prevMeters > 0
+        ? Math.round(((curr.totalMeters - prevMeters) / prevMeters) * 100)
+        : null;
+    const hasMeterJumpWarning =
+      prevMeters != null && prevMeters >= 600 && meterDeltaPct != null && meterDeltaPct > 25;
+
     totals[grp] = {
       totalMinutes: curr.totalMinutes,
       estMiles: curr.estMiles,
       prevMiles,
       deltaPct,
       hasJumpWarning,
+      totalMeters: curr.totalMeters,
+      highIntensityMeters: curr.highIntensityMeters,
+      prevMeters,
+      meterDeltaPct,
+      hasMeterJumpWarning,
     };
   }
 

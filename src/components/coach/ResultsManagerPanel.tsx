@@ -6,6 +6,7 @@ import {
   parseBatchMeetResultsCsv,
   type BatchParseResult,
 } from '../../engine/coachTools';
+import { isVdotEligibleDistance } from '../../engine/sprintPaces';
 import { parseTimeToSeconds } from '../../engine/vdot';
 
 interface ResultsManagerPanelProps {
@@ -103,7 +104,7 @@ export function ResultsManagerPanel({
       teamPlace: null,
       isPr: false,
       isSb: false,
-      countForVdot: singleCountVdot,
+      countForVdot: vdot != null && singleCountVdot,
       notes: '',
     };
     onSaveResults([entry]);
@@ -170,11 +171,15 @@ export function ResultsManagerPanel({
               Log Single Race Result
             </h3>
           </div>
-          {singlePreviewVdot != null && (
+          {!isVdotEligibleDistance(singleDistance) ? (
+            <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-[var(--gold-soft)] text-[var(--text-primary)] border border-[var(--brand-accent)]/40">
+              Sprint / Hurdle PR
+            </span>
+          ) : singlePreviewVdot != null ? (
             <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-[var(--gold-soft)] text-[var(--text-primary)] border border-[var(--brand-accent)]/40 tabular-nums">
               VDOT {singlePreviewVdot}
             </span>
-          )}
+          ) : null}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-6 gap-2">
@@ -378,7 +383,8 @@ export function ResultsManagerPanel({
                     <span className="tabular-nums">{r.formattedTime}</span> ({r.distance})
                   </p>
                   <p className="text-[var(--text-muted)]">
-                    {r.raceDate} • {r.meetName} • VDOT {r.calculatedVdot}
+                    {r.raceDate} • {r.meetName} •{' '}
+                    {r.calculatedVdot != null ? `VDOT ${r.calculatedVdot}` : 'Sprint / Hurdle'}
                   </p>
                 </div>
 

@@ -6,6 +6,7 @@ import {
   buildWeeklyMileageSeries,
   computeCourseAndDistancePrs,
   computeMileageClub,
+  computeSprintVolumeStats,
 } from './progress';
 import type { RaceResult, WorkoutLog } from '../types/domain';
 
@@ -160,5 +161,41 @@ describe('Progress analytics engine', () => {
     expect(counts.Shin).toBe(2);
     expect(counts.Calf).toBe(1);
     expect(counts.Knee).toBeUndefined();
+  });
+
+  it('aggregates weekly and season sprint total meters and >=90% high-intensity meters', () => {
+    const logs: WorkoutLog[] = [
+      makeLog({
+        seasonId: 'S1',
+        logDate: '2026-12-01',
+        actualMiles: null,
+        actualMeters: 800,
+        highIntensityMeters: 300,
+      }),
+      makeLog({
+        seasonId: 'S1',
+        logDate: '2026-12-03',
+        actualMiles: null,
+        actualMeters: 400,
+        highIntensityMeters: 400,
+      }),
+      makeLog({
+        seasonId: 'S0',
+        logDate: '2026-04-10',
+        actualMiles: null,
+        actualMeters: 500,
+        highIntensityMeters: 500,
+      }),
+    ];
+
+    const series = buildWeeklyMileageSeries(logs, 'ATH-1', '2026-12-04', 4);
+    expect(series[series.length - 1].meters).toBe(1200);
+    expect(series[series.length - 1].highIntensityMeters).toBe(700);
+
+    const sprintStats = computeSprintVolumeStats(logs, 'ATH-1', 'S1');
+    expect(sprintStats.seasonMeters).toBe(1200);
+    expect(sprintStats.seasonHighIntensityMeters).toBe(700);
+    expect(sprintStats.careerMeters).toBe(1700);
+    expect(sprintStats.highIntensityPct).toBe(58);
   });
 });

@@ -682,6 +682,7 @@ export function CoachView({
             vdotTable={vdotTable}
             trainingBands={trainingBands}
             coachingMode={coachingMode}
+            scopedDisciplines={scopedDisciplines}
           />
         </div>
       )}
