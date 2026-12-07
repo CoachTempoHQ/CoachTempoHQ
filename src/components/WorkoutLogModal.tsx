@@ -40,6 +40,9 @@ interface WorkoutLogModalProps {
   existingLog: WorkoutLog | null;
   prefillMinutes: number | null;
   prefillMiles: number | null;
+  prefillMeters?: number | null;
+  prefillHighIntensityMeters?: number | null;
+  isSprintAthlete?: boolean;
   availableRoutines: string[];
   coachingMode?: CoachingMode;
   onClose: () => void;
@@ -55,6 +58,9 @@ export function WorkoutLogModal({
   existingLog,
   prefillMinutes,
   prefillMiles,
+  prefillMeters = null,
+  prefillHighIntensityMeters = null,
+  isSprintAthlete = false,
   availableRoutines,
   coachingMode = 'high_school',
   onClose,
@@ -68,6 +74,9 @@ export function WorkoutLogModal({
   const [status, setStatus] = useState<CompletionStatus>('Completed');
   const [minutesStr, setMinutesStr] = useState('');
   const [milesStr, setMilesStr] = useState('');
+  const [metersStr, setMetersStr] = useState('');
+  const [hiMetersStr, setHiMetersStr] = useState('');
+  const [showSprintFields, setShowSprintFields] = useState(false);
   const [rpe, setRpe] = useState<number>(5);
   const [feelRating, setFeelRating] = useState<number>(3);
   const [splitsHit, setSplitsHit] = useState('');
@@ -83,6 +92,13 @@ export function WorkoutLogModal({
       setStatus(existingLog.completionStatus);
       setMinutesStr(existingLog.actualMinutes != null ? String(existingLog.actualMinutes) : '');
       setMilesStr(existingLog.actualMiles != null ? String(existingLog.actualMiles) : '');
+      setMetersStr(existingLog.actualMeters != null ? String(existingLog.actualMeters) : '');
+      setHiMetersStr(
+        existingLog.highIntensityMeters != null ? String(existingLog.highIntensityMeters) : ''
+      );
+      setShowSprintFields(
+        Boolean(isSprintAthlete || existingLog.actualMeters != null || existingLog.highIntensityMeters != null)
+      );
       setRpe(existingLog.rpe ?? 5);
       setFeelRating(existingLog.feelRating ?? 3);
       setSplitsHit(existingLog.splitsHit ?? '');
@@ -97,6 +113,13 @@ export function WorkoutLogModal({
     setStatus(!isAdult && workout?.isOyo ? 'OYO Completed' : 'Completed');
     setMinutesStr(prefillMinutes != null ? String(prefillMinutes) : '');
     setMilesStr(prefillMiles != null ? String(prefillMiles) : '');
+    setMetersStr(prefillMeters != null && prefillMeters > 0 ? String(prefillMeters) : '');
+    setHiMetersStr(
+      prefillHighIntensityMeters != null && prefillHighIntensityMeters > 0
+        ? String(prefillHighIntensityMeters)
+        : ''
+    );
+    setShowSprintFields(Boolean(isSprintAthlete || (prefillMeters ?? 0) > 0));
     setRpe(5);
     setFeelRating(4);
     setSplitsHit('');
@@ -104,12 +127,25 @@ export function WorkoutLogModal({
     setInjuryFlag('None');
     setBodyParts([]);
     setNotes('');
-  }, [open, existingLog, workout, defaultDate, prefillMinutes, prefillMiles]);
+  }, [
+    open,
+    existingLog,
+    workout,
+    defaultDate,
+    prefillMinutes,
+    prefillMiles,
+    prefillMeters,
+    prefillHighIntensityMeters,
+    isSprintAthlete,
+    isAdult,
+  ]);
 
   if (!open) return null;
 
   const minsNum = Number(minutesStr);
   const milesNum = Number(milesStr);
+  const metersNum = Number(metersStr);
+  const hiMetersNum = Number(hiMetersStr);
   const computedPace =
     Number.isFinite(minsNum) && minsNum > 0 && Number.isFinite(milesNum) && milesNum > 0
       ? `${formatSeconds((minsNum * 60) / milesNum)} /mi`
@@ -140,6 +176,12 @@ export function WorkoutLogModal({
       completionStatus: status,
       actualMinutes: minutesStr.trim() !== '' && Number.isFinite(minsNum) ? minsNum : null,
       actualMiles: milesStr.trim() !== '' && Number.isFinite(milesNum) ? milesNum : null,
+      actualMeters:
+        metersStr.trim() !== '' && Number.isFinite(metersNum) ? Math.round(metersNum) : null,
+      highIntensityMeters:
+        hiMetersStr.trim() !== '' && Number.isFinite(hiMetersNum)
+          ? Math.round(hiMetersNum)
+          : null,
       rpe,
       feelRating,
       splitsHit: splitsHit.trim(),
@@ -260,6 +302,51 @@ export function WorkoutLogModal({
               />
             </div>
           </div>
+
+          {showSprintFields && !isAdult && (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+                  Sprint Volume (m)
+                </label>
+                <input
+                  type="number"
+                  step="10"
+                  min="0"
+                  max="10000"
+                  value={metersStr}
+                  onChange={(e) => setMetersStr(e.target.value)}
+                  placeholder="e.g. 600"
+                  className="w-full px-3 py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+                  High Intensity &ge;90% (m)
+                </label>
+                <input
+                  type="number"
+                  step="10"
+                  min="0"
+                  max="5000"
+                  value={hiMetersStr}
+                  onChange={(e) => setHiMetersStr(e.target.value)}
+                  placeholder="e.g. 450"
+                  className="w-full px-3 py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm tabular-nums"
+                />
+              </div>
+            </div>
+          )}
+
+          {!showSprintFields && !isAdult && (
+            <button
+              type="button"
+              onClick={() => setShowSprintFields(true)}
+              className="text-xs font-semibold text-[var(--brand-accent)] hover:underline"
+            >
+              + Log Sprint / Track Meters
+            </button>
+          )}
 
           {computedPace && (
             <div className="text-xs px-3 py-1.5 rounded-lg bg-[var(--bg-surface)] text-[var(--text-secondary)] tabular-nums flex items-center justify-between">

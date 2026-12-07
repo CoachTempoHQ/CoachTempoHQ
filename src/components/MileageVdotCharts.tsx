@@ -33,7 +33,7 @@ export function MileageVdotCharts({ weeklySeries, vdotPoints }: MileageVdotChart
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-      {/* Weekly Mileage Bar Chart */}
+        {/* Weekly Mileage / Sprint Volume Bar Chart */}
       <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-bold flex items-center gap-1.5">

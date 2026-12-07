@@ -183,7 +183,13 @@ export function resolveAthleteVdot(
   }
 
   const eligibleAll = results
-    .filter((r) => r.athleteId === athlete.id && r.countForVdot && r.calculatedVdot > 0)
+    .filter(
+      (r) =>
+        r.athleteId === athlete.id &&
+        r.countForVdot &&
+        r.calculatedVdot != null &&
+        r.calculatedVdot > 0
+    )
     .sort((a, b) => b.raceDate.localeCompare(a.raceDate));
 
   const seasonEligible = seasonId
@@ -195,7 +201,7 @@ export function resolveAthleteVdot(
 
   const seasonBestRace =
     pool.reduce<RaceResult | null>((best, r) => {
-      if (!best || r.calculatedVdot > best.calculatedVdot) return r;
+      if (!best || (r.calculatedVdot ?? 0) > (best.calculatedVdot ?? 0)) return r;
       return best;
     }, null) ?? null;
 
@@ -209,13 +215,15 @@ export function resolveAthleteVdot(
   if (athlete.manualVdot != null && Number.isFinite(athlete.manualVdot)) {
     activeVdot = clampVdot(athlete.manualVdot);
     sourceLabel = 'Coach Override';
-  } else if (recentRace) {
+  } else if (recentRace && recentRace.calculatedVdot != null) {
     activeVdot = clampVdot(recentRace.calculatedVdot);
     sourceLabel = `${recentRace.formattedTime} ${recentRace.distance} (${recentRace.meetName})`;
   }
 
-  const seasonBestVdot = seasonBestRace ? clampVdot(seasonBestRace.calculatedVdot) : null;
-  const mileTtVdot = mileTtRace ? clampVdot(mileTtRace.calculatedVdot) : null;
+  const seasonBestVdot =
+    seasonBestRace?.calculatedVdot != null ? clampVdot(seasonBestRace.calculatedVdot) : null;
+  const mileTtVdot =
+    mileTtRace?.calculatedVdot != null ? clampVdot(mileTtRace.calculatedVdot) : null;
 
   let effectiveVdot = activeVdot;
   if (preferences.mode === 'season_best' && seasonBestVdot != null) {

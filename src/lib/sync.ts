@@ -314,6 +314,8 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
     };
     const fullLog = {
       ...baseLog,
+      actual_meters: l.actualMeters ?? null,
+      high_intensity_meters: l.highIntensityMeters ?? null,
       ...(l.coachFeedback !== undefined ? { coach_feedback: l.coachFeedback } : {}),
       ...(l.coachFeedbackAt !== undefined ? { coach_feedback_at: l.coachFeedbackAt } : {}),
       ...(l.programId ? { program_id: l.programId } : {}),
@@ -1280,7 +1282,7 @@ export async function pullCloudDataset(userId: string): Promise<{
     athleteId: r.athlete_id,
     formattedTime: r.formatted_time,
     timeSeconds: Number(r.time_seconds),
-    calculatedVdot: r.calculated_vdot != null ? Number(r.calculated_vdot) : 0,
+    calculatedVdot: r.calculated_vdot != null ? Number(r.calculated_vdot) : null,
     teamPlace: r.team_place != null ? Number(r.team_place) : null,
     isPr: Boolean(r.is_pr),
     isSb: Boolean(r.is_sb),
@@ -1299,6 +1301,9 @@ export async function pullCloudDataset(userId: string): Promise<{
     completionStatus: (r.completion_status as CompletionStatus) ?? 'Completed',
     actualMinutes: r.actual_minutes != null ? Number(r.actual_minutes) : null,
     actualMiles: r.actual_miles != null ? Number(r.actual_miles) : null,
+    actualMeters: r.actual_meters != null ? Number(r.actual_meters) : null,
+    highIntensityMeters:
+      r.high_intensity_meters != null ? Number(r.high_intensity_meters) : null,
     rpe: r.rpe != null ? Number(r.rpe) : null,
     feelRating: r.feel_rating != null ? Number(r.feel_rating) : null,
     splitsHit: r.splits_hit ?? '',

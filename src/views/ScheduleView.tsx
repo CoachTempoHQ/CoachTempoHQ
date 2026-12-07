@@ -16,6 +16,7 @@ import type {
   AnyTrainingGroup,
   Athlete,
   CoachingMode,
+  RaceResult,
   Routine,
   Season,
   TeamEvent,
@@ -34,6 +35,10 @@ import {
 } from '../engine/schedule';
 import { INDIVIDUAL_RX_KEY, resolveAdultWorkoutPrescription } from '../engine/adultPlanner';
 import { computeWorkoutSplitText } from '../engine/vdot';
+import {
+  computeWorkoutSprintSplitBanner,
+  extractAthleteSprintPrs,
+} from '../engine/sprintPaces';
 import {
   getBandDisplayName,
   getBandPillProps,
@@ -62,6 +67,7 @@ interface ScheduleViewProps {
   weatherByDate: Record<string, WeatherForecastDay>;
   todayIso: string;
   events?: TeamEvent[];
+  results?: RaceResult[];
   trainingBands?: TrainingBand[];
   coachingMode?: CoachingMode;
   weatherLocationLabel?: string;
@@ -91,6 +97,7 @@ export function ScheduleView({
   weatherByDate,
   todayIso,
   events = [],
+  results = [],
   trainingBands = DEFAULT_TRAINING_BANDS,
   coachingMode = 'high_school',
   weatherLocationLabel = '',
@@ -104,6 +111,10 @@ export function ScheduleView({
 }: ScheduleViewProps) {
   const isAdultMode = coachingMode === 'adult';
   const bandIds = useMemo(() => trainingBands.map((b) => b.id), [trainingBands]);
+  const athleteSprintPrs = useMemo(
+    () => extractAthleteSprintPrs(results, athlete.id),
+    [results, athlete.id]
+  );
   const athleteDisciplines = useMemo(
     () => getAthleteDisciplines(athlete, trainingBands),
     [athlete, trainingBands]
@@ -340,6 +351,13 @@ export function ScheduleView({
               effectiveCategory !== 'Recovery / XT' &&
               rxTemplate !== 'reps_sets' &&
               rxTemplate !== 'freeform';
+            const sprintTargetBanner =
+              !isAdultMode && rxTemplate === 'reps_sets'
+                ? computeWorkoutSprintSplitBanner(
+                    'structured' in rx ? rx : undefined,
+                    athleteSprintPrs
+                  )
+                : null;
             const hurdleStructured = !isAdultMode && 'structured' in rx ? rx.structured : undefined;
             const hurdleChips = [
               hurdleStructured?.hurdleCount != null
@@ -541,6 +559,23 @@ export function ScheduleView({
                                 </div>
                               </div>
                             )}
+
+                            {sprintTargetBanner && (
+                              <div className="rounded-xl bg-[var(--gold-soft)] border border-[var(--brand-accent)]/35 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[var(--text-primary)]">
+                                  <Zap className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                                  {sprintTargetBanner.label}
+                                </span>
+                                <div className="text-right">
+                                  <span className="text-sm font-bold tabular-nums text-[var(--text-primary)]">
+                                    {sprintTargetBanner.targetDisplay}
+                                  </span>
+                                  <p className="text-[11px] font-semibold tabular-nums text-[var(--text-secondary)]">
+                                    {sprintTargetBanner.detailDisplay}
+                                  </p>
+                                </div>
+                              </div>
+                            )}
                           </div>
                         );
                       }
@@ -597,6 +632,23 @@ export function ScheduleView({
                               {split.repSplitDisplay}
                             </p>
                           )}
+                        </div>
+                      </div>
+                    )}
+
+                    {sprintTargetBanner && (
+                      <div className="rounded-xl bg-[var(--gold-soft)] border border-[var(--brand-accent)]/35 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[var(--text-primary)]">
+                          <Zap className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                          {sprintTargetBanner.label}
+                        </span>
+                        <div className="text-right">
+                          <span className="text-sm font-bold tabular-nums text-[var(--text-primary)]">
+                            {sprintTargetBanner.targetDisplay}
+                          </span>
+                          <p className="text-[11px] font-semibold tabular-nums text-[var(--text-secondary)]">
+                            {sprintTargetBanner.detailDisplay}
+                          </p>
                         </div>
                       </div>
                     )}

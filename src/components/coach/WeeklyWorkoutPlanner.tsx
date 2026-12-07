@@ -682,8 +682,20 @@ export function WeeklyWorkoutPlanner({
                   prevMiles: null,
                   deltaPct: null,
                   hasJumpWarning: false,
+                  totalMeters: 0,
+                  highIntensityMeters: 0,
+                  prevMeters: null,
+                  meterDeltaPct: null,
+                  hasMeterJumpWarning: false,
                 };
                 const isPrimaryBand = bandIds.includes(group as TrainingGroup);
+                const bandDisc = isPrimaryBand
+                  ? getBandDiscipline(trainingBands.find((b) => b.id === group))
+                  : undefined;
+                const isSprintRollup =
+                  bandDisc === 'sprints' ||
+                  bandDisc === 'hurdles' ||
+                  (tot.totalMeters > 0 && tot.estMiles === 0);
                 const borderProps = getBandAccentBorderProps(group, trainingBands);
                 const pillProps = getBandPillProps(group, trainingBands);
 
@@ -799,22 +811,51 @@ export function WeeklyWorkoutPlanner({
 
                     {/* Weekly Volume Rollup */}
                     <td className="p-2.5 align-top tabular-nums">
-                      <p className="text-xs font-bold">{tot.totalMinutes} min</p>
-                      <p className="text-[11px] text-[var(--text-secondary)]">
-                        ~{tot.estMiles} mi
-                      </p>
-                      {tot.deltaPct != null && (
-                        <span
-                          className={`mt-1 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                            tot.hasJumpWarning
-                              ? 'bg-[var(--rose-soft)] text-[var(--rose)]'
-                              : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
-                          }`}
-                        >
-                          {tot.hasJumpWarning && <AlertTriangle className="w-2.5 h-2.5" />}
-                          {tot.deltaPct >= 0 ? `+${tot.deltaPct}%` : `${tot.deltaPct}%`} vs Wk{' '}
-                          {Math.max(1, activeWeekMeta.weekNum - 1)}
-                        </span>
+                      {isSprintRollup ? (
+                        <>
+                          <p className="text-xs font-bold">{tot.totalMeters.toLocaleString()} m</p>
+                          <p className="text-[11px] text-[var(--text-secondary)]">
+                            &ge;90%: {tot.highIntensityMeters.toLocaleString()} m
+                          </p>
+                          {tot.meterDeltaPct != null && (
+                            <span
+                              className={`mt-1 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                tot.hasMeterJumpWarning
+                                  ? 'bg-[var(--rose-soft)] text-[var(--rose)]'
+                                  : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
+                              }`}
+                            >
+                              {tot.hasMeterJumpWarning && <AlertTriangle className="w-2.5 h-2.5" />}
+                              {tot.meterDeltaPct >= 0 ? `+${tot.meterDeltaPct}%` : `${tot.meterDeltaPct}%`} vs Wk{' '}
+                              {Math.max(1, activeWeekMeta.weekNum - 1)}
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <p className="text-xs font-bold">{tot.totalMinutes} min</p>
+                          <p className="text-[11px] text-[var(--text-secondary)]">
+                            ~{tot.estMiles} mi
+                          </p>
+                          {tot.totalMeters > 0 && (
+                            <p className="text-[10px] font-semibold text-[var(--brand-accent)]">
+                              +{tot.totalMeters.toLocaleString()}m sprint
+                            </p>
+                          )}
+                          {tot.deltaPct != null && (
+                            <span
+                              className={`mt-1 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                tot.hasJumpWarning
+                                  ? 'bg-[var(--rose-soft)] text-[var(--rose)]'
+                                  : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
+                              }`}
+                            >
+                              {tot.hasJumpWarning && <AlertTriangle className="w-2.5 h-2.5" />}
+                              {tot.deltaPct >= 0 ? `+${tot.deltaPct}%` : `${tot.deltaPct}%`} vs Wk{' '}
+                              {Math.max(1, activeWeekMeta.weekNum - 1)}
+                            </span>
+                          )}
+                        </>
                       )}
                     </td>
                   </tr>

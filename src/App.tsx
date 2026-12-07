@@ -22,6 +22,10 @@ import { DEMO_PROGRAM_SETTINGS, buildDemoDataset } from './data/demoSeed';
 import { LATEST_RELEASE } from './data/releases';
 import { resolveAdultWorkoutPrescription } from './engine/adultPlanner';
 import { estimatePrescribedMinutesAndMiles, resolveGroupPrescription } from './engine/schedule';
+import {
+  estimatePrescribedSprintMeters,
+  extractAthleteSprintPrs,
+} from './engine/sprintPaces';
 import { getVdotEntry, resolveAthleteVdot } from './engine/vdot';
 import { applyServiceWorkerUpdate } from './lib/pwa';
 import {
@@ -55,6 +59,7 @@ import {
   filterAthletesByDisciplines,
   filterBandsByDisciplines,
   getActiveWorkoutTypes,
+  getAthleteDisciplines,
   getCoachDisciplines,
   getDefaultEventsForDisciplines,
   getEnabledDisciplines,
@@ -1797,19 +1802,47 @@ export default function App() {
     );
   }
 
-  const logModalPrefill = logModalState.workout
-    ? estimatePrescribedMinutesAndMiles(
-        isAdultMode
-          ? resolveAdultWorkoutPrescription(logModalState.workout)
-          : resolveGroupPrescription(
-              logModalState.workout,
-              currentAthlete.trainingGroup,
-              false,
-              teamSettings.trainingBands
-            ),
-        activeVdotEntry
-      )
-    : { minutes: null, miles: null };
+  const logModalPrefill = useMemo(() => {
+    if (!logModalState.workout) {
+      return { minutes: null, miles: null, totalMeters: null, highIntensityMeters: null };
+    }
+    const rx = isAdultMode
+      ? resolveAdultWorkoutPrescription(logModalState.workout)
+      : resolveGroupPrescription(
+          logModalState.workout,
+          currentAthlete.trainingGroup,
+          false,
+          teamSettings.trainingBands
+        );
+    const est = estimatePrescribedMinutesAndMiles(rx, activeVdotEntry);
+    const sprintEst = estimatePrescribedSprintMeters(
+      'structured' in rx ? rx : undefined,
+      'workoutCategory' in rx && rx.workoutCategory
+        ? rx.workoutCategory
+        : logModalState.workout.workoutCategory
+    );
+    return {
+      minutes: est.minutes,
+      miles: est.miles,
+      totalMeters: sprintEst.totalMeters > 0 ? sprintEst.totalMeters : null,
+      highIntensityMeters:
+        sprintEst.highIntensityMeters > 0 ? sprintEst.highIntensityMeters : null,
+    };
+  }, [logModalState.workout, isAdultMode, currentAthlete.trainingGroup, teamSettings.trainingBands, activeVdotEntry]);
+
+  const currentAthleteDisciplines = useMemo(
+    () => getAthleteDisciplines(currentAthlete, teamSettings.trainingBands),
+    [currentAthlete, teamSettings.trainingBands]
+  );
+  const currentAthleteSprintPrs = useMemo(
+    () => extractAthleteSprintPrs(programResults, currentAthlete.id),
+    [programResults, currentAthlete.id]
+  );
+  const isCurrentAthleteSprintOnly =
+    !isAdultMode &&
+    currentAthleteDisciplines.length > 0 &&
+    !currentAthleteDisciplines.includes('distance') &&
+    !currentAthleteDisciplines.includes('mid_distance');
 
   const unackedCount = programLogs.filter(
     (l) => l.injuryFlag !== 'None' && !l.injuryAcknowledgedAt
@@ -1828,7 +1861,13 @@ export default function App() {
                   {isCoach ? 'Coach Command' : currentAthlete.displayName}
                 </h1>
                 <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-[var(--brand-accent)] text-[var(--brand-on-accent)] shrink-0">
-                  {isCoach ? 'Coach' : `VDOT ${activeVdotEntry.vdot}`}
+                  {isCoach
+                    ? 'Coach'
+                    : isCurrentAthleteSprintOnly
+                      ? currentAthleteSprintPrs.primaryPr
+                        ? `${currentAthleteSprintPrs.primaryPr.distance} ${currentAthleteSprintPrs.primaryPr.formattedTime}`
+                        : 'Sprint / Hurdles'
+                      : `VDOT ${activeVdotEntry.vdot}`}
                 </span>
               </div>
               <p className="text-[11px] opacity-80 truncate">
@@ -2062,6 +2101,7 @@ export default function App() {
             weatherByDate={weatherByDate}
             todayIso={todayIso}
             events={programEvents}
+            results={programResults}
             trainingBands={teamSettings.trainingBands}
             coachingMode={teamSettings.coachingMode}
             weatherLocationLabel={resolvedWeather.location?.label ?? ''}
@@ -2089,6 +2129,9 @@ export default function App() {
             vdotMode={vdotMode}
             customVdot={customVdot}
             coachingMode={teamSettings.coachingMode}
+            athlete={currentAthlete}
+            results={programResults}
+            trainingBands={teamSettings.trainingBands}
             onChangeVdotMode={handleChangeVdotMode}
           />
         )}
@@ -2101,6 +2144,8 @@ export default function App() {
             workoutLogs={programLogs}
             todayIso={todayIso}
             coachingMode={teamSettings.coachingMode}
+            trainingBands={teamSettings.trainingBands}
+            enabledEvents={enabledEvents}
           />
         )}
 
@@ -2126,6 +2171,7 @@ export default function App() {
             workoutLogs={programLogs}
             todayIso={todayIso}
             coachingMode={teamSettings.coachingMode}
+            trainingBands={teamSettings.trainingBands}
             onLogAdHoc={() =>
               setLogModalState({ open: true, workout: null, existingLog: null })
             }
@@ -2376,6 +2422,12 @@ export default function App() {
         existingLog={logModalState.existingLog}
         prefillMinutes={logModalPrefill.minutes}
         prefillMiles={logModalPrefill.miles}
+        prefillMeters={logModalPrefill.totalMeters}
+        prefillHighIntensityMeters={logModalPrefill.highIntensityMeters}
+        isSprintAthlete={
+          !isAdultMode &&
+          currentAthleteDisciplines.some((d) => d === 'sprints' || d === 'hurdles')
+        }
         availableRoutines={effectiveRoutines.map((r) => r.name)}
         coachingMode={teamSettings.coachingMode}
         onClose={() => setLogModalState({ open: false, workout: null, existingLog: null })}

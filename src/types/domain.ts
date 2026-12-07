@@ -439,7 +439,7 @@ export interface RaceResult {
   athleteId: string;
   formattedTime: string;
   timeSeconds: number;
-  calculatedVdot: number;
+  calculatedVdot: number | null;
   teamPlace: number | null;
   isPr: boolean;
   isSb: boolean;
@@ -458,6 +458,8 @@ export interface WorkoutLog {
   completionStatus: CompletionStatus;
   actualMinutes: number | null;
   actualMiles: number | null;
+  actualMeters?: number | null;
+  highIntensityMeters?: number | null;
   rpe: number | null;
   feelRating: number | null;
   splitsHit: string;

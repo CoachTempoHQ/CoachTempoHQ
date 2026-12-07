@@ -1,13 +1,16 @@
 import { useMemo } from 'react';
-import { AlertTriangle, Clock, Edit3, Flame, Footprints, Plus } from 'lucide-react';
-import type { Athlete, CoachingMode, WorkoutLog } from '../types/domain';
+import { AlertTriangle, Clock, Edit3, Flame, Footprints, Plus, Zap } from 'lucide-react';
+import type { Athlete, CoachingMode, TrainingBand, WorkoutLog } from '../types/domain';
 import { formatSeconds } from '../engine/vdot';
+import { getAthleteDisciplines } from '../lib/disciplines';
+import { DEFAULT_TRAINING_BANDS } from '../lib/teamSettings';
 
 interface LogViewProps {
   athlete: Athlete;
   workoutLogs: WorkoutLog[];
   todayIso: string;
   coachingMode?: CoachingMode;
+  trainingBands?: TrainingBand[];
   onLogAdHoc: () => void;
   onEditLog: (log: WorkoutLog) => void;
 }
@@ -17,10 +20,19 @@ export function LogView({
   workoutLogs,
   todayIso,
   coachingMode = 'high_school',
+  trainingBands = DEFAULT_TRAINING_BANDS,
   onLogAdHoc,
   onEditLog,
 }: LogViewProps) {
   const isAdult = coachingMode === 'adult';
+  const athleteDisciplines = useMemo(
+    () => getAthleteDisciplines(athlete, trainingBands),
+    [athlete, trainingBands]
+  );
+  const isSprintPrimary =
+    !isAdult &&
+    !athleteDisciplines.includes('distance') &&
+    !athleteDisciplines.includes('mid_distance');
   const formatStatus = (status: string) =>
     isAdult && status === 'OYO Completed' ? 'Completed' : status;
   const formatInjury = (flag: string) =>
@@ -41,12 +53,16 @@ export function LogView({
 
     let weekMiles = 0;
     let weekMins = 0;
+    let weekMeters = 0;
+    let weekHiMeters = 0;
     let completedCount = 0;
 
     for (const log of myLogs) {
       if (log.logDate >= sevenDaysIso && log.logDate <= todayIso) {
         weekMiles += log.actualMiles ?? 0;
         weekMins += log.actualMinutes ?? 0;
+        weekMeters += log.actualMeters ?? 0;
+        weekHiMeters += log.highIntensityMeters ?? 0;
       }
       if (
         log.completionStatus === 'Completed' ||
@@ -60,34 +76,65 @@ export function LogView({
     return {
       rollingMiles: Math.round(weekMiles * 10) / 10,
       rollingMins: Math.round(weekMins),
+      rollingMeters: Math.round(weekMeters),
+      rollingHiMeters: Math.round(weekHiMeters),
       totalLoggedRuns: completedCount,
     };
   }, [myLogs, todayIso]);
+
+  const showSprintCards =
+    !isAdult && (isSprintPrimary || (summary.rollingMeters > 0 && summary.rollingMiles === 0));
 
   return (
     <div className="space-y-4">
       {/* Weekly & Rolling Summary */}
       <div className="grid grid-cols-3 gap-2.5">
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)] flex items-center gap-1">
-            <Footprints className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
-            7-Day Miles
-          </p>
-          <p className="text-2xl font-black tabular-nums mt-1">{summary.rollingMiles}</p>
-        </div>
+        {showSprintCards ? (
+          <>
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)] flex items-center gap-1">
+                <Zap className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                7-Day Meters
+              </p>
+              <p className="text-2xl font-black tabular-nums mt-1">
+                {summary.rollingMeters.toLocaleString()}m
+              </p>
+            </div>
 
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)] flex items-center gap-1">
-            <Clock className="w-3.5 h-3.5 text-[var(--blue)]" />
-            7-Day Mins
-          </p>
-          <p className="text-2xl font-black tabular-nums mt-1">{summary.rollingMins}</p>
-        </div>
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)] flex items-center gap-1">
+                <Flame className="w-3.5 h-3.5 text-[var(--rose)]" />
+                &ge;90% HI
+              </p>
+              <p className="text-2xl font-black tabular-nums mt-1">
+                {summary.rollingHiMeters.toLocaleString()}m
+              </p>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)] flex items-center gap-1">
+                <Footprints className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                7-Day Miles
+              </p>
+              <p className="text-2xl font-black tabular-nums mt-1">{summary.rollingMiles}</p>
+            </div>
+
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)] flex items-center gap-1">
+                <Clock className="w-3.5 h-3.5 text-[var(--blue)]" />
+                7-Day Mins
+              </p>
+              <p className="text-2xl font-black tabular-nums mt-1">{summary.rollingMins}</p>
+            </div>
+          </>
+        )}
 
         <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5">
           <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)] flex items-center gap-1">
             <Flame className="w-3.5 h-3.5 text-[var(--emerald)]" />
-            Logged Runs
+            Logged Sessions
           </p>
           <p className="text-2xl font-black tabular-nums mt-1">{summary.totalLoggedRuns}</p>
         </div>
@@ -141,9 +188,18 @@ export function LogView({
                   </div>
 
                   <p className="text-sm text-[var(--text-primary)] tabular-nums font-medium">
-                    {log.actualMiles != null ? `${log.actualMiles} mi` : '—'}
-                    {' • '}
-                    {log.actualMinutes != null ? `${log.actualMinutes} min` : '—'}
+                    {log.actualMeters != null && log.actualMeters > 0 ? (
+                      <>
+                        {log.actualMeters.toLocaleString()}m
+                        {log.highIntensityMeters != null && log.highIntensityMeters > 0
+                          ? ` (${log.highIntensityMeters.toLocaleString()}m @ ≥90%)`
+                          : ''}
+                        {log.actualMiles != null || log.actualMinutes != null ? ' • ' : ''}
+                      </>
+                    ) : null}
+                    {log.actualMiles != null ? `${log.actualMiles} mi` : log.actualMeters != null ? '' : '—'}
+                    {log.actualMiles != null || log.actualMeters == null ? ' • ' : ''}
+                    {log.actualMinutes != null ? `${log.actualMinutes} min` : log.actualMeters != null ? '' : '—'}
                     {pace ? ` (${pace})` : ''}
                     {log.rpe != null ? ` • RPE ${log.rpe}/10` : ''}
                   </p>

@@ -40,6 +40,8 @@ export interface WeeklyMileagePoint {
   label: string;
   miles: number;
   minutes: number;
+  meters: number;
+  highIntensityMeters: number;
   runs: number;
 }
 
@@ -66,9 +68,16 @@ export interface DistancePrSummary {
   distance: string;
   bestTime: string;
   bestSeconds: number;
-  vdot: number;
+  vdot: number | null;
   meetName: string;
   raceDate: string;
+}
+
+export interface SprintVolumeStats {
+  seasonMeters: number;
+  seasonHighIntensityMeters: number;
+  careerMeters: number;
+  highIntensityPct: number;
 }
 
 function addDaysIso(isoDate: string, deltaDays: number): string {
@@ -192,7 +201,15 @@ export function buildWeeklyMileageSeries(
     const ws = addDaysIso(startMonday, w * 7);
     const dt = new Date(`${ws}T12:00:00Z`);
     const label = `${dt.getUTCMonth() + 1}/${dt.getUTCDate()}`;
-    buckets.set(ws, { weekStart: ws, label, miles: 0, minutes: 0, runs: 0 });
+    buckets.set(ws, {
+      weekStart: ws,
+      label,
+      miles: 0,
+      minutes: 0,
+      meters: 0,
+      highIntensityMeters: 0,
+      runs: 0,
+    });
   }
 
   for (const log of athleteLogs) {
@@ -201,6 +218,10 @@ export function buildWeeklyMileageSeries(
     if (!bucket) continue;
     bucket.miles = Math.round((bucket.miles + (log.actualMiles ?? 0)) * 10) / 10;
     bucket.minutes = Math.round(bucket.minutes + (log.actualMinutes ?? 0));
+    bucket.meters = Math.round(bucket.meters + (log.actualMeters ?? 0));
+    bucket.highIntensityMeters = Math.round(
+      bucket.highIntensityMeters + (log.highIntensityMeters ?? 0)
+    );
     bucket.runs += 1;
   }
 
@@ -212,7 +233,10 @@ export function buildVdotProgression(
   athleteId: string
 ): VdotProgressionPoint[] {
   return results
-    .filter((r) => r.athleteId === athleteId && r.calculatedVdot > 0)
+    .filter(
+      (r): r is RaceResult & { calculatedVdot: number } =>
+        r.athleteId === athleteId && r.calculatedVdot != null && r.calculatedVdot > 0
+    )
     .sort((a, b) => a.raceDate.localeCompare(b.raceDate))
     .map((r) => ({
       id: r.id,
@@ -224,6 +248,39 @@ export function buildVdotProgression(
       countForVdot: r.countForVdot,
       seasonId: r.seasonId,
     }));
+}
+
+export function computeSprintVolumeStats(
+  logs: WorkoutLog[],
+  athleteId: string,
+  activeSeasonId: string | null
+): SprintVolumeStats {
+  let seasonMeters = 0;
+  let seasonHighIntensityMeters = 0;
+  let careerMeters = 0;
+
+  for (const log of logs) {
+    if (log.athleteId !== athleteId || !isRunActiveLog(log)) continue;
+    const m = log.actualMeters ?? 0;
+    const hi = log.highIntensityMeters ?? 0;
+    careerMeters += m;
+    if (!activeSeasonId || log.seasonId === activeSeasonId) {
+      seasonMeters += m;
+      seasonHighIntensityMeters += hi;
+    }
+  }
+
+  seasonMeters = Math.round(seasonMeters);
+  seasonHighIntensityMeters = Math.round(seasonHighIntensityMeters);
+  careerMeters = Math.round(careerMeters);
+
+  return {
+    seasonMeters,
+    seasonHighIntensityMeters,
+    careerMeters,
+    highIntensityPct:
+      seasonMeters > 0 ? Math.round((seasonHighIntensityMeters / seasonMeters) * 100) : 0,
+  };
 }
 
 export function computeMileageClub(
@@ -283,6 +340,14 @@ function canonicalDistance(raw: string): string {
   if (s.includes('3200')) return '3200m';
   if (s.includes('1600') || s.includes('mile')) return '1600m / Mile';
   if (s.includes('800')) return '800m';
+  if (/\b100\s*h\b/.test(s)) return '100H';
+  if (/\b110\s*h\b/.test(s)) return '110H';
+  if (/\b300\s*h\b/.test(s)) return '300H';
+  if (/\b400\s*h\b/.test(s)) return '400H';
+  if (/\b60\s*m?\b/.test(s) && !s.includes('600')) return '60m';
+  if (/\b100\s*m?\b/.test(s) && !s.includes('4x')) return '100m';
+  if (/\b200\s*m?\b/.test(s) && !s.includes('4x')) return '200m';
+  if (/\b400\s*m?\b/.test(s) && !s.includes('4x')) return '400m';
   return raw.trim() || 'Other';
 }
 
@@ -308,7 +373,20 @@ export function computeCourseAndDistancePrs(
     }
   }
 
-  const order = ['5K', '3200m', '1600m / Mile', '800m'];
+  const order = [
+    '60m',
+    '100m',
+    '200m',
+    '400m',
+    '100H',
+    '110H',
+    '300H',
+    '400H',
+    '800m',
+    '1600m / Mile',
+    '3200m',
+    '5K',
+  ];
   return Array.from(bestByDist.values()).sort((a, b) => {
     const ia = order.indexOf(a.distance);
     const ib = order.indexOf(b.distance);
