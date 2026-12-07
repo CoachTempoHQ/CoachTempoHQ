@@ -1,6 +1,7 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import {
+  AlertTriangle,
   Calendar,
   CheckCircle2,
   ClipboardList,
@@ -34,6 +35,7 @@ import {
   saveCachedBundle,
   saveDemoIdentity,
   saveSeenReleaseVersion,
+  saveSyncQueue,
   saveTeamSettings,
   saveTheme,
   saveUserWeatherOverride,
@@ -48,6 +50,7 @@ import { isSupabaseConfigured } from './lib/supabaseConfig';
 import {
   enqueueSyncOp,
   flushSyncQueue,
+  formatSyncError,
   pullCloudDataset,
   type SyncStatus,
 } from './lib/sync';
@@ -107,15 +110,21 @@ const EventModal = lazy(() =>
 
 type TabId = 'schedule' | 'paces' | 'progress' | 'meets' | 'log' | 'coach' | 'settings';
 
-function extractErrorMessage(err: unknown, fallback: string): string {
-  if (err instanceof Error && err.message) return err.message;
-  if (err && typeof err === 'object') {
-    const obj = err as { message?: unknown; code?: unknown; details?: unknown };
-    const msg = typeof obj.message === 'string' && obj.message.trim() ? obj.message.trim() : '';
-    const code = typeof obj.code === 'string' && obj.code.trim() ? `[${obj.code.trim()}] ` : '';
-    if (msg) return `${code}${msg}`;
-  }
-  return fallback;
+function normalizeAthleteForState(a: Athlete): Athlete {
+  const validVdot =
+    a.manualVdot != null && Number.isFinite(a.manualVdot)
+      ? (() => {
+          const rounded = Math.round(a.manualVdot);
+          return rounded >= 30 && rounded <= 85 ? rounded : null;
+        })()
+      : null;
+  const validGrad =
+    a.gradYear != null && Number.isFinite(a.gradYear) ? Math.round(a.gradYear) : null;
+  return {
+    ...a,
+    manualVdot: validVdot,
+    gradYear: validGrad,
+  };
 }
 
 function getTodayIsoIndianapolis(): string {
@@ -313,39 +322,63 @@ export default function App() {
     return () => window.removeEventListener('cdh:sw-update-available', onSwUpdate);
   }, []);
 
-  const refreshFromCloud = useCallback(async (uid: string) => {
-    setSyncStatus('syncing');
-    setSyncError(null);
-    try {
-      const { dataset: remoteData, userProfile: remoteProfile } = await pullCloudDataset(uid);
-      setDataset(remoteData);
-      setUserProfile(remoteProfile);
-      if (remoteData.teamSettings) {
-        const cleanSettings = sanitizeTeamSettings({
-          ...remoteData.teamSettings,
-          programId: remoteProfile?.programId ?? remoteData.teamSettings.programId ?? 'cathedral',
-        });
-        setTeamSettings(cleanSettings);
-        saveTeamSettings(cleanSettings);
-      } else if (remoteProfile?.programId) {
-        setTeamSettings(loadTeamSettings(remoteProfile.programId));
-      }
-      if (remoteProfile) {
-        setVdotMode(remoteProfile.preferredVdotMode);
-        setCustomVdot(remoteProfile.customVdot);
-        if (remoteProfile.weatherOverride !== undefined) {
-          setUserWeatherOverride(remoteProfile.weatherOverride ?? null);
-          saveUserWeatherOverride(remoteProfile.weatherOverride ?? null);
+  const loadedCloudUidRef = useRef<string | null>(null);
+  const refreshPromiseRef = useRef<Promise<void> | null>(null);
+  const refreshUidRef = useRef<string | null>(null);
+
+  const refreshFromCloud = useCallback((uid: string) => {
+    if (refreshPromiseRef.current && refreshUidRef.current === uid) {
+      return refreshPromiseRef.current;
+    }
+
+    const task = (async () => {
+      setSyncStatus('syncing');
+      setSyncError(null);
+      try {
+        const {
+          dataset: remoteData,
+          userProfile: remoteProfile,
+          syncError: flushErr,
+        } = await pullCloudDataset(uid);
+        loadedCloudUidRef.current = uid;
+        setDataset(remoteData);
+        setUserProfile(remoteProfile);
+        if (remoteData.teamSettings) {
+          const cleanSettings = sanitizeTeamSettings({
+            ...remoteData.teamSettings,
+            programId: remoteProfile?.programId ?? remoteData.teamSettings.programId ?? 'cathedral',
+          });
+          setTeamSettings(cleanSettings);
+          saveTeamSettings(cleanSettings);
+        } else if (remoteProfile?.programId) {
+          setTeamSettings(loadTeamSettings(remoteProfile.programId));
+        }
+        if (remoteProfile) {
+          setVdotMode(remoteProfile.preferredVdotMode);
+          setCustomVdot(remoteProfile.customVdot);
+          if (remoteProfile.weatherOverride !== undefined) {
+            setUserWeatherOverride(remoteProfile.weatherOverride ?? null);
+            saveUserWeatherOverride(remoteProfile.weatherOverride ?? null);
+          }
+        }
+        setPendingOpsCount(loadSyncQueue().length);
+        setSyncError(flushErr);
+        setSyncStatus(flushErr ? 'error' : navigator.onLine ? 'synced' : 'offline');
+      } catch (err) {
+        setSyncStatus(navigator.onLine ? 'error' : 'offline');
+        setSyncError(formatSyncError(err, 'Unable to sync with cloud'));
+      } finally {
+        setProfileLoaded(true);
+        if (refreshUidRef.current === uid) {
+          refreshPromiseRef.current = null;
+          refreshUidRef.current = null;
         }
       }
-      setPendingOpsCount(loadSyncQueue().length);
-      setSyncStatus(navigator.onLine ? 'synced' : 'offline');
-    } catch (err) {
-      setSyncStatus(navigator.onLine ? 'error' : 'offline');
-      setSyncError(extractErrorMessage(err, 'Unable to sync with cloud'));
-    } finally {
-      setProfileLoaded(true);
-    }
+    })();
+
+    refreshPromiseRef.current = task;
+    refreshUidRef.current = uid;
+    return task;
   }, []);
 
   // Supabase auth listener
@@ -358,22 +391,32 @@ export default function App() {
       setSession(data.session ?? null);
       setAuthReady(true);
       if (data.session?.user) {
-        void refreshFromCloud(data.session.user.id);
+        if (loadedCloudUidRef.current !== data.session.user.id) {
+          void refreshFromCloud(data.session.user.id);
+        }
       } else {
         setProfileLoaded(true);
       }
     });
 
-    const { data: sub } = sb.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: sub } = sb.auth.onAuthStateChange((event, nextSession) => {
       setSession(nextSession ?? null);
       setAuthReady(true);
-      if (nextSession?.user) {
-        void refreshFromCloud(nextSession.user.id);
-      } else {
+      if (!nextSession?.user) {
+        loadedCloudUidRef.current = null;
         setUserProfile(null);
         setProfileLoaded(false);
         setSyncError(null);
+        return;
       }
+      if (event === 'TOKEN_REFRESHED') return;
+      if (
+        (event === 'SIGNED_IN' || event === 'INITIAL_SESSION') &&
+        loadedCloudUidRef.current === nextSession.user.id
+      ) {
+        return;
+      }
+      void refreshFromCloud(nextSession.user.id);
     });
 
     return () => sub.subscription.unsubscribe();
@@ -389,6 +432,7 @@ export default function App() {
       setSyncStatus('syncing');
       const res = await flushSyncQueue();
       setPendingOpsCount(res.remaining);
+      setSyncError(res.error);
       setSyncStatus(res.error ? 'error' : 'synced');
     };
     const handleOffline = () => setSyncStatus('offline');
@@ -529,6 +573,14 @@ export default function App() {
     [userProfile]
   );
 
+  const syncAfterQueue = useCallback(() => {
+    void flushSyncQueue().then((res) => {
+      setPendingOpsCount(res.remaining);
+      setSyncError(res.error);
+      setSyncStatus(res.error ? 'error' : navigator.onLine ? 'synced' : 'offline');
+    });
+  }, []);
+
   const handleSaveWorkoutLog = (savedLog: WorkoutLog) => {
     const stampedLog: WorkoutLog = {
       ...savedLog,
@@ -547,10 +599,7 @@ export default function App() {
     if (isSupabaseConfigured && session?.user) {
       const queue = enqueueSyncOp({ type: 'upsert_workout_log', payload: stampedLog });
       setPendingOpsCount(queue.length);
-      void flushSyncQueue().then((res) => {
-        setPendingOpsCount(res.remaining);
-        setSyncStatus(res.error ? 'error' : navigator.onLine ? 'synced' : 'offline');
-      });
+      syncAfterQueue();
     }
 
     showToast(exists ? 'Workout log updated' : 'Workout logged!');
@@ -576,17 +625,10 @@ export default function App() {
     if (isSupabaseConfigured && session?.user) {
       const queue = enqueueSyncOp({ type: 'acknowledge_injuries', payload: { logIds } });
       setPendingOpsCount(queue.length);
-      void flushSyncQueue().then((res) => setPendingOpsCount(res.remaining));
+      syncAfterQueue();
     }
 
     showToast(`Acknowledged ${logIds.length} alert${logIds.length === 1 ? '' : 's'}`);
-  };
-
-  const syncAfterQueue = () => {
-    void flushSyncQueue().then((res) => {
-      setPendingOpsCount(res.remaining);
-      setSyncStatus(res.error ? 'error' : navigator.onLine ? 'synced' : 'offline');
-    });
   };
 
   const handleSaveWorkout = (saved: Workout) => {
@@ -763,14 +805,16 @@ export default function App() {
   };
 
   const handleUpdateAthlete = (updated: Athlete) => {
-    const stamped: Athlete = {
+    const stamped = normalizeAthleteForState({
       ...updated,
       programId: updated.programId ?? activeProgramId,
-    };
-    const nextAthletes = dataset.athletes.map((a) => (a.id === stamped.id ? stamped : a));
-    const nextDataset: AppDataset = { ...dataset, athletes: nextAthletes };
-    setDataset(nextDataset);
-    persistLocalBundle(nextDataset);
+    });
+    setDataset((prev) => {
+      const nextAthletes = prev.athletes.map((a) => (a.id === stamped.id ? stamped : a));
+      const nextDataset: AppDataset = { ...prev, athletes: nextAthletes };
+      persistLocalBundle(nextDataset);
+      return nextDataset;
+    });
 
     if (isSupabaseConfigured && session?.user) {
       const queue = enqueueSyncOp({ type: 'update_athlete', payload: stamped });
@@ -782,17 +826,19 @@ export default function App() {
   };
 
   const handleAddAthlete = (created: Athlete) => {
-    const stamped: Athlete = {
+    const stamped = normalizeAthleteForState({
       ...created,
       programId: created.programId ?? activeProgramId,
-    };
-    const exists = dataset.athletes.some((a) => a.id === stamped.id);
-    const nextAthletes = exists
-      ? dataset.athletes.map((a) => (a.id === stamped.id ? stamped : a))
-      : [...dataset.athletes, stamped];
-    const nextDataset: AppDataset = { ...dataset, athletes: nextAthletes };
-    setDataset(nextDataset);
-    persistLocalBundle(nextDataset);
+    });
+    setDataset((prev) => {
+      const exists = prev.athletes.some((a) => a.id === stamped.id);
+      const nextAthletes = exists
+        ? prev.athletes.map((a) => (a.id === stamped.id ? stamped : a))
+        : [...prev.athletes, stamped];
+      const nextDataset: AppDataset = { ...prev, athletes: nextAthletes };
+      persistLocalBundle(nextDataset);
+      return nextDataset;
+    });
 
     if (isSupabaseConfigured && session?.user) {
       const queue = enqueueSyncOp({ type: 'upsert_athlete', payload: stamped });
@@ -901,7 +947,7 @@ export default function App() {
       };
       setUserProfile(nextProfile);
       persistLocalBundle(dataset, nextProfile);
-      enqueueSyncOp({
+      const queue = enqueueSyncOp({
         type: 'upsert_user_preferences',
         payload: {
           userId: userProfile.userId,
@@ -910,7 +956,8 @@ export default function App() {
           customVdot: nextCustom,
         },
       });
-      void flushSyncQueue().then((res) => setPendingOpsCount(res.remaining));
+      setPendingOpsCount(queue.length);
+      syncAfterQueue();
     }
   };
 
@@ -924,7 +971,7 @@ export default function App() {
       };
       setUserProfile(nextProfile);
       persistLocalBundle(dataset, nextProfile);
-      enqueueSyncOp({
+      const queue = enqueueSyncOp({
         type: 'upsert_user_preferences',
         payload: {
           userId: userProfile.userId,
@@ -934,7 +981,8 @@ export default function App() {
           weatherOverride: next,
         },
       });
-      void flushSyncQueue().then((res) => setPendingOpsCount(res.remaining));
+      setPendingOpsCount(queue.length);
+      syncAfterQueue();
     }
     showToast(next ? `Weather location set to ${next.label}` : 'Using coach default weather');
   };
@@ -1004,6 +1052,7 @@ export default function App() {
       await sb.auth.signOut();
     }
     clearLocalCacheAndQueue();
+    loadedCloudUidRef.current = null;
     setUserProfile(null);
     setSession(null);
     setPendingOpsCount(0);
@@ -1091,6 +1140,10 @@ export default function App() {
         userProfile={userProfile}
         teamSettings={teamSettings}
         onClaimSuccess={async () => {
+          saveSyncQueue([]);
+          setPendingOpsCount(0);
+          setSyncError(null);
+          loadedCloudUidRef.current = null;
           await refreshFromCloud(session.user.id);
         }}
         onSelectDemoMode={() => {}}
@@ -1176,9 +1229,11 @@ export default function App() {
                 {isSupabaseConfigured
                   ? syncStatus === 'offline'
                     ? 'Offline Mode'
-                    : pendingOpsCount > 0
-                      ? `${pendingOpsCount} pending sync`
-                      : 'Cloud Synced'
+                    : syncStatus === 'error'
+                      ? `Sync error (${pendingOpsCount} pending)`
+                      : pendingOpsCount > 0
+                        ? `${pendingOpsCount} pending sync`
+                        : 'Cloud Synced'
                   : 'Demo Mode (Fictional Data)'}
               </p>
             </div>
@@ -1303,6 +1358,58 @@ export default function App() {
             >
               Update Now
             </button>
+          </div>
+        )}
+
+        {isSupabaseConfigured && userProfile && syncError && (
+          <div className="rounded-xl border border-[var(--rose)]/40 bg-[var(--rose-soft)] text-[var(--rose)] px-4 py-3 flex flex-wrap items-center justify-between gap-2 shadow-xs">
+            <div className="flex items-start gap-2 min-w-0 flex-1">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <div className="text-xs min-w-0">
+                <p className="font-bold">
+                  Some changes haven&apos;t synced to the cloud yet
+                  {pendingOpsCount > 0 ? ` (${pendingOpsCount} pending)` : ''}.
+                </p>
+                <p className="opacity-90 break-words">{syncError}</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={async () => {
+                  setSyncStatus('syncing');
+                  const res = await flushSyncQueue();
+                  setPendingOpsCount(res.remaining);
+                  setSyncError(res.error);
+                  setSyncStatus(res.error ? 'error' : navigator.onLine ? 'synced' : 'offline');
+                  if (!res.error) showToast('Cloud sync caught up!');
+                }}
+                className="px-3 py-1.5 rounded-lg bg-[var(--rose)] text-white text-xs font-bold"
+              >
+                Retry Sync
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (
+                    !window.confirm(
+                      'Discard unsynced local changes and reload the latest cloud data?'
+                    )
+                  ) {
+                    return;
+                  }
+                  saveSyncQueue([]);
+                  setPendingOpsCount(0);
+                  setSyncError(null);
+                  if (session?.user) {
+                    void refreshFromCloud(session.user.id);
+                  }
+                }}
+                className="px-3 py-1.5 rounded-lg border border-[var(--rose)]/40 bg-[var(--bg-card)] text-[var(--rose)] text-xs font-semibold"
+              >
+                Discard Pending
+              </button>
+            </div>
           </div>
         )}
 

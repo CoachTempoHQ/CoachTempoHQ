@@ -71,6 +71,81 @@ function isMissingColumnError(err: unknown): boolean {
 
 export type SyncStatus = 'offline' | 'signed_out' | 'syncing' | 'synced' | 'error';
 
+export function formatSyncError(err: unknown, fallback = 'Cloud sync failed'): string {
+  if (err instanceof Error && err.message) return err.message;
+  if (err && typeof err === 'object') {
+    const obj = err as { code?: unknown; message?: unknown; details?: unknown; hint?: unknown };
+    const code = typeof obj.code === 'string' && obj.code.trim() ? `[${obj.code.trim()}] ` : '';
+    const msg = typeof obj.message === 'string' && obj.message.trim() ? obj.message.trim() : '';
+    const details =
+      typeof obj.details === 'string' && obj.details.trim() ? ` (${obj.details.trim()})` : '';
+    if (msg) return `${code}${msg}${details}`;
+    const hint = typeof obj.hint === 'string' && obj.hint.trim() ? obj.hint.trim() : '';
+    if (hint) return `${code}${hint}`;
+  }
+  return fallback;
+}
+
+function isNetworkLikeError(err: unknown): boolean {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+  const msg = formatSyncError(err, '').toLowerCase();
+  return (
+    err instanceof TypeError ||
+    msg.includes('failed to fetch') ||
+    msg.includes('networkerror') ||
+    msg.includes('load failed') ||
+    msg.includes('network request failed')
+  );
+}
+
+function sanitizeAthleteForCloud(a: Athlete): Athlete {
+  const validVdot =
+    a.manualVdot != null && Number.isFinite(a.manualVdot)
+      ? (() => {
+          const rounded = Math.round(a.manualVdot);
+          return rounded >= 30 && rounded <= 85 ? rounded : null;
+        })()
+      : null;
+  const validGrad =
+    a.gradYear != null && Number.isFinite(a.gradYear) ? Math.round(a.gradYear) : null;
+  return {
+    ...a,
+    manualVdot: validVdot,
+    gradYear: validGrad,
+  };
+}
+
+function getEntityKeyForOp(op: SyncOp): string | null {
+  switch (op.type) {
+    case 'upsert_athlete':
+    case 'update_athlete':
+      return `athlete:${op.payload.id}`;
+    case 'upsert_workout':
+      return `workout:${op.payload.id}`;
+    case 'upsert_event':
+      return `event:${op.payload.id}`;
+    case 'upsert_event_rsvp':
+      return `rsvp:${op.payload.eventId}:${op.payload.athleteId}`;
+    case 'upsert_workout_log':
+      return `log:${op.payload.id}`;
+    case 'delete_workout_log':
+    case 'save_coach_feedback':
+      return `log:${op.payload.logId}`;
+    case 'upsert_season':
+      return `season:${op.payload.id}`;
+    case 'upsert_invite_code':
+      return `invite:${op.payload.code}`;
+    case 'upsert_plan_template':
+      return `template:${op.payload.id}`;
+    case 'upsert_team_settings':
+      return `settings:${op.payload.programId ?? 'cathedral'}`;
+    case 'upsert_user_preferences':
+      return `prefs:${op.payload.userId}`;
+    default:
+      return null;
+  }
+}
+
 export function makeDailyLogId(athleteId: string, logDate: string): string {
   return `log-${athleteId}-${logDate}`;
 }
@@ -83,11 +158,35 @@ export function enqueueSyncOp(op: Omit<SyncOp, 'id' | 'enqueuedAt'>): SyncOp[] {
     enqueuedAt: new Date().toISOString(),
   } as SyncOp;
 
+  if (nextOp.type === 'update_athlete') {
+    const existingUpsertIdx = queue.findIndex(
+      (existing) =>
+        existing.type === 'upsert_athlete' && existing.payload.id === nextOp.payload.id
+    );
+    if (existingUpsertIdx !== -1) {
+      const existingUpsert = queue[existingUpsertIdx] as Extract<SyncOp, { type: 'upsert_athlete' }>;
+      const mergedQueue = queue.map((item, idx) =>
+        idx === existingUpsertIdx
+          ? {
+              ...existingUpsert,
+              enqueuedAt: nextOp.enqueuedAt,
+              payload: { ...existingUpsert.payload, ...nextOp.payload },
+            }
+          : item
+      );
+      saveSyncQueue(mergedQueue);
+      return mergedQueue;
+    }
+  }
+
   let filtered = queue.filter((existing) => {
     if (existing.type === 'upsert_workout_log' && nextOp.type === 'upsert_workout_log') {
       return existing.payload.id !== nextOp.payload.id;
     }
     if (existing.type === 'delete_workout_log' && nextOp.type === 'delete_workout_log') {
+      return existing.payload.logId !== nextOp.payload.logId;
+    }
+    if (existing.type === 'save_coach_feedback' && nextOp.type === 'save_coach_feedback') {
       return existing.payload.logId !== nextOp.payload.logId;
     }
     if (existing.type === 'upsert_user_preferences' && nextOp.type === 'upsert_user_preferences') {
@@ -109,6 +208,9 @@ export function enqueueSyncOp(op: Omit<SyncOp, 'id' | 'enqueuedAt'>): SyncOp[] {
       return existing.payload.id !== nextOp.payload.id;
     }
     if (existing.type === 'upsert_athlete' && nextOp.type === 'upsert_athlete') {
+      return existing.payload.id !== nextOp.payload.id;
+    }
+    if (existing.type === 'upsert_season' && nextOp.type === 'upsert_season') {
       return existing.payload.id !== nextOp.payload.id;
     }
     if (existing.type === 'upsert_plan_template' && nextOp.type === 'upsert_plan_template') {
@@ -384,7 +486,7 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
   }
 
   if (op.type === 'update_athlete') {
-    const a = op.payload;
+    const a = sanitizeAthleteForCloud(op.payload);
     const { error } = await sb
       .from('athletes')
       .update({
@@ -399,7 +501,7 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
   }
 
   if (op.type === 'upsert_athlete') {
-    const a = op.payload;
+    const a = sanitizeAthleteForCloud(op.payload);
     const baseAth = {
       id: a.id,
       first_name: a.firstName,
@@ -426,12 +528,16 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
       }
     }
     if (a.email?.trim()) {
-      await sb
-        .from('athlete_contacts')
-        .upsert(
-          { athlete_id: a.id, email: a.email.trim().toLowerCase() },
-          { onConflict: 'athlete_id' }
-        );
+      try {
+        await sb
+          .from('athlete_contacts')
+          .upsert(
+            { athlete_id: a.id, email: a.email.trim().toLowerCase() },
+            { onConflict: 'athlete_id' }
+          );
+      } catch {
+        // Best-effort contact link; do not fail athlete roster sync if email conflicts
+      }
     }
     return;
   }
@@ -562,50 +668,242 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
   }
 }
 
+function removeOpById(opId: string): void {
+  const current = loadSyncQueue();
+  const next = current.filter((item) => item.id !== opId);
+  if (next.length !== current.length) {
+    saveSyncQueue(next);
+  }
+}
+
+export function applyPendingOpsToDataset(dataset: AppDataset, queue: SyncOp[]): AppDataset {
+  if (queue.length === 0) return dataset;
+
+  let seasons = [...dataset.seasons];
+  let athletes = [...dataset.athletes];
+  let workouts = [...dataset.workouts];
+  let results = [...dataset.results];
+  let workoutLogs = [...dataset.workoutLogs];
+  let events = [...dataset.events];
+  let eventRsvps = [...dataset.eventRsvps];
+  let planTemplates = [...(dataset.planTemplates ?? [])];
+  let inviteCodes = [...(dataset.inviteCodes ?? [])];
+  let teamSettings = dataset.teamSettings;
+
+  for (const op of queue) {
+    if (op.type === 'upsert_athlete') {
+      const ath = sanitizeAthleteForCloud(op.payload);
+      const exists = athletes.some((a) => a.id === ath.id);
+      athletes = exists
+        ? athletes.map((a) => (a.id === ath.id ? ath : a))
+        : [...athletes, ath];
+      athletes.sort((a, b) => a.lastName.localeCompare(b.lastName));
+    } else if (op.type === 'update_athlete') {
+      const ath = sanitizeAthleteForCloud(op.payload);
+      const exists = athletes.some((a) => a.id === ath.id);
+      athletes = exists
+        ? athletes.map((a) => (a.id === ath.id ? { ...a, ...ath } : a))
+        : [...athletes, ath];
+    } else if (op.type === 'upsert_workout') {
+      const w = op.payload;
+      const exists = workouts.some((x) => x.id === w.id);
+      workouts = exists ? workouts.map((x) => (x.id === w.id ? w : x)) : [...workouts, w];
+      workouts.sort((a, b) => a.workoutDate.localeCompare(b.workoutDate));
+    } else if (op.type === 'upsert_event') {
+      const e = op.payload;
+      const exists = events.some((x) => x.id === e.id);
+      events = exists ? events.map((x) => (x.id === e.id ? e : x)) : [...events, e];
+      events.sort((a, b) => a.eventDate.localeCompare(b.eventDate));
+    } else if (op.type === 'upsert_event_rsvp') {
+      const r = op.payload;
+      const exists = eventRsvps.some(
+        (x) => x.eventId === r.eventId && x.athleteId === r.athleteId
+      );
+      eventRsvps = exists
+        ? eventRsvps.map((x) =>
+            x.eventId === r.eventId && x.athleteId === r.athleteId ? r : x
+          )
+        : [r, ...eventRsvps];
+    } else if (op.type === 'upsert_workout_log') {
+      const l = op.payload;
+      const exists = workoutLogs.some((x) => x.id === l.id);
+      workoutLogs = exists
+        ? workoutLogs.map((x) => (x.id === l.id ? l : x))
+        : [l, ...workoutLogs];
+    } else if (op.type === 'delete_workout_log') {
+      workoutLogs = workoutLogs.filter((x) => x.id !== op.payload.logId);
+    } else if (op.type === 'save_coach_feedback') {
+      workoutLogs = workoutLogs.map((x) =>
+        x.id === op.payload.logId
+          ? {
+              ...x,
+              coachFeedback: op.payload.coachFeedback,
+              coachFeedbackAt: op.payload.coachFeedbackAt,
+            }
+          : x
+      );
+    } else if (op.type === 'upsert_results_batch') {
+      const byId = new Map<string, RaceResult>();
+      for (const r of results) byId.set(r.id, r);
+      for (const r of op.payload) byId.set(r.id, r);
+      results = [...byId.values()].sort((a, b) => b.raceDate.localeCompare(a.raceDate));
+    } else if (op.type === 'upsert_plan_template') {
+      const t = op.payload;
+      const exists = planTemplates.some((x) => x.id === t.id);
+      planTemplates = exists
+        ? planTemplates.map((x) => (x.id === t.id ? t : x))
+        : [t, ...planTemplates];
+    } else if (op.type === 'upsert_invite_code') {
+      const c = op.payload;
+      const exists = inviteCodes.some((x) => x.code === c.code);
+      inviteCodes = exists
+        ? inviteCodes.map((x) => (x.code === c.code ? c : x))
+        : [c, ...inviteCodes];
+    } else if (op.type === 'upsert_season') {
+      const s = op.payload;
+      const progId = s.programId ?? 'cathedral';
+      const exists = seasons.some((x) => x.id === s.id);
+      const updated = seasons.map((x) => {
+        if ((x.programId ?? 'cathedral') !== progId) return x;
+        if (x.id === s.id) return s;
+        return s.isActive ? { ...x, isActive: false } : x;
+      });
+      seasons = exists ? updated : [s, ...updated];
+    } else if (op.type === 'upsert_team_settings') {
+      teamSettings = sanitizeTeamSettings(op.payload);
+    }
+  }
+
+  return {
+    ...dataset,
+    seasons,
+    athletes,
+    workouts,
+    results,
+    workoutLogs,
+    events,
+    eventRsvps,
+    planTemplates,
+    inviteCodes,
+    teamSettings,
+  };
+}
+
+let inFlightFlush: Promise<{
+  flushed: number;
+  remaining: number;
+  error: string | null;
+}> | null = null;
+let rerunFlushRequested = false;
+
+async function runFlushPass(): Promise<{
+  flushed: number;
+  remaining: number;
+  error: string | null;
+}> {
+  const initialQueue = loadSyncQueue();
+  if (initialQueue.length === 0) return { flushed: 0, remaining: 0, error: null };
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return { flushed: 0, remaining: initialQueue.length, error: null };
+  }
+
+  let flushed = 0;
+  let firstError: string | null = null;
+  const attemptedIds = new Set<string>();
+  const failedEntityIds = new Set<string>();
+
+  while (true) {
+    const queue = loadSyncQueue();
+    const nextOp = queue.find((item) => !attemptedIds.has(item.id));
+    if (!nextOp) break;
+
+    attemptedIds.add(nextOp.id);
+    const entityKey = getEntityKeyForOp(nextOp);
+    if (entityKey && failedEntityIds.has(entityKey)) {
+      continue;
+    }
+
+    try {
+      await applyOpToCloud(nextOp);
+      removeOpById(nextOp.id);
+      flushed++;
+    } catch (err) {
+      if (firstError === null) {
+        firstError = formatSyncError(err);
+      }
+      if (entityKey) {
+        failedEntityIds.add(entityKey);
+      }
+      if (isNetworkLikeError(err)) {
+        break;
+      }
+    }
+  }
+
+  if (flushed > 0) {
+    saveLastSyncedAt(new Date().toISOString());
+  }
+  return {
+    flushed,
+    remaining: loadSyncQueue().length,
+    error: firstError,
+  };
+}
+
 export async function flushSyncQueue(): Promise<{
   flushed: number;
   remaining: number;
   error: string | null;
 }> {
-  const queue = loadSyncQueue();
-  if (queue.length === 0) return { flushed: 0, remaining: 0, error: null };
-  if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    return { flushed: 0, remaining: queue.length, error: null };
+  if (inFlightFlush) {
+    rerunFlushRequested = true;
+    return inFlightFlush;
   }
 
-  let flushed = 0;
-  for (let i = 0; i < queue.length; i++) {
-    try {
-      await applyOpToCloud(queue[i]);
-      flushed++;
-    } catch (err) {
-      const remaining = queue.slice(i);
-      saveSyncQueue(remaining);
-      return {
-        flushed,
-        remaining: remaining.length,
-        error: err instanceof Error ? err.message : 'Cloud sync failed',
+  inFlightFlush = (async () => {
+    let totalFlushed = 0;
+    let lastResult = await runFlushPass();
+    totalFlushed += lastResult.flushed;
+
+    while (rerunFlushRequested) {
+      rerunFlushRequested = false;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) break;
+      const followUp = await runFlushPass();
+      totalFlushed += followUp.flushed;
+      lastResult = {
+        flushed: totalFlushed,
+        remaining: followUp.remaining,
+        error: followUp.error ?? lastResult.error,
       };
     }
-  }
 
-  saveSyncQueue([]);
-  saveLastSyncedAt(new Date().toISOString());
-  return { flushed, remaining: 0, error: null };
+    return {
+      flushed: totalFlushed,
+      remaining: lastResult.remaining,
+      error: lastResult.error,
+    };
+  })();
+
+  try {
+    return await inFlightFlush;
+  } finally {
+    inFlightFlush = null;
+  }
 }
 
 export async function pullCloudDataset(userId: string): Promise<{
   dataset: AppDataset;
   userProfile: UserProfile | null;
+  syncError: string | null;
 }> {
   const sb = getSupabaseClient();
   if (!sb) {
     const cached = loadCachedBundle();
-    if (cached) return { dataset: cached.dataset, userProfile: cached.userProfile };
+    if (cached) return { dataset: cached.dataset, userProfile: cached.userProfile, syncError: null };
     throw new Error('Supabase not configured');
   }
 
-  await flushSyncQueue();
+  const flushRes = await flushSyncQueue();
 
   const [
     profileRes,
@@ -928,7 +1226,7 @@ export async function pullCloudDataset(userId: string): Promise<{
     saveTeamSettings(teamSettings);
   }
 
-  const dataset: AppDataset = {
+  const serverDataset: AppDataset = {
     seasons,
     coaches,
     athletes,
@@ -944,10 +1242,16 @@ export async function pullCloudDataset(userId: string): Promise<{
     teamSettings,
   };
 
+  const pendingQueue = loadSyncQueue();
+  const dataset =
+    pendingQueue.length > 0
+      ? applyPendingOpsToDataset(serverDataset, pendingQueue)
+      : serverDataset;
+
   saveCachedBundle({ dataset, userProfile, savedAt: new Date().toISOString() });
   saveLastSyncedAt(new Date().toISOString());
 
-  return { dataset, userProfile };
+  return { dataset, userProfile, syncError: flushRes.error };
 }
 
 export async function fetchAdminProgramSummaries(): Promise<AdminProgramSummary[]> {
