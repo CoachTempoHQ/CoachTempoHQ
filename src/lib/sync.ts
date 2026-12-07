@@ -1,7 +1,6 @@
 import { DEFAULT_ROUTINES } from '../data/routines';
 import { VDOT_TABLE } from '../data/vdotTable';
 import type {
-  AdminProgramSummary,
   AnyTrainingGroup,
   AppDataset,
   Athlete,
@@ -964,6 +963,9 @@ export async function pullCloudDataset(userId: string): Promise<{
         weatherOverride: sanitizeWeatherLocation(
           pRow.weather_override as Partial<WeatherLocationPreference> | null | undefined
         ),
+        isSuspended: Boolean(pRow.is_suspended),
+        suspendedAt: typeof pRow.suspended_at === 'string' ? pRow.suspended_at : null,
+        suspendedReason: typeof pRow.suspended_reason === 'string' ? pRow.suspended_reason : '',
       }
     : null;
 
@@ -1221,6 +1223,8 @@ export async function pullCloudDataset(userId: string): Promise<{
       weather_lon?: number | null;
       practice_locations?: string[] | null;
       practice_times?: string[] | null;
+      is_suspended?: boolean;
+      suspended_reason?: string;
       updated_at?: string;
     };
     teamSettings = sanitizeTeamSettings({
@@ -1239,6 +1243,8 @@ export async function pullCloudDataset(userId: string): Promise<{
       weatherLon: sRow.weather_lon != null ? Number(sRow.weather_lon) : undefined,
       practiceLocations: Array.isArray(sRow.practice_locations) ? sRow.practice_locations : undefined,
       practiceTimes: Array.isArray(sRow.practice_times) ? sRow.practice_times : undefined,
+      isSuspended: Boolean(sRow.is_suspended),
+      suspendedReason: typeof sRow.suspended_reason === 'string' ? sRow.suspended_reason : '',
       updatedAt: sRow.updated_at,
     });
     saveTeamSettings(teamSettings);
@@ -1270,16 +1276,4 @@ export async function pullCloudDataset(userId: string): Promise<{
   saveLastSyncedAt(new Date().toISOString());
 
   return { dataset, userProfile, syncError: flushRes.error };
-}
-
-export async function fetchAdminProgramSummaries(): Promise<AdminProgramSummary[]> {
-  const sb = getSupabaseClient();
-  if (!sb) return [];
-  try {
-    const { data, error } = await sb.rpc('admin_list_programs');
-    if (error || !Array.isArray(data)) return [];
-    return data as AdminProgramSummary[];
-  } catch {
-    return [];
-  }
 }

@@ -27,17 +27,115 @@ export interface TeamSettings {
   weatherLon?: number | null;
   practiceLocations?: string[];
   practiceTimes?: string[];
+  isSuspended?: boolean;
+  suspendedAt?: string | null;
+  suspendedReason?: string;
   updatedAt?: string;
 }
 
 export interface AdminProgramSummary {
   programId: string;
   teamName: string;
+  teamSubtitle?: string;
   coachingMode: CoachingMode;
+  primaryColor?: string;
+  accentColor?: string;
+  weatherLabel?: string;
+  isSuspended?: boolean;
+  suspendedAt?: string | null;
+  suspendedReason?: string;
   coachCount: number;
   athleteCount: number;
+  userCount?: number;
   workoutCount: number;
+  logCount?: number;
+  inviteCount?: number;
+  lastActivityAt?: string;
   updatedAt: string;
+}
+
+export interface AdminTenantAccount {
+  userId: string;
+  email: string;
+  displayName: string;
+  role: UserRole;
+  athleteId: string | null;
+  coachId: string | null;
+  isSuspended: boolean;
+  suspendedAt: string | null;
+  suspendedReason: string;
+  createdAt: string;
+  updatedAt: string;
+  lastSignInAt: string | null;
+}
+
+export interface AdminTenantDetail {
+  program: {
+    programId: string;
+    teamName: string;
+    teamSubtitle: string;
+    coachingMode: CoachingMode;
+    primaryColor: string;
+    accentColor: string;
+    weatherLabel: string;
+    isSuspended: boolean;
+    suspendedAt: string | null;
+    suspendedReason: string;
+    trainingBands: TrainingBand[];
+    updatedAt: string;
+  };
+  stats: {
+    coachCount: number;
+    activeAthleteCount: number;
+    inactiveAthleteCount: number;
+    userCount: number;
+    seasonCount: number;
+    workoutCount: number;
+    logCount: number;
+    resultCount: number;
+    eventCount: number;
+    activeInviteCount: number;
+  };
+  accounts: AdminTenantAccount[];
+  coaches: Array<{
+    id: string;
+    displayName: string;
+    email: string;
+    roleTitle: string;
+    isActive: boolean;
+  }>;
+  seasons: Array<{
+    id: string;
+    name: string;
+    sport: SeasonSport;
+    startDate: string;
+    endDate: string;
+    isActive: boolean;
+  }>;
+  inviteCodes: Array<{
+    code: string;
+    targetRole: 'athlete' | 'coach' | 'program_owner';
+    usesCount: number;
+    maxUses: number | null;
+    isActive: boolean;
+    createdAt: string;
+  }>;
+  recentWorkouts: Array<{
+    id: string;
+    workoutDate: string;
+    workoutCategory: string;
+    phase: string;
+    location: string;
+    updatedAt: string;
+  }>;
+  recentLogs: Array<{
+    id: string;
+    logDate: string;
+    completionStatus: string;
+    injuryFlag: string;
+    actualMiles: number | null;
+    updatedAt: string;
+  }>;
 }
 
 export type SeasonSport = 'XC' | 'Track';
@@ -147,6 +245,9 @@ export interface UserProfile {
   preferredVdotMode: VdotPreferenceMode;
   customVdot: number | null;
   weatherOverride?: WeatherLocationPreference | null;
+  isSuspended?: boolean;
+  suspendedAt?: string | null;
+  suspendedReason?: string;
 }
 
 export interface VdotEntry {

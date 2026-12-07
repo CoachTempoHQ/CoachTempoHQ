@@ -57,6 +57,7 @@ interface SettingsViewProps {
   seasons?: Season[];
   canEditTeamSettings: boolean;
   isAdmin?: boolean;
+  currentUserId?: string | null;
   userWeatherOverride?: WeatherLocationPreference | null;
   activeWeatherLabel?: string;
   activeWeatherSource?: WeatherTargetSource;
@@ -95,6 +96,7 @@ export function SettingsView({
   seasons = [],
   canEditTeamSettings,
   isAdmin = false,
+  currentUserId = null,
   userWeatherOverride = null,
   activeWeatherLabel = '',
   activeWeatherSource = 'none',
@@ -1312,7 +1314,12 @@ export function SettingsView({
         />
       )}
 
-      {isAdmin && <AdminProgramsPanel />}
+      {isAdmin && (
+        <AdminProgramsPanel
+          currentProgramId={settings.programId ?? null}
+          currentUserId={currentUserId}
+        />
+      )}
     </div>
   );
 }
