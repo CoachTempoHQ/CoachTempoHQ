@@ -2,6 +2,7 @@ import type {
   AnnouncementRead,
   AppDataset,
   Athlete,
+  Coach,
   EventRsvp,
   PlanTemplate,
   RaceResult,
@@ -147,6 +148,12 @@ export type SyncOp =
       enqueuedAt: string;
       type: 'upsert_announcement_read';
       payload: AnnouncementRead;
+    }
+  | {
+      id: string;
+      enqueuedAt: string;
+      type: 'upsert_coach';
+      payload: Coach;
     };
 
 export interface CachedBundle {

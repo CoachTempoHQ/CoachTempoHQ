@@ -18,8 +18,10 @@ import {
 import type {
   AnnouncementRead,
   Athlete,
+  Coach,
   CoachingMode,
   PlanTemplate,
+  ProgramMemberProfile,
   RaceResult,
   Routine,
   Season,
@@ -56,6 +58,9 @@ interface CoachViewProps {
   season: Season | null;
   seasons: Season[];
   athletes: Athlete[];
+  coaches?: Coach[];
+  memberProfiles?: ProgramMemberProfile[];
+  currentUserId?: string | null;
   workouts: Workout[];
   allWorkouts: Workout[];
   routines: Routine[];
@@ -86,6 +91,13 @@ interface CoachViewProps {
   onSaveResults: (batch: RaceResult[]) => void;
   onUpdateAthlete: (athlete: Athlete) => void;
   onAddAthlete?: (athlete: Athlete) => void;
+  onSaveCoach?: (coach: Coach) => void;
+  onPromoteAthleteToCoach?: (
+    athlete: Athlete,
+    roleTitle: string,
+    email: string
+  ) => Promise<void> | void;
+  onDemoteCoachToAthlete?: (coach: Coach) => Promise<void> | void;
   onSaveInviteCode: (invite: TeamInviteCode) => void;
   onSaveAnnouncement?: (announcement: TeamAnnouncement) => void;
   onDeleteAnnouncement?: (announcementId: string) => void;
@@ -95,6 +107,9 @@ export function CoachView({
   season,
   seasons,
   athletes,
+  coaches = [],
+  memberProfiles = [],
+  currentUserId = null,
   workouts,
   allWorkouts,
   routines,
@@ -125,6 +140,9 @@ export function CoachView({
   onSaveResults,
   onUpdateAthlete,
   onAddAthlete,
+  onSaveCoach,
+  onPromoteAthleteToCoach,
+  onDemoteCoachToAthlete,
   onSaveInviteCode,
   onSaveAnnouncement,
   onDeleteAnnouncement,
@@ -654,6 +672,9 @@ export function CoachView({
       {subtab === 'roster' && (
         <RosterManagerPanel
           athletes={athletes}
+          coaches={coaches}
+          memberProfiles={memberProfiles}
+          currentUserId={currentUserId}
           results={results}
           inviteCodes={inviteCodes}
           activeSeasonId={activeSeasonId}
@@ -663,6 +684,9 @@ export function CoachView({
           isAdmin={isAdmin}
           onUpdateAthlete={onUpdateAthlete}
           onAddAthlete={onAddAthlete}
+          onSaveCoach={onSaveCoach}
+          onPromoteAthleteToCoach={onPromoteAthleteToCoach}
+          onDemoteCoachToAthlete={onDemoteCoachToAthlete}
           onSaveInviteCode={onSaveInviteCode}
         />
       )}

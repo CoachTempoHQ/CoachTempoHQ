@@ -507,6 +507,16 @@ export interface AnnouncementRead {
   dismissedAt: string | null;
 }
 
+export interface ProgramMemberProfile {
+  userId: string;
+  email: string;
+  role: UserRole;
+  programId?: string | null;
+  athleteId: string | null;
+  coachId: string | null;
+  displayName: string;
+}
+
 export interface AppDataset {
   seasons: Season[];
   coaches: Coach[];
@@ -522,5 +532,6 @@ export interface AppDataset {
   inviteCodes: TeamInviteCode[];
   announcements?: TeamAnnouncement[];
   announcementReads?: AnnouncementRead[];
+  memberProfiles?: ProgramMemberProfile[];
   teamSettings?: TeamSettings;
 }

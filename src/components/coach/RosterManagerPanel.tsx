@@ -11,13 +11,17 @@ import {
   Mail,
   Plus,
   Search,
+  ShieldCheck,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
 import type {
   Athlete,
+  Coach,
   CoachingMode,
   PostseasonGroup,
+  ProgramMemberProfile,
   RaceResult,
   TeamInviteCode,
   TrainingBand,
@@ -41,14 +45,19 @@ import {
   getBandToggleProps,
 } from '../../lib/groupColors';
 import {
+  buildBulkInviteEmailDraft,
   buildInviteEmailDraft,
   buildInviteUrl,
   generatePersonalInviteCode,
+  getUnregisteredAthletes,
 } from '../../lib/invites';
 import { DEFAULT_TRAINING_BANDS } from '../../lib/teamSettings';
 
 interface RosterManagerPanelProps {
   athletes: Athlete[];
+  coaches?: Coach[];
+  memberProfiles?: ProgramMemberProfile[];
+  currentUserId?: string | null;
   results: RaceResult[];
   inviteCodes: TeamInviteCode[];
   activeSeasonId: string | null;
@@ -58,6 +67,13 @@ interface RosterManagerPanelProps {
   isAdmin?: boolean;
   onUpdateAthlete: (athlete: Athlete) => void;
   onAddAthlete?: (athlete: Athlete) => void;
+  onSaveCoach?: (coach: Coach) => void;
+  onPromoteAthleteToCoach?: (
+    athlete: Athlete,
+    roleTitle: string,
+    email: string
+  ) => Promise<void> | void;
+  onDemoteCoachToAthlete?: (coach: Coach) => Promise<void> | void;
   onSaveInviteCode: (invite: TeamInviteCode) => void;
 }
 
@@ -126,6 +142,9 @@ function ManualVdotInput({
 
 export function RosterManagerPanel({
   athletes,
+  coaches = [],
+  memberProfiles = [],
+  currentUserId = null,
   results,
   inviteCodes,
   activeSeasonId,
@@ -135,6 +154,9 @@ export function RosterManagerPanel({
   isAdmin = false,
   onUpdateAthlete,
   onAddAthlete,
+  onSaveCoach,
+  onPromoteAthleteToCoach,
+  onDemoteCoachToAthlete,
   onSaveInviteCode,
 }: RosterManagerPanelProps) {
   const isAdult = coachingMode === 'adult';
@@ -159,6 +181,22 @@ export function RosterManagerPanel({
   const [newGradYear, setNewGradYear] = useState('');
   const [newBandId, setNewBandId] = useState<string>(() => trainingBands[0]?.id ?? 'Blue');
   const [newManualVdot, setNewManualVdot] = useState('');
+
+  // Coaching Staff management state
+  const [showInactiveCoaches, setShowInactiveCoaches] = useState(false);
+  const [showAddCoach, setShowAddCoach] = useState(false);
+  const [coachFirst, setCoachFirst] = useState('');
+  const [coachLast, setCoachLast] = useState('');
+  const [coachEmail, setCoachEmail] = useState('');
+  const [coachRoleTitle, setCoachRoleTitle] = useState('Assistant Coach');
+  const [promoteModal, setPromoteModal] = useState<{
+    athlete: Athlete;
+    roleTitle: string;
+    email: string;
+  } | null>(null);
+  const [demoteTarget, setDemoteTarget] = useState<Coach | null>(null);
+  const [roleBusy, setRoleBusy] = useState(false);
+
   const [inviteModal, setInviteModal] = useState<{
     code: string;
     targetRole: 'athlete' | 'coach' | 'program_owner';
@@ -166,6 +204,7 @@ export function RosterManagerPanel({
     recipientEmail: string;
     isPersonal: boolean;
   } | null>(null);
+  const [bulkInviteCode, setBulkInviteCode] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const visibleColumns = useMemo(
@@ -256,14 +295,165 @@ export function RosterManagerPanel({
     return map;
   }, [athletes]);
 
-  const handleCopyInviteLink = async (code: string, key = code) => {
-    const url = buildInviteUrl(code);
+  const unregisteredSummary = useMemo(
+    () => getUnregisteredAthletes(athletes, memberProfiles),
+    [athletes, memberProfiles]
+  );
+
+  const registeredCoachIds = useMemo(() => {
+    const ids = new Set<string>();
+    const adminOrSelfCoachIds = new Set<string>();
+    const emailSet = new Set<string>();
+    for (const p of memberProfiles) {
+      if (p.coachId) {
+        ids.add(p.coachId);
+        if (p.role === 'admin' || (currentUserId && p.userId === currentUserId)) {
+          adminOrSelfCoachIds.add(p.coachId);
+        }
+      }
+      if ((p.role === 'coach' || p.role === 'admin') && p.email) {
+        emailSet.add(p.email.trim().toLowerCase());
+      }
+    }
+    return { ids, adminOrSelfCoachIds, emailSet };
+  }, [memberProfiles, currentUserId]);
+
+  const visibleCoaches = useMemo(() => {
+    return [...coaches]
+      .filter((c) => showInactiveCoaches || c.isActive)
+      .sort((a, b) => {
+        if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
+        return a.lastName.localeCompare(b.lastName);
+      });
+  }, [coaches, showInactiveCoaches]);
+
+  const ensureTeamAthleteInviteCode = (): string => {
+    const existing =
+      inviteCodes.find((c) => c.isActive && c.targetRole === 'athlete' && !c.targetAthleteId) ??
+      inviteCodes.find((c) => c.isActive && c.targetRole === 'athlete');
+    if (existing) return existing.code;
+
+    const prefixRaw = teamName.replace(/[^a-zA-Z]/g, '').toUpperCase();
+    const prefix = prefixRaw.length >= 2 ? prefixRaw.slice(0, 5) : 'TEAM';
+    const existingSet = new Set(inviteCodes.map((c) => c.code.toUpperCase()));
+    let generated = `${prefix}-JOIN-26`;
+    let n = 2;
+    while (existingSet.has(generated)) {
+      generated = `${prefix}-JOIN-${n}`;
+      n++;
+    }
+    onSaveInviteCode({
+      code: generated,
+      targetRole: 'athlete',
+      targetAthleteId: null,
+      seasonId: activeSeasonId,
+      maxUses: null,
+      usesCount: 0,
+      expiresAt: null,
+      isActive: true,
+    });
+    return generated;
+  };
+
+  const ensureCoachInviteCode = (): string => {
+    const existing = inviteCodes.find((c) => c.isActive && c.targetRole === 'coach');
+    if (existing) return existing.code;
+
+    const existingSet = new Set(inviteCodes.map((c) => c.code.toUpperCase()));
+    let generated = 'STAFF-COACH-26';
+    let n = 2;
+    while (existingSet.has(generated)) {
+      generated = `STAFF-COACH-${n}`;
+      n++;
+    }
+    onSaveInviteCode({
+      code: generated,
+      targetRole: 'coach',
+      targetAthleteId: null,
+      seasonId: activeSeasonId,
+      maxUses: null,
+      usesCount: 0,
+      expiresAt: null,
+      isActive: true,
+    });
+    return generated;
+  };
+
+  const handleCopyText = async (text: string, key: string, promptLabel: string) => {
     try {
-      await navigator.clipboard.writeText(url);
+      await navigator.clipboard.writeText(text);
       setCopiedKey(key);
       setTimeout(() => setCopiedKey((cur) => (cur === key ? null : cur)), 2000);
     } catch {
-      window.prompt('Copy Invite Link:', url);
+      window.prompt(promptLabel, text);
+    }
+  };
+
+  const handleCopyInviteLink = async (code: string, key = code) => {
+    await handleCopyText(buildInviteUrl(code), key, 'Copy Invite Link:');
+  };
+
+  const openCoachEmailInvite = (coach: Coach) => {
+    const code = ensureCoachInviteCode();
+    const cleanEmail =
+      coach.email && !coach.email.endsWith('@local.coach') ? coach.email : '';
+    setInviteModal({
+      code,
+      targetRole: 'coach',
+      recipientName: coach.displayName,
+      recipientEmail: cleanEmail,
+      isPersonal: false,
+    });
+  };
+
+  const handleCreateCoach = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onSaveCoach) return;
+    const firstName = coachFirst.trim();
+    const lastName = coachLast.trim();
+    if (!firstName || !lastName) return;
+    const cleanEmail = coachEmail.trim().toLowerCase();
+    const id = `COACH-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+    onSaveCoach({
+      id,
+      firstName,
+      lastName,
+      displayName: `${firstName} ${lastName}`,
+      email: cleanEmail || `coach-${id.toLowerCase()}@local.coach`,
+      roleTitle: coachRoleTitle.trim() || 'Assistant Coach',
+      isActive: true,
+    });
+    setCoachFirst('');
+    setCoachLast('');
+    setCoachEmail('');
+    setCoachRoleTitle('Assistant Coach');
+    setShowAddCoach(false);
+  };
+
+  const handleConfirmPromoteAthlete = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!promoteModal || !onPromoteAthleteToCoach) return;
+    setRoleBusy(true);
+    try {
+      await onPromoteAthleteToCoach(
+        promoteModal.athlete,
+        promoteModal.roleTitle,
+        promoteModal.email
+      );
+      setPromoteModal(null);
+    } finally {
+      setRoleBusy(false);
+    }
+  };
+
+  const handleConfirmDemoteCoach = async () => {
+    if (!demoteTarget || !onDemoteCoachToAthlete) return;
+    setRoleBusy(true);
+    try {
+      await onDemoteCoachToAthlete(demoteTarget);
+      setDemoteTarget(null);
+    } finally {
+      setRoleBusy(false);
     }
   };
 
@@ -315,35 +505,24 @@ export function RosterManagerPanel({
   };
 
   const handleQuickTeamEmailInvite = () => {
-    const activeAthleteCode =
-      inviteCodes.find((c) => c.isActive && c.targetRole === 'athlete' && !c.targetAthleteId) ??
-      inviteCodes.find((c) => c.isActive && c.targetRole === 'athlete');
-    if (activeAthleteCode) {
-      openCodeEmailInvite(activeAthleteCode);
-      return;
+    const code = ensureTeamAthleteInviteCode();
+    const match = inviteCodes.find((c) => c.code === code);
+    if (match) {
+      openCodeEmailInvite(match);
+    } else {
+      setInviteModal({
+        code,
+        targetRole: 'athlete',
+        recipientName: '',
+        recipientEmail: '',
+        isPersonal: false,
+      });
     }
+  };
 
-    const prefixRaw = teamName.replace(/[^a-zA-Z]/g, '').toUpperCase();
-    const prefix = prefixRaw.length >= 2 ? prefixRaw.slice(0, 5) : 'TEAM';
-    const existingSet = new Set(inviteCodes.map((c) => c.code.toUpperCase()));
-    let generated = `${prefix}-JOIN-26`;
-    let n = 2;
-    while (existingSet.has(generated)) {
-      generated = `${prefix}-JOIN-${n}`;
-      n++;
-    }
-    const created: TeamInviteCode = {
-      code: generated,
-      targetRole: 'athlete',
-      targetAthleteId: null,
-      seasonId: activeSeasonId,
-      maxUses: null,
-      usesCount: 0,
-      expiresAt: null,
-      isActive: true,
-    };
-    onSaveInviteCode(created);
-    openCodeEmailInvite(created);
+  const handleOpenBulkEmailUnregistered = () => {
+    const code = ensureTeamAthleteInviteCode();
+    setBulkInviteCode(code);
   };
 
   const handleCreateCode = (e: React.FormEvent) => {
@@ -406,16 +585,31 @@ export function RosterManagerPanel({
   const renderRow = ({ athlete, vdot }: RosterRow) => {
     const gradShort = !isAdult && athlete.gradYear ? `'${String(athlete.gradYear).slice(-2)}` : null;
     const metaParts = [athlete.gender !== 'X' ? athlete.gender : null, gradShort].filter(Boolean);
+    const hasAccount =
+      memberProfiles.length > 0 && unregisteredSummary.registeredIds.has(athlete.id);
 
     return (
       <tr key={athlete.id} className="hover:bg-[var(--bg-surface)]/40 transition-colors">
         <td className="py-2 pr-2 whitespace-nowrap">
-          <span className="font-semibold text-[var(--text-primary)]">{athlete.displayName}</span>
-          {metaParts.length > 0 && (
-            <span className="ml-1.5 text-[10px] font-medium text-[var(--text-muted)] tabular-nums">
-              {metaParts.join(' • ')}
-            </span>
-          )}
+          <div className="flex items-center gap-1.5">
+            <span className="font-semibold text-[var(--text-primary)]">{athlete.displayName}</span>
+            {metaParts.length > 0 && (
+              <span className="text-[10px] font-medium text-[var(--text-muted)] tabular-nums">
+                {metaParts.join(' • ')}
+              </span>
+            )}
+            {memberProfiles.length > 0 && athlete.isActive && (
+              <span
+                className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full ${
+                  hasAccount
+                    ? 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
+                    : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
+                }`}
+              >
+                {hasAccount ? 'Signed In' : 'Unregistered'}
+              </span>
+            )}
+          </div>
         </td>
 
         <td className="py-2 pr-2">
@@ -521,6 +715,24 @@ export function RosterManagerPanel({
               >
                 <Mail className="w-3 h-3 text-[var(--brand-accent)]" />
                 Invite
+              </button>
+            )}
+            {athlete.isActive && onPromoteAthleteToCoach && (
+              <button
+                type="button"
+                onClick={() =>
+                  setPromoteModal({
+                    athlete,
+                    roleTitle: 'Assistant Coach',
+                    email: athlete.email ?? '',
+                  })
+                }
+                title={`Move ${athlete.displayName} to Coaching Staff`}
+                aria-label={`Make ${athlete.displayName} a coach`}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-[11px] font-semibold text-[var(--text-secondary)] transition"
+              >
+                <ShieldCheck className="w-3 h-3 text-[var(--brand-accent)]" />
+                Make Coach
               </button>
             )}
           </div>
@@ -656,10 +868,195 @@ export function RosterManagerPanel({
         </div>
       </section>
 
-      {/* Roster Group & Override Editor */}
+      {/* Coaching Staff Roster */}
       <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-[var(--brand-accent)]" />
+            <h3 className="text-sm font-bold uppercase tracking-wide">
+              Coaching Staff ({visibleCoaches.length})
+            </h3>
+            {onSaveCoach && (
+              <button
+                type="button"
+                onClick={() => setShowAddCoach((v) => !v)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold"
+              >
+                <UserPlus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                Add Coach
+              </button>
+            )}
+          </div>
+
+          <label className="text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={showInactiveCoaches}
+              onChange={(e) => setShowInactiveCoaches(e.target.checked)}
+            />
+            Show Inactive
+          </label>
+        </div>
+
+        {showAddCoach && onSaveCoach && (
+          <form
+            onSubmit={handleCreateCoach}
+            className="rounded-xl border border-[var(--brand-accent)]/40 bg-[var(--bg-input)] p-3 grid grid-cols-2 sm:grid-cols-5 gap-2 items-end"
+          >
+            <input
+              type="text"
+              required
+              value={coachFirst}
+              onChange={(e) => setCoachFirst(e.target.value)}
+              placeholder="First name"
+              className="px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs"
+            />
+            <input
+              type="text"
+              required
+              value={coachLast}
+              onChange={(e) => setCoachLast(e.target.value)}
+              placeholder="Last name"
+              className="px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs"
+            />
+            <input
+              type="email"
+              value={coachEmail}
+              onChange={(e) => setCoachEmail(e.target.value)}
+              placeholder="Coach email (auto-link)"
+              className="col-span-2 sm:col-span-1 px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs"
+            />
+            <input
+              type="text"
+              value={coachRoleTitle}
+              onChange={(e) => setCoachRoleTitle(e.target.value)}
+              placeholder="Title (e.g. Assistant Coach)"
+              className="px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs"
+            />
+            <button
+              type="submit"
+              className="px-3 py-1.5 rounded-lg bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold"
+            >
+              Save Coach
+            </button>
+          </form>
+        )}
+
+        {visibleCoaches.length === 0 ? (
+          <p className="text-xs text-[var(--text-muted)]">
+            No coaching staff entries yet. Use &ldquo;Add Coach&rdquo; above or promote someone from the athlete roster below.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-[var(--border-subtle)] text-[var(--text-muted)] uppercase">
+                  <th className="py-2 pr-2">Coach</th>
+                  <th className="py-2 pr-2">Role Title</th>
+                  <th className="py-2 pr-2">Email</th>
+                  <th className="py-2 pr-2">Account</th>
+                  <th className="py-2">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border-subtle)]">
+                {visibleCoaches.map((c) => {
+                  const cleanEmail =
+                    c.email && !c.email.endsWith('@local.coach') ? c.email.trim() : '';
+                  const isSignedIn =
+                    registeredCoachIds.ids.has(c.id) ||
+                    (cleanEmail !== '' && registeredCoachIds.emailSet.has(cleanEmail.toLowerCase()));
+                  const isProtectedCoach = registeredCoachIds.adminOrSelfCoachIds.has(c.id);
+                  return (
+                    <tr key={c.id} className="hover:bg-[var(--bg-surface)]/40">
+                      <td className="py-2 pr-2 font-semibold text-[var(--text-primary)] whitespace-nowrap">
+                        {c.displayName}
+                      </td>
+                      <td className="py-2 pr-2 text-[var(--text-secondary)]">
+                        {onSaveCoach ? (
+                          <input
+                            type="text"
+                            defaultValue={c.roleTitle}
+                            aria-label={`${c.displayName} role title`}
+                            onBlur={(e) => {
+                              const next = e.target.value.trim();
+                              if (next && next !== c.roleTitle) {
+                                onSaveCoach({ ...c, roleTitle: next });
+                              }
+                            }}
+                            className="w-36 px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs"
+                          />
+                        ) : (
+                          c.roleTitle
+                        )}
+                      </td>
+                      <td className="py-2 pr-2 text-[var(--text-muted)]">
+                        {cleanEmail || 'Not set'}
+                      </td>
+                      <td className="py-2 pr-2">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                            isSignedIn
+                              ? 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
+                              : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
+                          }`}
+                        >
+                          {isSignedIn ? 'Signed In' : 'Not Signed In'}
+                        </span>
+                      </td>
+                      <td className="py-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {onSaveCoach && !isProtectedCoach && (
+                            <button
+                              type="button"
+                              onClick={() => onSaveCoach({ ...c, isActive: !c.isActive })}
+                              className={`px-2.5 py-1 rounded-full font-semibold ${
+                                c.isActive
+                                  ? 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
+                                  : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
+                              }`}
+                            >
+                              {c.isActive ? 'Active' : 'Inactive'}
+                            </button>
+                          )}
+                          {isProtectedCoach && (
+                            <span className="px-2 py-0.5 rounded-full bg-[var(--gold-soft)] text-[10px] font-bold">
+                              Active (You)
+                            </span>
+                          )}
+                          {c.isActive && !isSignedIn && (
+                            <button
+                              type="button"
+                              onClick={() => openCoachEmailInvite(c)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-[11px] font-semibold"
+                            >
+                              <Mail className="w-3 h-3 text-[var(--brand-accent)]" />
+                              Invite
+                            </button>
+                          )}
+                          {c.isActive && !isProtectedCoach && onDemoteCoachToAthlete && (
+                            <button
+                              type="button"
+                              onClick={() => setDemoteTarget(c)}
+                              className="px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-[11px] font-semibold text-[var(--text-secondary)]"
+                            >
+                              Move to {isAdult ? 'Runner' : 'Athlete'}
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* Roster Group & Override Editor */}
+      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Users className="w-4 h-4 text-[var(--brand-accent)]" />
             <h3 className="text-sm font-bold uppercase tracking-wide">
               {isAdult ? 'Client Roster' : 'Roster Manager'} ({rows.length})
@@ -674,6 +1071,21 @@ export function RosterManagerPanel({
                 {isAdult ? 'Add Runner' : 'Add Athlete'}
               </button>
             )}
+            <button
+              type="button"
+              onClick={handleOpenBulkEmailUnregistered}
+              disabled={unregisteredSummary.unregistered.length === 0}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border text-xs font-bold transition ${
+                unregisteredSummary.unregistered.length === 0
+                  ? 'border-[var(--emerald)]/30 bg-[var(--emerald-soft)] text-[var(--emerald)] opacity-85'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-[var(--text-primary)]'
+              }`}
+            >
+              <Mail className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+              {unregisteredSummary.unregistered.length === 0
+                ? 'All Accounts Signed In'
+                : `Email All Unregistered (${unregisteredSummary.unregistered.length})`}
+            </button>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -1094,6 +1506,261 @@ export function RosterManagerPanel({
           </div>
         );
       })()}
+
+      {/* Bulk Email All Unregistered Modal */}
+      {bulkInviteCode && (() => {
+        const inviteUrl = buildInviteUrl(bulkInviteCode);
+        const draft = buildBulkInviteEmailDraft({
+          code: bulkInviteCode,
+          inviteUrl,
+          teamName,
+          bccEmails: unregisteredSummary.withEmail.map((a) => a.email ?? ''),
+          coachingMode,
+        });
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="bulk-invite-modal-title"
+          >
+            <div className="w-full max-w-lg rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+              <div className="flex items-center justify-between px-5 py-3.5 bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-b-2 border-[var(--brand-accent)]">
+                <div className="flex items-center gap-2">
+                  <Mail className="w-4 h-4 text-[var(--brand-accent)]" />
+                  <h4 id="bulk-invite-modal-title" className="text-sm font-bold">
+                    Email All Unregistered ({unregisteredSummary.unregistered.length})
+                  </h4>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setBulkInviteCode(null)}
+                  aria-label="Close bulk invite dialog"
+                  className="p-1 rounded-lg hover:bg-white/15"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4 overflow-y-auto text-xs">
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-2.5">
+                    <p className="text-[10px] font-bold uppercase text-[var(--text-muted)]">Not Signed In</p>
+                    <p className="text-base font-extrabold tabular-nums">
+                      {unregisteredSummary.unregistered.length}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-2.5">
+                    <p className="text-[10px] font-bold uppercase text-[var(--text-muted)]">With Email</p>
+                    <p className="text-base font-extrabold tabular-nums text-[var(--emerald)]">
+                      {draft.bccEmails.length}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-2.5">
+                    <p className="text-[10px] font-bold uppercase text-[var(--text-muted)]">Missing Email</p>
+                    <p className="text-base font-extrabold tabular-nums text-[var(--text-secondary)]">
+                      {unregisteredSummary.missingEmail.length}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                    Pre-Built Team Invite Link (Code: {bulkInviteCode})
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      readOnly
+                      value={inviteUrl}
+                      className="flex-1 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-mono"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyInviteLink(bulkInviteCode, 'bulk-link')}
+                      className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] font-bold shrink-0"
+                    >
+                      {copiedKey === 'bulk-link' ? 'Copied' : 'Copy Link'}
+                    </button>
+                  </div>
+                </div>
+
+                {draft.bccEmails.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <label className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                        BCC Recipients ({draft.bccEmails.length} addresses hidden from each other)
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleCopyText(
+                            draft.bccEmails.join(', '),
+                            'bulk-emails',
+                            'Copy BCC Emails:'
+                          )
+                        }
+                        className="font-bold text-[var(--brand-accent)] hover:underline"
+                      >
+                        {copiedKey === 'bulk-emails' ? 'Copied Emails!' : 'Copy All Emails'}
+                      </button>
+                    </div>
+                    <div className="max-h-24 overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-2.5 text-[11px] font-mono text-[var(--text-secondary)] break-words">
+                      {draft.bccEmails.join(', ')}
+                    </div>
+                    {draft.isLongRecipientList && (
+                      <p className="text-[11px] text-amber-600 dark:text-amber-300 font-semibold">
+                        Tip: For large lists, use &ldquo;Copy All Emails&rdquo; and paste into your email&apos;s BCC field if your mail app truncates long links.
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {unregisteredSummary.missingEmail.length > 0 && (
+                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-3 space-y-1">
+                    <p className="font-bold text-[var(--text-primary)]">
+                      No email on file ({unregisteredSummary.missingEmail.length}):
+                    </p>
+                    <p className="text-[11px] text-[var(--text-secondary)]">
+                      {unregisteredSummary.missingEmail.map((a) => a.displayName).join(', ')}
+                    </p>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <a
+                    href={draft.mailtoHref}
+                    className="flex-1 min-w-[160px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] font-bold hover:opacity-95 transition"
+                  >
+                    <Mail className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                    Open Email Draft (BCC)
+                  </a>
+                  <a
+                    href={draft.gmailHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] font-bold text-[var(--text-primary)] transition"
+                  >
+                    Compose in Gmail (BCC)
+                    <ExternalLink className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                  </a>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Promote Athlete -> Coach Modal */}
+      {promoteModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="promote-coach-title"
+        >
+          <form
+            onSubmit={(e) => void handleConfirmPromoteAthlete(e)}
+            className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 shadow-2xl space-y-4"
+          >
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-5 h-5 text-[var(--brand-accent)]" />
+              <h4 id="promote-coach-title" className="text-sm font-extrabold">
+                Move {promoteModal.athlete.displayName} to Coaching Staff?
+              </h4>
+            </div>
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+              This moves them off the active athlete roster onto Coaching Staff and upgrades any
+              linked login account to coach access.
+            </p>
+            <div className="space-y-3">
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)] mb-1">
+                  Coach Role Title
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={promoteModal.roleTitle}
+                  onChange={(e) =>
+                    setPromoteModal((cur) => (cur ? { ...cur, roleTitle: e.target.value } : null))
+                  }
+                  placeholder="e.g. Assistant Coach, Distance Coach"
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)] mb-1">
+                  Coach Email (auto-links their account)
+                </label>
+                <input
+                  type="email"
+                  value={promoteModal.email}
+                  onChange={(e) =>
+                    setPromoteModal((cur) => (cur ? { ...cur, email: e.target.value } : null))
+                  }
+                  placeholder="coach@example.com"
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPromoteModal(null)}
+                className="px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={roleBusy}
+                className="px-4 py-2 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold disabled:opacity-50"
+              >
+                {roleBusy ? 'Moving...' : 'Confirm Make Coach'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Demote Coach -> Athlete Modal */}
+      {demoteTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="demote-coach-title"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 shadow-2xl space-y-4">
+            <h4 id="demote-coach-title" className="text-sm font-extrabold">
+              Move {demoteTarget.displayName} to {isAdult ? 'Runner' : 'Athlete'} Roster?
+            </h4>
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+              This deactivates their coaching staff entry, activates them on the{' '}
+              {isAdult ? 'runner' : 'athlete'} roster, and switches any linked non-admin login to
+              athlete access.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDemoteTarget(null)}
+                className="px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={roleBusy}
+                onClick={() => void handleConfirmDemoteCoach()}
+                className="px-4 py-2 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold disabled:opacity-50"
+              >
+                {roleBusy ? 'Moving...' : 'Confirm Move'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

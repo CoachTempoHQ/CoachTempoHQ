@@ -15,6 +15,7 @@ import type {
   PlanTemplate,
   PlanTemplateDay,
   PostseasonGroup,
+  ProgramMemberProfile,
   RaceResult,
   Routine,
   Season,
@@ -151,6 +152,8 @@ function getEntityKeyForOp(op: SyncOp): string | null {
       return `announcement:${op.payload.announcementId}`;
     case 'upsert_announcement_read':
       return `announcement_read:${op.payload.announcementId}:${op.payload.userId}`;
+    case 'upsert_coach':
+      return `coach:${op.payload.id}`;
     default:
       return null;
   }
@@ -243,6 +246,9 @@ export function enqueueSyncOp(op: Omit<SyncOp, 'id' | 'enqueuedAt'>): SyncOp[] {
         existing.payload.announcementId !== nextOp.payload.announcementId ||
         existing.payload.userId !== nextOp.payload.userId
       );
+    }
+    if (existing.type === 'upsert_coach' && nextOp.type === 'upsert_coach') {
+      return existing.payload.id !== nextOp.payload.id;
     }
     return true;
   });
@@ -743,6 +749,24 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
       .from('announcement_reads')
       .upsert(row, { onConflict: 'announcement_id,user_id' });
     if (error && !isMissingTableError(error)) throw error;
+    return;
+  }
+
+  if (op.type === 'upsert_coach') {
+    const c = op.payload;
+    const fallbackEmail = `coach-${c.id.toLowerCase().replace(/[^a-z0-9_-]/g, '')}@local.coach`;
+    const row = {
+      id: c.id,
+      ...(c.programId ? { program_id: c.programId } : {}),
+      first_name: c.firstName,
+      last_name: c.lastName,
+      display_name: c.displayName,
+      email: (c.email ?? '').trim().toLowerCase() || fallbackEmail,
+      role_title: c.roleTitle || 'Coach',
+      is_active: c.isActive,
+    };
+    const { error } = await sb.from('coaches').upsert(row, { onConflict: 'id' });
+    if (error) throw error;
   }
 }
 
@@ -758,6 +782,7 @@ export function applyPendingOpsToDataset(dataset: AppDataset, queue: SyncOp[]): 
   if (queue.length === 0) return dataset;
 
   let seasons = [...dataset.seasons];
+  let coaches = [...dataset.coaches];
   let athletes = [...dataset.athletes];
   let workouts = [...dataset.workouts];
   let results = [...dataset.results];
@@ -872,12 +897,20 @@ export function applyPendingOpsToDataset(dataset: AppDataset, queue: SyncOp[]): 
             x.announcementId === r.announcementId && x.userId === r.userId ? r : x
           )
         : [...announcementReads, r];
+    } else if (op.type === 'upsert_coach') {
+      const c = op.payload;
+      const exists = coaches.some((x) => x.id === c.id);
+      coaches = exists
+        ? coaches.map((x) => (x.id === c.id ? c : x))
+        : [...coaches, c];
+      coaches.sort((a, b) => a.lastName.localeCompare(b.lastName));
     }
   }
 
   return {
     ...dataset,
     seasons,
+    coaches,
     athletes,
     workouts,
     results,
@@ -1026,7 +1059,7 @@ export async function pullCloudDataset(userId: string): Promise<{
   ] = await Promise.all([
     sb.from('user_profiles').select('*').eq('user_id', userId).maybeSingle(),
     sb.from('seasons').select('*').order('start_date', { ascending: false }),
-    sb.from('coaches').select('*').eq('is_active', true),
+    sb.from('coaches').select('*').order('last_name', { ascending: true }),
     sb.from('athletes').select('*').order('last_name', { ascending: true }),
     sb.from('vdot_table').select('*').order('vdot', { ascending: false }),
     sb.from('routines').select('*').order('sort_order', { ascending: true }),
@@ -1270,12 +1303,16 @@ export async function pullCloudDataset(userId: string): Promise<{
 
   let planTemplates: PlanTemplate[] = [];
   let inviteCodes: TeamInviteCode[] = [];
+  let memberProfiles: ProgramMemberProfile[] = [];
   const contactEmailByAthlete = new Map<string, string>();
   if (userProfile?.role === 'coach' || userProfile?.role === 'admin') {
-    const [tplRes, invRes, contactsRes] = await Promise.all([
+    const [tplRes, invRes, contactsRes, membersRes] = await Promise.all([
       sb.from('plan_templates').select('*').order('updated_at', { ascending: false }),
       sb.from('team_invite_codes').select('*').order('created_at', { ascending: false }),
       sb.from('athlete_contacts').select('athlete_id, email'),
+      sb
+        .from('user_profiles')
+        .select('user_id, email, role, program_id, athlete_id, coach_id, display_name'),
     ]);
     if (!tplRes.error && tplRes.data) {
       planTemplates = tplRes.data.map((r) => ({
@@ -1308,6 +1345,17 @@ export async function pullCloudDataset(userId: string): Promise<{
           contactEmailByAthlete.set(row.athlete_id, cleanEmail);
         }
       }
+    }
+    if (!membersRes.error && membersRes.data) {
+      memberProfiles = membersRes.data.map((r) => ({
+        userId: r.user_id,
+        email: r.email ?? '',
+        role: r.role,
+        programId: r.program_id ?? activeProgramId,
+        athleteId: r.athlete_id ?? null,
+        coachId: r.coach_id ?? null,
+        displayName: r.display_name ?? '',
+      }));
     }
   }
 
@@ -1409,6 +1457,7 @@ export async function pullCloudDataset(userId: string): Promise<{
     inviteCodes,
     announcements,
     announcementReads,
+    memberProfiles,
     teamSettings,
   };
 
@@ -1422,4 +1471,160 @@ export async function pullCloudDataset(userId: string): Promise<{
   saveLastSyncedAt(new Date().toISOString());
 
   return { dataset, userProfile, syncError: flushRes.error };
+}
+
+function isMissingRpcError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const obj = err as { code?: unknown; message?: unknown };
+  const code = typeof obj.code === 'string' ? obj.code : '';
+  const msg = typeof obj.message === 'string' ? obj.message.toLowerCase() : '';
+  return (
+    code === 'PGRST202' ||
+    msg.includes('could not find the function') ||
+    msg.includes('does not exist')
+  );
+}
+
+export async function promoteAthleteToCoachInCloud(opts: {
+  athlete: Athlete;
+  roleTitle: string;
+  email?: string;
+  programId: string;
+}): Promise<{ coachId: string; upgradedUsers: number }> {
+  const sb = getSupabaseClient();
+  if (!sb) throw new Error('Supabase not configured');
+
+  const cleanRole = opts.roleTitle.trim() || 'Coach';
+  const cleanEmail = (opts.email ?? opts.athlete.email ?? '').trim().toLowerCase();
+
+  const { data, error } = await sb.rpc('promote_athlete_to_coach', {
+    p_athlete_id: opts.athlete.id,
+    p_role_title: cleanRole,
+    p_email: cleanEmail || null,
+  });
+
+  if (!error && data && typeof data === 'object') {
+    const res = data as { coachId?: string; upgradedUsers?: number };
+    return {
+      coachId: res.coachId ?? '',
+      upgradedUsers: Number(res.upgradedUsers ?? 0),
+    };
+  }
+
+  if (error && !isMissingRpcError(error)) {
+    throw new Error(formatSyncError(error, 'Unable to promote athlete to coach'));
+  }
+
+  // Fallback for live DBs before SQL migration #4 is applied
+  const coachId = `COACH-${Date.now().toString(36).toUpperCase()}`;
+  const coachEmail =
+    cleanEmail || `coach-${opts.athlete.id.toLowerCase().replace(/[^a-z0-9_-]/g, '')}@local.coach`;
+
+  const { error: coachErr } = await sb.from('coaches').upsert(
+    {
+      id: coachId,
+      program_id: opts.programId,
+      first_name: opts.athlete.firstName,
+      last_name: opts.athlete.lastName,
+      display_name: opts.athlete.displayName,
+      email: coachEmail,
+      role_title: cleanRole,
+      is_active: true,
+    },
+    { onConflict: 'id' }
+  );
+  if (coachErr) throw new Error(formatSyncError(coachErr, 'Unable to create coach record'));
+
+  const { error: athErr } = await sb
+    .from('athletes')
+    .update({ is_active: false })
+    .eq('id', opts.athlete.id);
+  if (athErr) throw new Error(formatSyncError(athErr, 'Unable to deactivate athlete record'));
+
+  const { data: upgradedRows } = await sb
+    .from('user_profiles')
+    .update({
+      role: 'coach',
+      coach_id: coachId,
+      athlete_id: null,
+    })
+    .eq('athlete_id', opts.athlete.id)
+    .eq('program_id', opts.programId)
+    .neq('role', 'admin')
+    .select('user_id');
+
+  return {
+    coachId,
+    upgradedUsers: Array.isArray(upgradedRows) ? upgradedRows.length : 0,
+  };
+}
+
+export async function demoteCoachToAthleteInCloud(opts: {
+  coach: Coach;
+  trainingGroup: string;
+  programId: string;
+}): Promise<{ athleteId: string }> {
+  const sb = getSupabaseClient();
+  if (!sb) throw new Error('Supabase not configured');
+
+  const { data, error } = await sb.rpc('demote_coach_to_athlete', {
+    p_coach_id: opts.coach.id,
+    p_training_group: opts.trainingGroup,
+  });
+
+  if (!error && data && typeof data === 'object') {
+    const res = data as { athleteId?: string };
+    return { athleteId: res.athleteId ?? '' };
+  }
+
+  if (error && !isMissingRpcError(error)) {
+    throw new Error(formatSyncError(error, 'Unable to move coach to athlete roster'));
+  }
+
+  // Fallback for live DBs before SQL migration #4 is applied
+  const athleteId = `ATH-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+  const { error: coachErr } = await sb
+    .from('coaches')
+    .update({ is_active: false })
+    .eq('id', opts.coach.id);
+  if (coachErr) throw new Error(formatSyncError(coachErr, 'Unable to update coach status'));
+
+  const { error: athErr } = await sb.from('athletes').upsert(
+    {
+      id: athleteId,
+      program_id: opts.programId,
+      first_name: opts.coach.firstName,
+      last_name: opts.coach.lastName,
+      display_name: opts.coach.displayName,
+      aliases: [],
+      grad_year: null,
+      gender: 'X',
+      training_group: opts.trainingGroup,
+      postseason_group: null,
+      manual_vdot: null,
+      is_active: true,
+    },
+    { onConflict: 'id' }
+  );
+  if (athErr) throw new Error(formatSyncError(athErr, 'Unable to create athlete roster entry'));
+
+  const cleanEmail = (opts.coach.email ?? '').trim().toLowerCase();
+  if (cleanEmail && !cleanEmail.endsWith('@local.coach')) {
+    await sb
+      .from('athlete_contacts')
+      .upsert({ athlete_id: athleteId, email: cleanEmail }, { onConflict: 'athlete_id' });
+  }
+
+  await sb
+    .from('user_profiles')
+    .update({
+      role: 'athlete',
+      athlete_id: athleteId,
+      coach_id: null,
+    })
+    .eq('coach_id', opts.coach.id)
+    .eq('program_id', opts.programId)
+    .neq('role', 'admin');
+
+  return { athleteId };
 }

@@ -1,4 +1,4 @@
-import type { Athlete, CoachingMode } from '../types/domain';
+import type { Athlete, CoachingMode, ProgramMemberProfile } from '../types/domain';
 
 const PENDING_INVITE_KEY = 'cdh_pending_invite_code_v1';
 const DEFAULT_APP_URL = 'https://bgross19.github.io/cathedral-distance-hub/';
@@ -114,6 +114,96 @@ export function buildInviteEmailDraft(opts: {
   const gmailHref = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 
   return { to, subject, body, mailtoHref, gmailHref };
+}
+
+export interface UnregisteredAthletesSummary {
+  registeredIds: Set<string>;
+  unregistered: Athlete[];
+  withEmail: Athlete[];
+  missingEmail: Athlete[];
+}
+
+export function getUnregisteredAthletes(
+  athletes: Athlete[],
+  memberProfiles: ProgramMemberProfile[]
+): UnregisteredAthletesSummary {
+  const registeredAthleteIds = new Set<string>();
+  const registeredEmails = new Set<string>();
+
+  for (const profile of memberProfiles) {
+    if (profile.athleteId) registeredAthleteIds.add(profile.athleteId);
+    const cleanEmail = (profile.email ?? '').trim().toLowerCase();
+    if (cleanEmail) registeredEmails.add(cleanEmail);
+  }
+
+  const registeredIds = new Set<string>();
+  const unregistered: Athlete[] = [];
+  const withEmail: Athlete[] = [];
+  const missingEmail: Athlete[] = [];
+
+  for (const a of athletes) {
+    if (!a.isActive) continue;
+    const cleanAthEmail = (a.email ?? '').trim().toLowerCase();
+    const isRegistered =
+      registeredAthleteIds.has(a.id) || (cleanAthEmail !== '' && registeredEmails.has(cleanAthEmail));
+    if (isRegistered) {
+      registeredIds.add(a.id);
+    } else {
+      unregistered.push(a);
+      if (cleanAthEmail) withEmail.push(a);
+      else missingEmail.push(a);
+    }
+  }
+
+  return { registeredIds, unregistered, withEmail, missingEmail };
+}
+
+export interface BulkInviteEmailDraft {
+  bccEmails: string[];
+  subject: string;
+  body: string;
+  mailtoHref: string;
+  gmailHref: string;
+  isLongRecipientList: boolean;
+}
+
+export function buildBulkInviteEmailDraft(opts: {
+  code: string;
+  inviteUrl: string;
+  teamName: string;
+  bccEmails: string[];
+  coachingMode?: CoachingMode;
+}): BulkInviteEmailDraft {
+  const cleanCode = normalizeInviteCode(opts.code);
+  const bccSet = new Set<string>();
+  for (const raw of opts.bccEmails) {
+    const clean = raw.trim().toLowerCase();
+    if (clean) bccSet.add(clean);
+  }
+  const bccEmails = Array.from(bccSet);
+  const bccJoined = bccEmails.join(',');
+
+  const teamName = opts.teamName.trim() || 'Distance Hub';
+  const draft = buildInviteEmailDraft({
+    code: cleanCode,
+    inviteUrl: opts.inviteUrl,
+    teamName,
+    targetRole: 'athlete',
+    coachingMode: opts.coachingMode,
+  });
+
+  const bccParam = bccJoined ? `bcc=${encodeURIComponent(bccJoined)}&` : '';
+  const mailtoHref = `mailto:?${bccParam}subject=${encodeURIComponent(draft.subject)}&body=${encodeURIComponent(draft.body)}`;
+  const gmailHref = `https://mail.google.com/mail/?view=cm&fs=1&${bccJoined ? `bcc=${encodeURIComponent(bccJoined)}&` : ''}su=${encodeURIComponent(draft.subject)}&body=${encodeURIComponent(draft.body)}`;
+
+  return {
+    bccEmails,
+    subject: draft.subject,
+    body: draft.body,
+    mailtoHref,
+    gmailHref,
+    isLongRecipientList: mailtoHref.length > 1800,
+  };
 }
 
 export function loadPendingInviteCode(): string | null {
