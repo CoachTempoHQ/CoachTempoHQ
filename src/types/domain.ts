@@ -481,6 +481,32 @@ export interface ReleaseEntry {
   highlights: string[];
 }
 
+export type AnnouncementPriority = 'normal' | 'urgent';
+
+export interface TeamAnnouncement {
+  id: string;
+  programId?: string;
+  title: string;
+  body: string;
+  priority: AnnouncementPriority;
+  isPinned: boolean;
+  notifyAthletes: boolean;
+  targetGroups: string[];
+  authorName: string;
+  expiresAt: string | null;
+  createdBy?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AnnouncementRead {
+  announcementId: string;
+  userId: string;
+  programId?: string;
+  openedAt: string;
+  dismissedAt: string | null;
+}
+
 export interface AppDataset {
   seasons: Season[];
   coaches: Coach[];
@@ -494,5 +520,7 @@ export interface AppDataset {
   eventRsvps: EventRsvp[];
   planTemplates: PlanTemplate[];
   inviteCodes: TeamInviteCode[];
+  announcements?: TeamAnnouncement[];
+  announcementReads?: AnnouncementRead[];
   teamSettings?: TeamSettings;
 }

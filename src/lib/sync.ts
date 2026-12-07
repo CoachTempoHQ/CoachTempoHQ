@@ -1,6 +1,8 @@
 import { DEFAULT_ROUTINES } from '../data/routines';
 import { VDOT_TABLE } from '../data/vdotTable';
 import type {
+  AnnouncementPriority,
+  AnnouncementRead,
   AnyTrainingGroup,
   AppDataset,
   Athlete,
@@ -16,6 +18,7 @@ import type {
   RaceResult,
   Routine,
   Season,
+  TeamAnnouncement,
   TeamEvent,
   TeamInviteCode,
   TeamSettings,
@@ -50,8 +53,10 @@ function isMissingTableError(err: unknown): boolean {
   return (
     code === '42P01' ||
     code === 'PGRST205' ||
-    (msg.includes('team_settings') &&
-      (msg.includes('does not exist') || msg.includes('could not find')))
+    ((msg.includes('does not exist') || msg.includes('could not find')) &&
+      (msg.includes('team_settings') ||
+        msg.includes('announcements') ||
+        msg.includes('announcement_reads')))
   );
 }
 
@@ -140,6 +145,12 @@ function getEntityKeyForOp(op: SyncOp): string | null {
       return `settings:${op.payload.programId ?? 'cathedral'}`;
     case 'upsert_user_preferences':
       return `prefs:${op.payload.userId}`;
+    case 'upsert_announcement':
+      return `announcement:${op.payload.id}`;
+    case 'delete_announcement':
+      return `announcement:${op.payload.announcementId}`;
+    case 'upsert_announcement_read':
+      return `announcement_read:${op.payload.announcementId}:${op.payload.userId}`;
     default:
       return null;
   }
@@ -221,6 +232,18 @@ export function enqueueSyncOp(op: Omit<SyncOp, 'id' | 'enqueuedAt'>): SyncOp[] {
     if (existing.type === 'upsert_team_settings' && nextOp.type === 'upsert_team_settings') {
       return false;
     }
+    if (existing.type === 'upsert_announcement' && nextOp.type === 'upsert_announcement') {
+      return existing.payload.id !== nextOp.payload.id;
+    }
+    if (existing.type === 'delete_announcement' && nextOp.type === 'delete_announcement') {
+      return existing.payload.announcementId !== nextOp.payload.announcementId;
+    }
+    if (existing.type === 'upsert_announcement_read' && nextOp.type === 'upsert_announcement_read') {
+      return (
+        existing.payload.announcementId !== nextOp.payload.announcementId ||
+        existing.payload.userId !== nextOp.payload.userId
+      );
+    }
     return true;
   });
 
@@ -233,6 +256,16 @@ export function enqueueSyncOp(op: Omit<SyncOp, 'id' | 'enqueuedAt'>): SyncOp[] {
     filtered = filtered.filter(
       (item) =>
         !(item.type === 'delete_workout_log' && item.payload.logId === nextOp.payload.id)
+    );
+  } else if (nextOp.type === 'delete_announcement') {
+    filtered = filtered.filter(
+      (item) =>
+        !(item.type === 'upsert_announcement' && item.payload.id === nextOp.payload.announcementId)
+    );
+  } else if (nextOp.type === 'upsert_announcement') {
+    filtered = filtered.filter(
+      (item) =>
+        !(item.type === 'delete_announcement' && item.payload.announcementId === nextOp.payload.id)
     );
   }
 
@@ -664,6 +697,52 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
       }
       throw error;
     }
+    return;
+  }
+
+  if (op.type === 'upsert_announcement') {
+    const a = op.payload;
+    const row = {
+      id: a.id,
+      ...(a.programId ? { program_id: a.programId } : {}),
+      title: a.title,
+      body: a.body,
+      priority: a.priority,
+      is_pinned: a.isPinned,
+      notify_athletes: a.notifyAthletes,
+      target_groups: a.targetGroups,
+      author_name: a.authorName,
+      expires_at: a.expiresAt,
+      ...(a.createdBy ? { created_by: a.createdBy } : {}),
+      updated_at: a.updatedAt,
+    };
+    const { error } = await sb.from('announcements').upsert(row, { onConflict: 'id' });
+    if (error && !isMissingTableError(error)) throw error;
+    return;
+  }
+
+  if (op.type === 'delete_announcement') {
+    const { error } = await sb
+      .from('announcements')
+      .delete()
+      .eq('id', op.payload.announcementId);
+    if (error && !isMissingTableError(error)) throw error;
+    return;
+  }
+
+  if (op.type === 'upsert_announcement_read') {
+    const r = op.payload;
+    const row = {
+      announcement_id: r.announcementId,
+      user_id: r.userId,
+      ...(r.programId ? { program_id: r.programId } : {}),
+      opened_at: r.openedAt,
+      dismissed_at: r.dismissedAt,
+    };
+    const { error } = await sb
+      .from('announcement_reads')
+      .upsert(row, { onConflict: 'announcement_id,user_id' });
+    if (error && !isMissingTableError(error)) throw error;
   }
 }
 
@@ -687,6 +766,8 @@ export function applyPendingOpsToDataset(dataset: AppDataset, queue: SyncOp[]): 
   let eventRsvps = [...dataset.eventRsvps];
   let planTemplates = [...(dataset.planTemplates ?? [])];
   let inviteCodes = [...(dataset.inviteCodes ?? [])];
+  let announcements = [...(dataset.announcements ?? [])];
+  let announcementReads = [...(dataset.announcementReads ?? [])];
   let teamSettings = dataset.teamSettings;
 
   for (const op of queue) {
@@ -770,6 +851,27 @@ export function applyPendingOpsToDataset(dataset: AppDataset, queue: SyncOp[]): 
       seasons = exists ? updated : [s, ...updated];
     } else if (op.type === 'upsert_team_settings') {
       teamSettings = sanitizeTeamSettings(op.payload);
+    } else if (op.type === 'upsert_announcement') {
+      const a = op.payload;
+      const exists = announcements.some((x) => x.id === a.id);
+      announcements = exists
+        ? announcements.map((x) => (x.id === a.id ? a : x))
+        : [a, ...announcements];
+    } else if (op.type === 'delete_announcement') {
+      announcements = announcements.filter((x) => x.id !== op.payload.announcementId);
+      announcementReads = announcementReads.filter(
+        (r) => r.announcementId !== op.payload.announcementId
+      );
+    } else if (op.type === 'upsert_announcement_read') {
+      const r = op.payload;
+      const exists = announcementReads.some(
+        (x) => x.announcementId === r.announcementId && x.userId === r.userId
+      );
+      announcementReads = exists
+        ? announcementReads.map((x) =>
+            x.announcementId === r.announcementId && x.userId === r.userId ? r : x
+          )
+        : [...announcementReads, r];
     }
   }
 
@@ -784,6 +886,8 @@ export function applyPendingOpsToDataset(dataset: AppDataset, queue: SyncOp[]): 
     eventRsvps,
     planTemplates,
     inviteCodes,
+    announcements,
+    announcementReads,
     teamSettings,
   };
 }
@@ -917,6 +1021,8 @@ export async function pullCloudDataset(userId: string): Promise<{
     eventsRes,
     rsvpsRes,
     teamSettingsRes,
+    announcementsRes,
+    announcementReadsRes,
   ] = await Promise.all([
     sb.from('user_profiles').select('*').eq('user_id', userId).maybeSingle(),
     sb.from('seasons').select('*').order('start_date', { ascending: false }),
@@ -930,6 +1036,8 @@ export async function pullCloudDataset(userId: string): Promise<{
     sb.from('events').select('*').order('event_date', { ascending: true }),
     sb.from('event_rsvps').select('*'),
     sb.from('team_settings').select('*').limit(1).maybeSingle(),
+    sb.from('announcements').select('*').order('created_at', { ascending: false }),
+    sb.from('announcement_reads').select('*'),
   ]);
 
   if (profileRes.error) throw profileRes.error;
@@ -945,6 +1053,12 @@ export async function pullCloudDataset(userId: string): Promise<{
   if (rsvpsRes.error) throw rsvpsRes.error;
   if (teamSettingsRes.error && !isMissingTableError(teamSettingsRes.error)) {
     throw teamSettingsRes.error;
+  }
+  if (announcementsRes.error && !isMissingTableError(announcementsRes.error)) {
+    throw announcementsRes.error;
+  }
+  if (announcementReadsRes.error && !isMissingTableError(announcementReadsRes.error)) {
+    throw announcementReadsRes.error;
   }
 
   const pRow = profileRes.data;
@@ -1250,6 +1364,36 @@ export async function pullCloudDataset(userId: string): Promise<{
     saveTeamSettings(teamSettings);
   }
 
+  const announcements: TeamAnnouncement[] =
+    !announcementsRes.error && Array.isArray(announcementsRes.data)
+      ? announcementsRes.data.map((r) => ({
+          id: r.id,
+          programId: r.program_id ?? activeProgramId,
+          title: r.title,
+          body: r.body ?? '',
+          priority: (r.priority as AnnouncementPriority) === 'urgent' ? 'urgent' : 'normal',
+          isPinned: Boolean(r.is_pinned),
+          notifyAthletes: Boolean(r.notify_athletes),
+          targetGroups: Array.isArray(r.target_groups) ? r.target_groups : [],
+          authorName: r.author_name ?? 'Coach',
+          expiresAt: r.expires_at ?? null,
+          createdBy: r.created_by ?? null,
+          createdAt: r.created_at,
+          updatedAt: r.updated_at,
+        }))
+      : [];
+
+  const announcementReads: AnnouncementRead[] =
+    !announcementReadsRes.error && Array.isArray(announcementReadsRes.data)
+      ? announcementReadsRes.data.map((r) => ({
+          announcementId: r.announcement_id,
+          userId: r.user_id,
+          programId: r.program_id ?? activeProgramId,
+          openedAt: r.opened_at,
+          dismissedAt: r.dismissed_at ?? null,
+        }))
+      : [];
+
   const serverDataset: AppDataset = {
     seasons,
     coaches,
@@ -1263,6 +1407,8 @@ export async function pullCloudDataset(userId: string): Promise<{
     eventRsvps,
     planTemplates,
     inviteCodes,
+    announcements,
+    announcementReads,
     teamSettings,
   };
 

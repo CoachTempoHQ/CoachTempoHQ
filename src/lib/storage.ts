@@ -1,10 +1,12 @@
 import type {
+  AnnouncementRead,
   AppDataset,
   Athlete,
   EventRsvp,
   PlanTemplate,
   RaceResult,
   Season,
+  TeamAnnouncement,
   TeamEvent,
   TeamInviteCode,
   TeamSettings,
@@ -127,6 +129,24 @@ export type SyncOp =
         coachFeedback: string;
         coachFeedbackAt: string;
       };
+    }
+  | {
+      id: string;
+      enqueuedAt: string;
+      type: 'upsert_announcement';
+      payload: TeamAnnouncement;
+    }
+  | {
+      id: string;
+      enqueuedAt: string;
+      type: 'delete_announcement';
+      payload: { announcementId: string };
+    }
+  | {
+      id: string;
+      enqueuedAt: string;
+      type: 'upsert_announcement_read';
+      payload: AnnouncementRead;
     };
 
 export interface CachedBundle {
