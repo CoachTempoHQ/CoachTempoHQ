@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Calendar, Plus, Repeat, Trash2, X } from 'lucide-react';
 import type {
   CoachingMode,
+  DisciplineId,
   PaceZone,
   Routine,
   StructuredStepNode,
@@ -9,6 +10,7 @@ import type {
   TrainingBand,
   WorkoutCategory,
 } from '../../types/domain';
+import { PracticeFlowEditor } from './PracticeFlowEditor';
 import { getAutoStridesForWeek } from '../../engine/schedule';
 import { defaultPaceZoneForCategory } from '../../engine/vdot';
 import {
@@ -44,6 +46,7 @@ interface DaySettingsDrawerProps {
   coachingMode?: CoachingMode;
   trainingBands?: TrainingBand[];
   workoutTypes?: TenantWorkoutType[];
+  scopedDisciplines?: DisciplineId[];
   practiceLocations?: string[];
   practiceTimes?: string[];
   onChangeDay: (updated: WeeklyDraftDay) => void;
@@ -77,6 +80,7 @@ export function DaySettingsDrawer({
   coachingMode = 'high_school',
   trainingBands,
   workoutTypes,
+  scopedDisciplines,
   practiceLocations,
   practiceTimes,
   onChangeDay,
@@ -113,13 +117,6 @@ export function DaySettingsDrawer({
       ...day,
       workout: { ...w, ...patch },
     });
-  };
-
-  const toggleRoutine = (rName: string) => {
-    const next = w.routines.includes(rName)
-      ? w.routines.filter((item) => item !== rName)
-      : [...w.routines, rName];
-    patchWorkout({ routines: next });
   };
 
   const categoryOptions =
@@ -484,31 +481,18 @@ export function DaySettingsDrawer({
             </div>
           )}
 
-          {/* Routines */}
-          <div>
-            <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5">
-              Routines
-            </label>
-            <div className="flex flex-wrap gap-1.5">
-              {routines.map((r) => {
-                const selected = w.routines.includes(r.name);
-                return (
-                  <button
-                    key={r.id}
-                    type="button"
-                    onClick={() => toggleRoutine(r.name)}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold border ${
-                      selected
-                        ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-[var(--brand-primary)]'
-                        : 'bg-[var(--bg-input)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
-                    }`}
-                  >
-                    {r.name}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          {/* Routines & Chronological Practice Flow */}
+          <PracticeFlowEditor
+            routines={w.routines}
+            practiceFlow={w.practiceFlow}
+            hasWorkout={w.workoutCategory !== 'Off'}
+            hasStrides={Boolean(autoStrides || w.stridesRx)}
+            availableRoutines={routines}
+            scopedDisciplines={scopedDisciplines}
+            onChange={({ routines: nextRoutines, practiceFlow: nextFlow }) =>
+              patchWorkout({ routines: nextRoutines, practiceFlow: nextFlow })
+            }
+          />
 
           {/* Watch Step-Blocks with Minutes / Seconds ergonomic units */}
           <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-3.5 space-y-2.5">

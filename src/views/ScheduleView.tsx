@@ -45,7 +45,12 @@ import {
   getBandDiscipline,
   getDisciplineMeta,
   resolveDisciplineDayDetails,
+  resolveWorkoutTemplate,
 } from '../lib/disciplines';
+import {
+  hasCustomPracticeFlowOrder,
+  resolvePracticeFlow,
+} from '../lib/practiceFlow';
 
 interface ScheduleViewProps {
   season: Season | null;
@@ -81,6 +86,7 @@ export function ScheduleView({
   athlete,
   workouts,
   workoutLogs,
+  routines,
   vdotEntry,
   weatherByDate,
   todayIso,
@@ -317,6 +323,32 @@ export function ScheduleView({
             );
             const strides =
               dayDetails.stridesRx || getAutoStridesForWeek(w.weekNum, effectiveCategory);
+            const flowBlocks = resolvePracticeFlow({
+              routines: dayDetails.routines,
+              practiceFlow: dayDetails.practiceFlow,
+              hasWorkout: effectiveCategory !== 'Off',
+              hasStrides: Boolean(strides),
+              allRoutines: routines,
+            });
+            const showChronologicalFlow =
+              !isAdultMode &&
+              (hasCustomPracticeFlowOrder(flowBlocks) ||
+                (Boolean(dayDetails.practiceFlow?.length) && flowBlocks.length > 1));
+            const rxTemplate = resolveWorkoutTemplate(effectiveCategory);
+            const showDistancePaceBanner =
+              effectiveCategory !== 'Off' &&
+              effectiveCategory !== 'Recovery / XT' &&
+              rxTemplate !== 'reps_sets' &&
+              rxTemplate !== 'freeform';
+            const hurdleStructured = !isAdultMode && 'structured' in rx ? rx.structured : undefined;
+            const hurdleChips = [
+              hurdleStructured?.hurdleCount != null
+                ? `${hurdleStructured.hurdleCount} Hurdles`
+                : '',
+              hurdleStructured?.hurdleHeight ?? '',
+              hurdleStructured?.hurdleRhythm ?? '',
+              hurdleStructured?.hurdleSpacing ?? '',
+            ].filter(Boolean);
             const weather = weatherByDate[w.workoutDate];
             const existingLog = logsByDate.get(w.workoutDate) ?? null;
             const badgePill = getBandPillProps(
@@ -391,76 +423,217 @@ export function ScheduleView({
                   </span>
                 </div>
 
-                {/* Group Prescription Box */}
-                {effectiveCategory !== 'Off' && (
-                  <div className="rounded-xl bg-[var(--bg-input)] border-l-4 border-[var(--brand-primary)] dark:border-[var(--brand-accent)] px-4 py-3">
-                    <p className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
-                      {rx.title || effectiveCategory}
-                    </p>
-                    {rx.details && (
-                      <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-0.5">
-                        {rx.details}
-                      </p>
-                    )}
-                    {dayDetails.coachNotes && (
-                      <p className="text-xs text-[var(--text-muted)] mt-1 italic">
-                        {dayDetails.coachNotes}
-                      </p>
-                    )}
-                  </div>
-                )}
-
-                {/* Smart Pace Split Banner */}
-                {effectiveCategory !== 'Off' && effectiveCategory !== 'Recovery / XT' && (
-                  <div className="rounded-xl bg-[var(--gold-soft)] border border-[var(--brand-accent)]/35 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[var(--text-primary)]">
-                      <Target className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
-                      {split.zoneLabel}
-                    </span>
-                    <div className="text-right">
-                      <span className="text-sm font-bold tabular-nums text-[var(--text-primary)]">
-                        {split.paceDisplay}
-                      </span>
-                      {split.repSplitDisplay && (
-                        <p className="text-[11px] font-semibold tabular-nums text-[var(--text-secondary)]">
-                          {split.repSplitDisplay}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {/* Strides + Routines */}
-                {(strides || dayDetails.routines.length > 0) && (
-                  <div className="space-y-2">
-                    {strides && (
-                      <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
-                        <Zap className="w-3.5 h-3.5 text-[var(--brand-accent)] shrink-0" />
-                        <span>
-                          <strong className="uppercase tracking-wide text-[11px] text-[var(--text-primary)]">
-                            Strides:
-                          </strong>{' '}
-                          {strides}
-                        </span>
-                      </div>
-                    )}
-
-                    {dayDetails.routines.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {dayDetails.routines.map((rName) => (
-                          <button
-                            key={rName}
-                            type="button"
-                            onClick={() => onOpenRoutine(rName, rName === 'Strides' ? strides : undefined)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--brand-accent)] transition"
+                {showChronologicalFlow ? (
+                  <div className="space-y-2.5">
+                    {flowBlocks.map((block, blockIdx) => {
+                      if (block.kind === 'routine' && block.routineName) {
+                        const rName = block.routineName;
+                        const workoutPos = flowBlocks.findIndex((b) => b.kind === 'workout');
+                        const isBefore = workoutPos >= 0 && blockIdx < workoutPos;
+                        return (
+                          <div
+                            key={`flow-${blockIdx}-${rName}`}
+                            className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2"
                           >
-                            <Dumbbell className="w-3 h-3 text-[var(--brand-accent)]" />
-                            {rName} Checklist
-                          </button>
-                        ))}
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="w-5 h-5 rounded-full bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[10px] font-bold flex items-center justify-center shrink-0 tabular-nums">
+                                {blockIdx + 1}
+                              </span>
+                              <span
+                                className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded shrink-0 ${
+                                  isBefore
+                                    ? 'bg-[var(--gold-soft)] text-[var(--brand-accent)]'
+                                    : 'bg-[var(--bg-card)] text-[var(--text-muted)]'
+                                }`}
+                              >
+                                {isBefore ? 'Pre' : 'Post'}
+                              </span>
+                              <span className="text-xs font-semibold truncate">{rName}</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onOpenRoutine(rName, rName === 'Strides' ? strides : undefined)
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[var(--brand-accent)] shrink-0"
+                            >
+                              <Dumbbell className="w-3 h-3 text-[var(--brand-accent)]" />
+                              Checklist
+                            </button>
+                          </div>
+                        );
+                      }
+
+                      if (block.kind === 'strides' && strides) {
+                        return (
+                          <div
+                            key={`flow-strides-${blockIdx}`}
+                            className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)] px-1"
+                          >
+                            <span className="w-5 h-5 rounded-full bg-[var(--bg-surface)] text-[10px] font-bold flex items-center justify-center shrink-0 tabular-nums">
+                              {blockIdx + 1}
+                            </span>
+                            <Zap className="w-3.5 h-3.5 text-[var(--brand-accent)] shrink-0" />
+                            <span>
+                              <strong className="uppercase tracking-wide text-[11px] text-[var(--text-primary)]">
+                                Strides:
+                              </strong>{' '}
+                              {strides}
+                            </span>
+                          </div>
+                        );
+                      }
+
+                      if (block.kind === 'workout' && effectiveCategory !== 'Off') {
+                        return (
+                          <div key={`flow-workout-${blockIdx}`} className="space-y-2.5">
+                            <div className="rounded-xl bg-[var(--bg-input)] border-l-4 border-[var(--brand-primary)] dark:border-[var(--brand-accent)] px-4 py-3 space-y-1.5">
+                              <div className="flex items-center gap-1.5">
+                                <span className="w-5 h-5 rounded-full bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-[10px] font-bold flex items-center justify-center shrink-0 tabular-nums">
+                                  {blockIdx + 1}
+                                </span>
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--brand-accent)]">
+                                  Main Session
+                                </span>
+                              </div>
+                              <p className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
+                                {rx.title || effectiveCategory}
+                              </p>
+                              {rx.details && (
+                                <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
+                                  {rx.details}
+                                </p>
+                              )}
+                              {hurdleChips.length > 0 && (
+                                <div className="flex flex-wrap gap-1 pt-0.5">
+                                  {hurdleChips.map((chip) => (
+                                    <span
+                                      key={chip}
+                                      className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--gold-soft)] border border-[var(--brand-accent)]/40 text-[var(--text-primary)]"
+                                    >
+                                      {chip}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                              {dayDetails.coachNotes && (
+                                <p className="text-xs text-[var(--text-muted)] italic">
+                                  {dayDetails.coachNotes}
+                                </p>
+                              )}
+                            </div>
+
+                            {showDistancePaceBanner && (
+                              <div className="rounded-xl bg-[var(--gold-soft)] border border-[var(--brand-accent)]/35 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[var(--text-primary)]">
+                                  <Target className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                                  {split.zoneLabel}
+                                </span>
+                                <div className="text-right">
+                                  <span className="text-sm font-bold tabular-nums text-[var(--text-primary)]">
+                                    {split.paceDisplay}
+                                  </span>
+                                  {split.repSplitDisplay && (
+                                    <p className="text-[11px] font-semibold tabular-nums text-[var(--text-secondary)]">
+                                      {split.repSplitDisplay}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      }
+
+                      return null;
+                    })}
+                  </div>
+                ) : (
+                  <>
+                    {/* Group Prescription Box */}
+                    {effectiveCategory !== 'Off' && (
+                      <div className="rounded-xl bg-[var(--bg-input)] border-l-4 border-[var(--brand-primary)] dark:border-[var(--brand-accent)] px-4 py-3 space-y-1">
+                        <p className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
+                          {rx.title || effectiveCategory}
+                        </p>
+                        {rx.details && (
+                          <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
+                            {rx.details}
+                          </p>
+                        )}
+                        {hurdleChips.length > 0 && (
+                          <div className="flex flex-wrap gap-1 pt-0.5">
+                            {hurdleChips.map((chip) => (
+                              <span
+                                key={chip}
+                                className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--gold-soft)] border border-[var(--brand-accent)]/40 text-[var(--text-primary)]"
+                              >
+                                {chip}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {dayDetails.coachNotes && (
+                          <p className="text-xs text-[var(--text-muted)] italic">
+                            {dayDetails.coachNotes}
+                          </p>
+                        )}
                       </div>
                     )}
-                  </div>
+
+                    {/* Smart Pace Split Banner */}
+                    {showDistancePaceBanner && (
+                      <div className="rounded-xl bg-[var(--gold-soft)] border border-[var(--brand-accent)]/35 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[var(--text-primary)]">
+                          <Target className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                          {split.zoneLabel}
+                        </span>
+                        <div className="text-right">
+                          <span className="text-sm font-bold tabular-nums text-[var(--text-primary)]">
+                            {split.paceDisplay}
+                          </span>
+                          {split.repSplitDisplay && (
+                            <p className="text-[11px] font-semibold tabular-nums text-[var(--text-secondary)]">
+                              {split.repSplitDisplay}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Strides + Routines */}
+                    {(strides || dayDetails.routines.length > 0) && (
+                      <div className="space-y-2">
+                        {strides && (
+                          <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+                            <Zap className="w-3.5 h-3.5 text-[var(--brand-accent)] shrink-0" />
+                            <span>
+                              <strong className="uppercase tracking-wide text-[11px] text-[var(--text-primary)]">
+                                Strides:
+                              </strong>{' '}
+                              {strides}
+                            </span>
+                          </div>
+                        )}
+
+                        {dayDetails.routines.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {dayDetails.routines.map((rName) => (
+                              <button
+                                key={rName}
+                                type="button"
+                                onClick={() => onOpenRoutine(rName, rName === 'Strides' ? strides : undefined)}
+                                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--brand-accent)] transition"
+                              >
+                                <Dumbbell className="w-3 h-3 text-[var(--brand-accent)]" />
+                                {rName} Checklist
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </>
                 )}
 
                 {/* Card Footer: Group/Cohort Badge + Watch + Log CTA */}

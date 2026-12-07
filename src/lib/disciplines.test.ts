@@ -205,6 +205,63 @@ describe('multi-discipline & coach scoping helpers', () => {
     );
   });
 
+  it('preserves independent practiceFlow sequences per discipline on same-day saves', () => {
+    const existing: Workout = {
+      id: 'W-flow-1',
+      workoutDate: '2027-04-06',
+      seasonId: 'season-2027-track',
+      weekNum: 4,
+      phase: 'In Season',
+      practiceTime: '3:30 – 5:00p',
+      location: 'Fort Harrison',
+      isOyo: false,
+      workoutCategory: 'Easy / Base Run',
+      primaryPaceZone: 'Easy',
+      repDistanceM: null,
+      groupPrescriptions: { Blue: { title: '40 min Easy Run', details: '' } },
+      structuredSteps: [],
+      stridesRx: '4 x 20s',
+      routines: ['Alpha Easy'],
+      practiceFlow: [{ kind: 'workout' }, { kind: 'strides' }, { kind: 'routine', routineName: 'Alpha Easy' }],
+      customAthletePaces: {},
+      coachNotes: '',
+    };
+
+    const johnEdit: Workout = {
+      ...existing,
+      location: 'Cathedral Track',
+      workoutCategory: 'Hurdle Rhythm',
+      routines: ['Dynamic Sprint Warmup', 'Hurdle Mobility'],
+      practiceFlow: [
+        { kind: 'routine', routineName: 'Dynamic Sprint Warmup' },
+        { kind: 'routine', routineName: 'Hurdle Mobility' },
+        { kind: 'workout' },
+      ],
+      groupPrescriptions: {
+        Hurdles: { title: '4 x 5H @ 33" (3-step)', details: 'Discounted -2 ft' },
+      },
+    };
+
+    const merged = mergeScopedWorkoutSave({
+      existing,
+      edited: johnEdit,
+      scopedBandIds: ['Hurdles'],
+      scopedDisciplines: ['hurdles'],
+      allBands: BANDS,
+    });
+
+    expect(resolveDisciplineDayDetails(merged, 'distance').practiceFlow).toEqual([
+      { kind: 'workout' },
+      { kind: 'strides' },
+      { kind: 'routine', routineName: 'Alpha Easy' },
+    ]);
+    expect(resolveDisciplineDayDetails(merged, 'hurdles').practiceFlow).toEqual([
+      { kind: 'routine', routineName: 'Dynamic Sprint Warmup' },
+      { kind: 'routine', routineName: 'Hurdle Mobility' },
+      { kind: 'workout' },
+    ]);
+  });
+
   it('resolves workout input templates for built-in and custom tenant categories', () => {
     expect(resolveWorkoutTemplate('Block Starts / Accel')).toBe('reps_sets');
     expect(resolveWorkoutTemplate('Hurdle Rhythm')).toBe('freeform');

@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.14.0',
+    date: '2026-12-07',
+    title: 'Sprint/Hurdle Routines, Practice Flow & Hurdle Helpers (Phase 2)',
+    highlights: [
+      'Added 6 built-in Sprint & Hurdle routine presets (Dynamic Sprint Warmup, Wickets, Hurdle Mobility, Block Start Setup, Plyo/Bounding, Sprint Cool-Down) plus a Settings → Routines & Warmups studio to enable, duplicate, or build custom routines with timed drills.',
+      'Added drag-and-drop (and Up/Down) Practice Flow chronological ordering in Day Settings & Workout Editor, saved per discipline so athletes see Pre-Session routines, Main Session, and Post-Session blocks in exact practice order.',
+      'Added dedicated Hurdle Prescription helpers (rep count, # hurdles, height 30"–42", step rhythm 1-step through 17-step, and spacing presets) inside Weekly Planner cells and Schedule cards.',
+    ],
+  },
+  {
     version: '1.13.0',
     date: '2026-12-07',
     title: 'Multi-Discipline Coaching, Custom Workouts & Coach Scoping (Phase 1)',

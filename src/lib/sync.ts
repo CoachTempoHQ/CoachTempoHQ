@@ -17,6 +17,7 @@ import type {
   PlanTemplate,
   PlanTemplateDay,
   PostseasonGroup,
+  PracticeFlowBlock,
   ProgramMemberProfile,
   RaceResult,
   Routine,
@@ -415,6 +416,7 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
     const extendedRow = {
       ...baseRow,
       athlete_id: w.athleteId ?? null,
+      practice_flow: w.practiceFlow ?? null,
       discipline_details: w.disciplineDetails ?? {},
       ...(w.programId ? { program_id: w.programId } : {}),
     };
@@ -705,6 +707,8 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
       enabled_disciplines: s.enabledDisciplines ?? null,
       enabled_events: s.enabledEvents ?? null,
       workout_types: s.workoutTypes ?? null,
+      custom_routines: s.customRoutines ?? null,
+      hidden_routine_ids: s.hiddenRoutineIds ?? null,
     };
     const { error } = await sb
       .from('team_settings')
@@ -1252,6 +1256,9 @@ export async function pullCloudDataset(userId: string): Promise<{
     structuredSteps: Array.isArray(r.structured_steps) ? r.structured_steps : [],
     stridesRx: r.strides_rx ?? '',
     routines: Array.isArray(r.routines) ? r.routines : [],
+    ...(Array.isArray(r.practice_flow)
+      ? { practiceFlow: r.practice_flow as PracticeFlowBlock[] }
+      : {}),
     customAthletePaces: (r.custom_athlete_paces ?? {}) as Record<string, string>,
     coachNotes: r.coach_notes ?? '',
     ...(r.discipline_details && typeof r.discipline_details === 'object'
@@ -1430,6 +1437,8 @@ export async function pullCloudDataset(userId: string): Promise<{
       enabled_disciplines?: DisciplineId[] | null;
       enabled_events?: string[] | null;
       workout_types?: TenantWorkoutType[] | null;
+      custom_routines?: Routine[] | null;
+      hidden_routine_ids?: string[] | null;
       is_suspended?: boolean;
       suspended_reason?: string;
       updated_at?: string;
@@ -1455,6 +1464,10 @@ export async function pullCloudDataset(userId: string): Promise<{
         : undefined,
       enabledEvents: Array.isArray(sRow.enabled_events) ? sRow.enabled_events : undefined,
       workoutTypes: Array.isArray(sRow.workout_types) ? sRow.workout_types : undefined,
+      customRoutines: Array.isArray(sRow.custom_routines) ? sRow.custom_routines : undefined,
+      hiddenRoutineIds: Array.isArray(sRow.hidden_routine_ids)
+        ? sRow.hidden_routine_ids
+        : undefined,
       isSuspended: Boolean(sRow.is_suspended),
       suspendedReason: typeof sRow.suspended_reason === 'string' ? sRow.suspended_reason : '',
       updatedAt: sRow.updated_at,

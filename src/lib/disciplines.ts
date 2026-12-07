@@ -6,6 +6,7 @@ import type {
   DisciplineId,
   GroupPrescription,
   PaceZone,
+  PracticeFlowBlock,
   TeamSettings,
   TenantWorkoutType,
   TrainingBand,
@@ -420,6 +421,7 @@ export function resolveDisciplineDayDetails(
   workoutCategory: WorkoutCategory;
   primaryPaceZone: PaceZone;
   routines: string[];
+  practiceFlow?: PracticeFlowBlock[];
   stridesRx: string;
   coachNotes: string;
 } {
@@ -431,6 +433,11 @@ export function resolveDisciplineDayDetails(
     workoutCategory: override?.workoutCategory ?? workout.workoutCategory,
     primaryPaceZone: override?.primaryPaceZone ?? workout.primaryPaceZone,
     routines: override?.routines ?? workout.routines,
+    ...(override?.practiceFlow
+      ? { practiceFlow: override.practiceFlow.map((b) => ({ ...b })) }
+      : workout.practiceFlow
+        ? { practiceFlow: workout.practiceFlow.map((b) => ({ ...b })) }
+        : {}),
     stridesRx: override?.stridesRx ?? workout.stridesRx,
     coachNotes: override?.coachNotes ?? workout.coachNotes,
   };
@@ -451,6 +458,9 @@ export function applyDisciplineDayDetailsToWorkout(
     workoutCategory: resolved.workoutCategory,
     primaryPaceZone: resolved.primaryPaceZone,
     routines: [...resolved.routines],
+    ...(resolved.practiceFlow
+      ? { practiceFlow: resolved.practiceFlow.map((b) => ({ ...b })) }
+      : {}),
     stridesRx: resolved.stridesRx,
     coachNotes: resolved.coachNotes,
   };
@@ -486,6 +496,9 @@ export function mergeScopedWorkoutSave(params: {
         workoutCategory: edited.workoutCategory,
         primaryPaceZone: edited.primaryPaceZone,
         routines: [...edited.routines],
+        ...(edited.practiceFlow?.length
+          ? { practiceFlow: edited.practiceFlow.map((b) => ({ ...b })) }
+          : {}),
         stridesRx: edited.stridesRx,
         coachNotes: edited.coachNotes,
       };
@@ -534,6 +547,9 @@ export function mergeScopedWorkoutSave(params: {
         workoutCategory: existing.workoutCategory,
         primaryPaceZone: existing.primaryPaceZone,
         routines: [...existing.routines],
+        ...(existing.practiceFlow?.length
+          ? { practiceFlow: existing.practiceFlow.map((b) => ({ ...b })) }
+          : {}),
         stridesRx: existing.stridesRx,
         coachNotes: existing.coachNotes,
       };
@@ -548,6 +564,9 @@ export function mergeScopedWorkoutSave(params: {
       workoutCategory: edited.workoutCategory,
       primaryPaceZone: edited.primaryPaceZone,
       routines: [...edited.routines],
+      ...(edited.practiceFlow?.length
+        ? { practiceFlow: edited.practiceFlow.map((b) => ({ ...b })) }
+        : {}),
       stridesRx: edited.stridesRx,
       coachNotes: edited.coachNotes,
     };

@@ -14,8 +14,10 @@ import type {
 import {
   POSTSEASON_GROUPS,
   computeSeasonPhase,
+  getAutoStridesForWeek,
   sanitizeWorkoutOnCategoryChange,
 } from '../engine/schedule';
+import { PracticeFlowEditor } from './coach/PracticeFlowEditor';
 import { defaultPaceZoneForCategory } from '../engine/vdot';
 import { ALL_WORKOUT_CATEGORIES } from '../engine/cellFormatter';
 import { getBandDisplayName, getBandToggleProps } from '../lib/groupColors';
@@ -128,16 +130,6 @@ export function WorkoutEditorModal({
           [activeGroupTab]: { ...cur, [field]: value },
         },
       };
-    });
-  };
-
-  const toggleRoutine = (rName: string) => {
-    setDraft((prev) => {
-      if (!prev) return prev;
-      const next = prev.routines.includes(rName)
-        ? prev.routines.filter((item) => item !== rName)
-        : [...prev.routines, rName];
-      return { ...prev, routines: next };
     });
   };
 
@@ -607,45 +599,33 @@ export function WorkoutEditorModal({
             )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
-                Strides Override (optional)
-              </label>
-              <input
-                type="text"
-                value={draft.stridesRx}
-                onChange={(e) => setDraft({ ...draft, stridesRx: e.target.value })}
-                placeholder="Blank = auto-prescribe by week"
-                className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
-                Routines
-              </label>
-              <div className="flex flex-wrap gap-1.5">
-                {routines.map((r) => {
-                  const selected = draft.routines.includes(r.name);
-                  return (
-                    <button
-                      key={r.id}
-                      type="button"
-                      onClick={() => toggleRoutine(r.name)}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold border ${
-                        selected
-                          ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-[var(--brand-primary)]'
-                          : 'bg-[var(--bg-input)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
-                      }`}
-                    >
-                      {r.name}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+          <div>
+            <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+              Strides Override (optional)
+            </label>
+            <input
+              type="text"
+              value={draft.stridesRx}
+              onChange={(e) => setDraft({ ...draft, stridesRx: e.target.value })}
+              placeholder="Blank = auto-prescribe by week"
+              className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm"
+            />
           </div>
+
+          <PracticeFlowEditor
+            routines={draft.routines}
+            practiceFlow={draft.practiceFlow}
+            hasWorkout={draft.workoutCategory !== 'Off'}
+            hasStrides={Boolean(
+              draft.stridesRx || getAutoStridesForWeek(draft.weekNum, draft.workoutCategory)
+            )}
+            availableRoutines={routines}
+            onChange={({ routines: nextRoutines, practiceFlow: nextFlow }) =>
+              setDraft((prev) =>
+                prev ? { ...prev, routines: nextRoutines, practiceFlow: nextFlow } : prev
+              )
+            }
+          />
 
           <div>
             <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">

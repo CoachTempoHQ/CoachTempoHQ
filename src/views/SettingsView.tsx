@@ -22,6 +22,7 @@ import {
 import type {
   Athlete,
   DisciplineId,
+  Routine,
   Season,
   TeamSettings,
   TenantWorkoutType,
@@ -30,6 +31,8 @@ import type {
   WeatherLocationPreference,
   WorkoutInputTemplate,
 } from '../types/domain';
+import { DEFAULT_ROUTINES } from '../data/routines';
+import { RoutinesManagerSection } from '../components/coach/RoutinesManagerSection';
 import {
   ALL_DISCIPLINES,
   ALL_EVENT_OPTIONS,
@@ -80,6 +83,7 @@ interface SettingsViewProps {
   theme: ThemeMode;
   athletes: Athlete[];
   seasons?: Season[];
+  baseRoutines?: Routine[];
   canEditTeamSettings: boolean;
   isAdmin?: boolean;
   currentUserId?: string | null;
@@ -113,6 +117,16 @@ function cloneSettings(s: TeamSettings): TeamSettings {
   return {
     ...s,
     trainingBands: s.trainingBands.map((b) => ({ ...b })),
+    ...(s.customRoutines
+      ? {
+          customRoutines: s.customRoutines.map((r) => ({
+            ...r,
+            exercises: r.exercises.map((ex) => ({ ...ex })),
+            ...(r.disciplines ? { disciplines: [...r.disciplines] } : {}),
+          })),
+        }
+      : {}),
+    ...(s.hiddenRoutineIds ? { hiddenRoutineIds: [...s.hiddenRoutineIds] } : {}),
   };
 }
 
@@ -121,6 +135,7 @@ export function SettingsView({
   theme,
   athletes,
   seasons = [],
+  baseRoutines = DEFAULT_ROUTINES,
   canEditTeamSettings,
   isAdmin = false,
   currentUserId = null,
@@ -1506,6 +1521,22 @@ export function SettingsView({
                 </div>
               </div>
             </section>
+
+            <RoutinesManagerSection
+              baseRoutines={baseRoutines}
+              customRoutines={draft.customRoutines ?? []}
+              hiddenRoutineIds={draft.hiddenRoutineIds ?? []}
+              enabledDisciplines={draftDisciplines}
+              onChange={(patch) =>
+                setDraft((prev) => ({
+                  ...prev,
+                  ...('customRoutines' in patch ? { customRoutines: patch.customRoutines } : {}),
+                  ...('hiddenRoutineIds' in patch
+                    ? { hiddenRoutineIds: patch.hiddenRoutineIds }
+                    : {}),
+                }))
+              }
+            />
           </>
         )}
 

@@ -61,6 +61,7 @@ import {
   mergeScopedWorkoutSave,
 } from './lib/disciplines';
 import { PLATFORM_NAME } from './lib/platform';
+import { getEffectiveRoutines } from './lib/practiceFlow';
 import { getSupabaseClient } from './lib/supabase';
 import { isSupabaseConfigured } from './lib/supabaseConfig';
 import {
@@ -654,6 +655,11 @@ export default function App() {
             teamSettings.trainingBands
           ),
     [isAdultMode, programAthletes, activeCoachDisciplines, teamSettings.trainingBands]
+  );
+
+  const effectiveRoutines = useMemo(
+    () => getEffectiveRoutines(dataset.routines, teamSettings),
+    [dataset.routines, teamSettings]
   );
 
   const scopedCoachAthleteIdSet = useMemo(
@@ -1526,8 +1532,8 @@ export default function App() {
 
   const handleOpenRoutine = (routineName: string, stridesOverride?: string) => {
     const match =
-      dataset.routines.find((r) => r.name.toLowerCase() === routineName.toLowerCase()) ??
-      dataset.routines[0];
+      effectiveRoutines.find((r) => r.name.toLowerCase() === routineName.toLowerCase()) ??
+      effectiveRoutines[0];
     if (!match) return;
     setDrawerRoutine({ routine: match, stridesOverride });
   };
@@ -2051,7 +2057,7 @@ export default function App() {
             athlete={currentAthlete}
             workouts={seasonWorkouts}
             workoutLogs={programLogs}
-            routines={dataset.routines}
+            routines={effectiveRoutines}
             vdotEntry={activeVdotEntry}
             weatherByDate={weatherByDate}
             todayIso={todayIso}
@@ -2146,7 +2152,7 @@ export default function App() {
               currentUserId={userProfile?.userId ?? null}
               workouts={seasonWorkouts}
               allWorkouts={programWorkouts}
-              routines={dataset.routines}
+              routines={effectiveRoutines}
               results={scopedCoachResults}
               workoutLogs={scopedCoachLogs}
               events={programEvents}
@@ -2208,6 +2214,7 @@ export default function App() {
               theme={theme}
               athletes={programAthletes}
               seasons={programSeasons}
+              baseRoutines={dataset.routines}
               canEditTeamSettings={!isSupabaseConfigured || isCoach}
               isAdmin={isAdmin}
               currentUserId={userProfile?.userId ?? null}
@@ -2312,7 +2319,7 @@ export default function App() {
             seasonId={activeSeason?.id ?? 'season-2027-track'}
             initialWorkout={workoutEditorState.workout}
             existingWorkouts={seasonWorkouts}
-            routines={dataset.routines}
+            routines={effectiveRoutines}
             defaultDate={todayIso}
             defaultWeekNum={seasonWorkouts[seasonWorkouts.length - 1]?.weekNum ?? 1}
             trainingBands={teamSettings.trainingBands}
@@ -2369,7 +2376,7 @@ export default function App() {
         existingLog={logModalState.existingLog}
         prefillMinutes={logModalPrefill.minutes}
         prefillMiles={logModalPrefill.miles}
-        availableRoutines={dataset.routines.map((r) => r.name)}
+        availableRoutines={effectiveRoutines.map((r) => r.name)}
         coachingMode={teamSettings.coachingMode}
         onClose={() => setLogModalState({ open: false, workout: null, existingLog: null })}
         onSave={handleSaveWorkoutLog}
