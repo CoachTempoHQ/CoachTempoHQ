@@ -49,6 +49,19 @@ function isMissingPreviewRpc(err: unknown): boolean {
   );
 }
 
+function extractAuthError(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message) return err.message;
+  if (err && typeof err === 'object') {
+    const obj = err as { message?: unknown; details?: unknown; hint?: unknown };
+    const msg = typeof obj.message === 'string' && obj.message.trim() ? obj.message.trim() : '';
+    const details =
+      typeof obj.details === 'string' && obj.details.trim() ? obj.details.trim() : '';
+    if (msg && details && !msg.includes(details)) return `${msg} (${details})`;
+    if (msg) return msg;
+  }
+  return fallback;
+}
+
 export function AuthView({
   mode,
   athletes,
@@ -117,7 +130,7 @@ export function AuthView({
         if (error) throw error;
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Sign-in failed');
+      setErrorMsg(extractAuthError(err, 'Sign-in failed'));
     } finally {
       setBusy(false);
     }
@@ -149,7 +162,7 @@ export function AuthView({
         setSelectedAthleteId('');
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to verify invite code');
+      setErrorMsg(extractAuthError(err, 'Unable to verify invite code'));
     } finally {
       setBusy(false);
     }
@@ -180,7 +193,7 @@ export function AuthView({
       }
       await onClaimSuccess();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to link account');
+      setErrorMsg(extractAuthError(err, 'Unable to link account'));
     } finally {
       setBusy(false);
     }

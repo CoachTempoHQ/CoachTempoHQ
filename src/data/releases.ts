@@ -2,6 +2,15 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.8.2',
+    date: '2026-12-06',
+    title: 'External Coach & Athlete Onboarding Fix',
+    highlights: [
+      'Fixed database profile guard trigger & overload ambiguity so new external coaches and athletes can claim setup/invite codes cleanly.',
+      'Improved Supabase RPC error reporting on the setup screen so exact error details appear instead of generic fallback text.',
+    ],
+  },
+  {
     version: '1.8.1',
     date: '2026-12-06',
     title: 'Athlete Weather Override & General Location Fallback',
