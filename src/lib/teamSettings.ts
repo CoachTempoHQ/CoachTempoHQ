@@ -298,6 +298,10 @@ export function sanitizeTeamSettings(
     weatherLon,
     practiceLocations: cleanList(raw.practiceLocations, defaultLocs),
     practiceTimes: cleanList(raw.practiceTimes, DEFAULT_PRACTICE_TIMES),
+    ...(raw.isSuspended ? { isSuspended: true } : {}),
+    ...(typeof raw.suspendedReason === 'string' && raw.suspendedReason
+      ? { suspendedReason: raw.suspendedReason }
+      : {}),
     ...(typeof raw.updatedAt === 'string' ? { updatedAt: raw.updatedAt } : {}),
   };
 }

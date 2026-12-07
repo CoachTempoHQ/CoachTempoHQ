@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.9.0',
+    date: '2026-12-07',
+    title: 'Admin Tenant Monitor Mode & Account Moderation',
+    highlights: [
+      'Upgraded Platform Programs Overview in Settings with an interactive Tenant Monitor mode for super-admins.',
+      'Inspect any tenant workspace’s active accounts, last sign-in times, coaches, invite codes, recent workouts, and recent logs from one view.',
+      'Added database-enforced Suspend / Reactivate and Delete controls for external workspaces and individual non-admin user accounts.',
+    ],
+  },
+  {
     version: '1.8.4',
     date: '2026-12-07',
     title: 'Invite via Email & Pre-Built Join Links',

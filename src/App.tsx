@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { Session } from '@supabase/supabase-js';
 import {
   AlertTriangle,
+  Ban,
   Calendar,
   CheckCircle2,
   ClipboardList,
@@ -1150,6 +1151,57 @@ export default function App() {
     isSupabaseConfigured &&
     session &&
     profileLoaded &&
+    !isAdmin &&
+    (userProfile?.isSuspended || teamSettings.isSuspended)
+  ) {
+    const isAccountSuspended = Boolean(userProfile?.isSuspended);
+    const reason = isAccountSuspended
+      ? userProfile?.suspendedReason
+      : teamSettings.suspendedReason;
+    return (
+      <div className="min-h-screen flex items-center justify-center p-4 bg-[var(--bg-canvas)]">
+        <div className="w-full max-w-md rounded-2xl border border-[var(--rose)]/40 bg-[var(--bg-card)] p-6 shadow-xl space-y-4">
+          <div className="flex items-center gap-2.5 text-[var(--rose)]">
+            <Ban className="w-5 h-5 shrink-0" />
+            <h2 className="text-base font-extrabold">
+              {isAccountSuspended ? 'Account Suspended' : 'Workspace Suspended'}
+            </h2>
+          </div>
+          <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+            {isAccountSuspended
+              ? `Access for ${userProfile?.email ?? 'this account'} has been paused by the platform administrator.`
+              : `Access to the ${teamSettings.teamName} workspace has been paused by the platform administrator.`}
+          </p>
+          {reason && (
+            <p className="text-xs font-semibold text-[var(--rose)] bg-[var(--rose-soft)] p-3 rounded-xl">
+              Reason: {reason}
+            </p>
+          )}
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => void refreshFromCloud(session.user.id)}
+              className="flex-1 py-2.5 px-4 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-sm font-semibold"
+            >
+              Refresh Status
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleSignOut()}
+              className="py-2.5 px-4 rounded-xl border border-[var(--border-subtle)] text-sm font-semibold"
+            >
+              Sign Out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (
+    isSupabaseConfigured &&
+    session &&
+    profileLoaded &&
     (!userProfile || (!userProfile.athleteId && !isCoach))
   ) {
     return (
@@ -1582,6 +1634,7 @@ export default function App() {
               seasons={programSeasons}
               canEditTeamSettings={!isSupabaseConfigured || isCoach}
               isAdmin={isAdmin}
+              currentUserId={userProfile?.userId ?? null}
               userWeatherOverride={userWeatherOverride}
               activeWeatherLabel={resolvedWeather.location?.label ?? ''}
               activeWeatherSource={resolvedWeather.source}
