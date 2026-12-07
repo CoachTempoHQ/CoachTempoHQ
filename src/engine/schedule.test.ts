@@ -5,11 +5,13 @@ import {
   computeSeasonPhase,
   estimatePrescribedMinutesAndMiles,
   getAutoStridesForWeek,
+  getBandCutdownMinutes,
+  getUniformBandStep,
   resolveGroupPrescription,
   sanitizeWorkoutOnCategoryChange,
 } from './schedule';
 import { getVdotEntry } from './vdot';
-import type { Season, Workout } from '../types/domain';
+import type { Season, TrainingBand, Workout } from '../types/domain';
 
 const SAMPLE_WORKOUT: Workout = {
   id: 'W-TEST-1',
@@ -136,5 +138,52 @@ describe('Schedule engine', () => {
       sixBands
     );
     expect(leveledLong.title).toBe('40 min Long Run');
+  });
+
+  it('honors custom uniform and non-uniform Easy/Long cut-downs from TrainingBand config', () => {
+    const customBands: TrainingBand[] = [
+      { id: 'Blue', name: 'Varsity', color: '#2563EB' },
+      { id: 'Red', name: 'Red', color: '#DC2626', easyCutdownMin: 2, longCutdownMin: 0 },
+      { id: 'Gold', name: 'Gold', color: '#C8A951', easyCutdownMin: 7, longCutdownMin: 12 },
+    ];
+
+    expect(getBandCutdownMinutes('Blue', false, customBands)).toBe(0);
+    expect(getBandCutdownMinutes('Red', false, customBands)).toBe(2);
+    expect(getBandCutdownMinutes('Red', true, customBands)).toBe(0);
+    expect(getBandCutdownMinutes('Gold', false, customBands)).toBe(7);
+    expect(getBandCutdownMinutes('Gold', true, customBands)).toBe(12);
+    expect(getUniformBandStep(customBands, false)).toBeNull();
+
+    const evenBands: TrainingBand[] = [
+      { id: 'Blue', name: 'Blue', color: '#2563EB' },
+      { id: 'Red', name: 'Red', color: '#DC2626', easyCutdownMin: 4, longCutdownMin: 6 },
+      { id: 'Gold', name: 'Gold', color: '#C8A951', easyCutdownMin: 8, longCutdownMin: 12 },
+    ];
+    expect(getUniformBandStep(evenBands, false)).toBe(4);
+    expect(getUniformBandStep(evenBands, true)).toBe(6);
+
+    const easyWorkout: Workout = {
+      ...SAMPLE_WORKOUT,
+      workoutCategory: 'Easy / Base Run',
+      groupPrescriptions: { Blue: { title: '40 min Easy Run', details: '' } },
+    };
+    const longWorkout: Workout = {
+      ...SAMPLE_WORKOUT,
+      workoutCategory: 'Long Run',
+      groupPrescriptions: { Blue: { title: '70 min Long Run', details: '' } },
+    };
+
+    expect(resolveGroupPrescription(easyWorkout, 'Red', false, customBands).title).toBe(
+      '38 min Easy Run'
+    );
+    expect(resolveGroupPrescription(easyWorkout, 'Gold', false, customBands).title).toBe(
+      '33 min Easy Run'
+    );
+    expect(resolveGroupPrescription(longWorkout, 'Red', false, customBands).title).toBe(
+      '70 min Long Run'
+    );
+    expect(resolveGroupPrescription(longWorkout, 'Gold', false, customBands).title).toBe(
+      '58 min Long Run'
+    );
   });
 });

@@ -221,6 +221,11 @@ export function sanitizeTeamSettings(
   const coachingMode: CoachingMode =
     raw.coachingMode === 'adult' ? 'adult' : 'high_school';
 
+  const parseCutdown = (val: unknown): number | undefined => {
+    if (typeof val !== 'number' || !Number.isFinite(val)) return undefined;
+    return Math.max(0, Math.min(120, Math.round(val)));
+  };
+
   const seenIds = new Set<string>();
   const trainingBands: TrainingBand[] = [];
   if (Array.isArray(raw.trainingBands)) {
@@ -238,7 +243,16 @@ export function sanitizeTeamSettings(
       if (seenIds.has(id.toLowerCase())) continue;
       seenIds.add(id.toLowerCase());
       const color = normalizeHexColor(item.color, '#2563EB');
-      trainingBands.push({ id, name, color });
+      const bandIndex = trainingBands.length;
+      const easyCutdownMin = bandIndex > 0 ? parseCutdown(item.easyCutdownMin) : undefined;
+      const longCutdownMin = bandIndex > 0 ? parseCutdown(item.longCutdownMin) : undefined;
+      trainingBands.push({
+        id,
+        name,
+        color,
+        ...(easyCutdownMin !== undefined ? { easyCutdownMin } : {}),
+        ...(longCutdownMin !== undefined ? { longCutdownMin } : {}),
+      });
     }
   }
 

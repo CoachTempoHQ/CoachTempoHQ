@@ -56,6 +56,16 @@ describe('cellFormatter & number-first planner cells', () => {
     expect(levelMinutesFromBlue(20, 'Orange', 'Easy / Base Run')).toBe(15);
     expect(levelMinutesFromBlue(65, 'Red', 'Long Run')).toBe(60);
     expect(levelMinutesFromBlue(35, 'Orange', 'Long Run')).toBe(25);
+
+    const customBands = [
+      { id: 'Blue', name: 'Blue', color: '#2563EB' },
+      { id: 'Red', name: 'Red', color: '#DC2626', easyCutdownMin: 0, longCutdownMin: 8 },
+      { id: 'Gold', name: 'Gold', color: '#C8A951', easyCutdownMin: 6, longCutdownMin: 15 },
+    ];
+    expect(levelMinutesFromBlue(40, 'Red', 'Easy / Base Run', customBands)).toBe(40);
+    expect(levelMinutesFromBlue(40, 'Gold', 'Easy / Base Run', customBands)).toBe(34);
+    expect(levelMinutesFromBlue(70, 'Red', 'Long Run', customBands)).toBe(62);
+    expect(levelMinutesFromBlue(70, 'Gold', 'Long Run', customBands)).toBe(55);
   });
 
   it('formats number-first Tempo, Progression, PPM, Fartlek, Intervals & Race presets', () => {

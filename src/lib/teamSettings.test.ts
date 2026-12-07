@@ -109,6 +109,32 @@ describe('teamSettings & dynamic group colors', () => {
     expect((activeToggle.style as Record<string, string>)['--band-contrast']).toBe('#0B1D3A');
   });
 
+  it('sanitizes per-band Easy and Long cut-down minutes while stripping leader overrides', () => {
+    const clean = sanitizeTeamSettings({
+      trainingBands: [
+        { id: 'Blue', name: 'Blue', color: '#2563EB', easyCutdownMin: 5, longCutdownMin: 10 },
+        { id: 'Red', name: 'Red', color: '#DC2626', easyCutdownMin: 0, longCutdownMin: 8 },
+        { id: 'Gold', name: 'Gold', color: '#C8A951', easyCutdownMin: -4, longCutdownMin: 200 },
+      ],
+    });
+
+    expect(clean.trainingBands[0]).toEqual({ id: 'Blue', name: 'Blue', color: '#2563EB' });
+    expect(clean.trainingBands[1]).toEqual({
+      id: 'Red',
+      name: 'Red',
+      color: '#DC2626',
+      easyCutdownMin: 0,
+      longCutdownMin: 8,
+    });
+    expect(clean.trainingBands[2]).toEqual({
+      id: 'Gold',
+      name: 'Gold',
+      color: '#C8A951',
+      easyCutdownMin: 0,
+      longCutdownMin: 120,
+    });
+  });
+
   it('formats platform and workspace document titles with TempoHQ branding', () => {
     expect(PLATFORM_NAME).toBe('TempoHQ');
     expect(formatPlatformDocumentTitle()).toBe('TempoHQ — Distance Running Coaching Platform');

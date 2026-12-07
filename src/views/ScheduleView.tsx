@@ -289,7 +289,7 @@ export function ScheduleView({
             const effectiveGroup = isAdultMode ? INDIVIDUAL_RX_KEY : resolvedSelectedGroup;
             const rx = isAdultMode
               ? resolveAdultWorkoutPrescription(w)
-              : resolveGroupPrescription(w, resolvedSelectedGroup, isCompPhase, bandIds);
+              : resolveGroupPrescription(w, resolvedSelectedGroup, isCompPhase, trainingBands);
             const split = computeWorkoutSplitText(w, vdotEntry);
             const strides = w.stridesRx || getAutoStridesForWeek(w.weekNum, w.workoutCategory);
             const weather = weatherByDate[w.workoutDate];

@@ -5,6 +5,7 @@ import type {
   Season,
   SeasonPhase,
   TeamEvent,
+  TrainingBand,
   TrainingGroup,
   VdotEntry,
   Workout,
@@ -14,6 +15,50 @@ import { defaultPaceZoneForCategory } from './vdot';
 
 export const TRAINING_GROUPS: TrainingGroup[] = ['Blue', 'Red', 'Gold', 'Green', 'Orange'];
 export const POSTSEASON_GROUPS: PostseasonGroup[] = ['Varsity', 'JV'];
+export const DEFAULT_EASY_CUTDOWN_MIN = 3;
+export const DEFAULT_LONG_CUTDOWN_MIN = 5;
+
+export type BandOrderInput = ReadonlyArray<TrainingGroup | TrainingBand>;
+
+export function extractBandIds(bands: BandOrderInput = TRAINING_GROUPS): TrainingGroup[] {
+  return bands.map((b) => (typeof b === 'string' ? b : b.id));
+}
+
+export function getBandCutdownMinutes(
+  group: TrainingGroup,
+  isLongRun: boolean,
+  bands: BandOrderInput = TRAINING_GROUPS
+): number {
+  const ids = extractBandIds(bands);
+  const bandIndex = ids.indexOf(group);
+  if (bandIndex <= 0) return 0;
+
+  const entry = bands[bandIndex];
+  if (entry && typeof entry !== 'string') {
+    const custom = isLongRun ? entry.longCutdownMin : entry.easyCutdownMin;
+    if (typeof custom === 'number' && Number.isFinite(custom) && custom >= 0) {
+      return Math.min(120, Math.round(custom));
+    }
+  }
+
+  return bandIndex * (isLongRun ? DEFAULT_LONG_CUTDOWN_MIN : DEFAULT_EASY_CUTDOWN_MIN);
+}
+
+export function getUniformBandStep(
+  bands: ReadonlyArray<TrainingBand>,
+  isLongRun: boolean
+): number | null {
+  if (bands.length < 2) {
+    return isLongRun ? DEFAULT_LONG_CUTDOWN_MIN : DEFAULT_EASY_CUTDOWN_MIN;
+  }
+  const first = getBandCutdownMinutes(bands[1].id, isLongRun, bands);
+  for (let i = 1; i < bands.length; i++) {
+    if (getBandCutdownMinutes(bands[i].id, isLongRun, bands) !== i * first) {
+      return null;
+    }
+  }
+  return first;
+}
 
 export function computeSeasonPhase(
   dateStr: string,
@@ -79,10 +124,17 @@ export function getAutoStridesForWeek(
 export function stepDownNumericPrescription(
   baseText: string,
   stepsDown: number,
-  isLongRun: boolean
+  isLongRun: boolean,
+  customMinutesDelta?: number
 ): string {
-  if (!baseText || stepsDown <= 0) return baseText;
-  const minDelta = isLongRun ? 5 : 3;
+  const minDelta = isLongRun ? DEFAULT_LONG_CUTDOWN_MIN : DEFAULT_EASY_CUTDOWN_MIN;
+  const effectiveMinDelta =
+    customMinutesDelta !== undefined
+      ? Math.max(0, Math.round(customMinutesDelta))
+      : Math.max(0, stepsDown) * minDelta;
+
+  if (!baseText || effectiveMinDelta <= 0) return baseText;
+
   const minFloor = isLongRun ? 25 : 15;
   const mileDelta = isLongRun ? 1.0 : 0.5;
   const mileFloor = isLongRun ? 3.0 : 2.0;
@@ -92,17 +144,24 @@ export function stepDownNumericPrescription(
   if (minRegex.test(baseText)) {
     return baseText.replace(minRegex, (_match, numStr: string, unit: string) => {
       const val = Number(numStr);
-      const next = Math.max(minFloor, Math.round(val - stepsDown * minDelta));
+      const next = Math.max(Math.min(Math.round(val), minFloor), Math.round(val - effectiveMinDelta));
       return `${next} ${unit}`;
     });
   }
 
   // Fallback: step down miles (e.g. "7 mi", "7.5 miles")
+  const effectiveMileDelta =
+    customMinutesDelta !== undefined
+      ? (effectiveMinDelta / minDelta) * mileDelta
+      : Math.max(0, stepsDown) * mileDelta;
   const mileRegex = /(\b\d+(?:\.\d+)?)\s*(mi|mile|miles)\b/i;
   if (mileRegex.test(baseText)) {
     return baseText.replace(mileRegex, (_match, numStr: string, unit: string) => {
       const val = Number(numStr);
-      const next = Math.max(mileFloor, Math.round((val - stepsDown * mileDelta) * 10) / 10);
+      const next = Math.max(
+        Math.min(val, mileFloor),
+        Math.round((val - effectiveMileDelta) * 10) / 10
+      );
       return `${next} ${unit}`;
     });
   }
@@ -118,15 +177,17 @@ export function computeLeveledPrescription(
   leaderRx: GroupPrescription,
   group: TrainingGroup,
   category: WorkoutCategory,
-  groupIds: TrainingGroup[] = TRAINING_GROUPS
+  bands: BandOrderInput = TRAINING_GROUPS
 ): GroupPrescription {
+  const groupIds = extractBandIds(bands);
   const bandIndex = groupIds.indexOf(group);
   if (bandIndex <= 0 || !isAutoLevelCategory(category)) {
     return { title: leaderRx.title, details: leaderRx.details };
   }
   const isLongRun = category === 'Long Run';
+  const cutdownMin = getBandCutdownMinutes(group, isLongRun, bands);
   return {
-    title: stepDownNumericPrescription(leaderRx.title, bandIndex, isLongRun),
+    title: stepDownNumericPrescription(leaderRx.title, bandIndex, isLongRun, cutdownMin),
     details: leaderRx.details,
   };
 }
@@ -135,8 +196,9 @@ export function resolveGroupPrescription(
   workout: Workout,
   selectedGroup: AnyTrainingGroup,
   isCompPhase = false,
-  groupIds: TrainingGroup[] = TRAINING_GROUPS
+  bands: BandOrderInput = TRAINING_GROUPS
 ): GroupPrescription {
+  const groupIds = extractBandIds(bands);
   const direct = workout.groupPrescriptions[selectedGroup];
   if (direct && (direct.title || direct.details)) {
     return direct;
@@ -180,8 +242,9 @@ export function resolveGroupPrescription(
   }
 
   const isLongRun = workout.workoutCategory === 'Long Run';
+  const cutdownMin = getBandCutdownMinutes(selectedGroup as TrainingGroup, isLongRun, bands);
   return {
-    title: stepDownNumericPrescription(leader.title, bandIndex, isLongRun),
+    title: stepDownNumericPrescription(leader.title, bandIndex, isLongRun, cutdownMin),
     details: leader.details,
   };
 }

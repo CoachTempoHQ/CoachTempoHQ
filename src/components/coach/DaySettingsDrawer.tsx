@@ -5,6 +5,7 @@ import type {
   PaceZone,
   Routine,
   StructuredStepNode,
+  TrainingBand,
   WorkoutCategory,
 } from '../../types/domain';
 import { getAutoStridesForWeek } from '../../engine/schedule';
@@ -40,6 +41,7 @@ interface DaySettingsDrawerProps {
   day: WeeklyDraftDay | null;
   routines: Routine[];
   coachingMode?: CoachingMode;
+  trainingBands?: TrainingBand[];
   practiceLocations?: string[];
   practiceTimes?: string[];
   onChangeDay: (updated: WeeklyDraftDay) => void;
@@ -71,6 +73,7 @@ export function DaySettingsDrawer({
   day,
   routines,
   coachingMode = 'high_school',
+  trainingBands,
   practiceLocations,
   practiceTimes,
   onChangeDay,
@@ -327,7 +330,13 @@ export function DaySettingsDrawer({
               <select
                 value={w.workoutCategory}
                 onChange={(e) =>
-                  onChangeDay(changeDayCategoryInDraft(day, e.target.value as WorkoutCategory))
+                  onChangeDay(
+                    changeDayCategoryInDraft(
+                      day,
+                      e.target.value as WorkoutCategory,
+                      trainingBands
+                    )
+                  )
                 }
                 className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm"
               >

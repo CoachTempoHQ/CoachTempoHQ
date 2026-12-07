@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Check, Copy, Download, Watch, X } from 'lucide-react';
-import type { AnyTrainingGroup, VdotEntry, Workout } from '../types/domain';
+import type { AnyTrainingGroup, TrainingBand, VdotEntry, Workout } from '../types/domain';
 import { PLATFORM_NAME } from '../lib/platform';
 import {
   buildWatchStepsForCathedralWorkout,
@@ -12,6 +12,7 @@ interface WatchExportModalProps {
   workout: Workout | null;
   selectedGroup: AnyTrainingGroup;
   vdotEntry: VdotEntry;
+  trainingBands?: TrainingBand[];
   teamName?: string;
   onClose: () => void;
 }
@@ -20,6 +21,7 @@ export function WatchExportModal({
   workout,
   selectedGroup,
   vdotEntry,
+  trainingBands,
   teamName = PLATFORM_NAME,
   onClose,
 }: WatchExportModalProps) {
@@ -28,23 +30,28 @@ export function WatchExportModal({
   const steps = useMemo(
     () =>
       workout
-        ? buildWatchStepsForCathedralWorkout(workout, selectedGroup, vdotEntry)
+        ? buildWatchStepsForCathedralWorkout(workout, selectedGroup, vdotEntry, trainingBands)
         : [],
-    [workout, selectedGroup, vdotEntry]
+    [workout, selectedGroup, vdotEntry, trainingBands]
   );
 
   const intervalsDsl = useMemo(
     () =>
       workout
-        ? compileCathedralWorkoutToIntervalsDsl(workout, selectedGroup, vdotEntry)
+        ? compileCathedralWorkoutToIntervalsDsl(workout, selectedGroup, vdotEntry, trainingBands)
         : '',
-    [workout, selectedGroup, vdotEntry]
+    [workout, selectedGroup, vdotEntry, trainingBands]
   );
 
   if (!workout) return null;
 
   const handleDownloadFit = () => {
-    const bytes = encodeCathedralWorkoutToFitBytes(workout, selectedGroup, vdotEntry);
+    const bytes = encodeCathedralWorkoutToFitBytes(
+      workout,
+      selectedGroup,
+      vdotEntry,
+      trainingBands
+    );
     if (!bytes) return;
     const blob = new Blob([new Uint8Array(bytes)], { type: 'application/octet-stream' });
     const url = URL.createObjectURL(blob);
