@@ -97,6 +97,7 @@ import type {
 } from './types/domain';
 import { AuthView } from './components/AuthView';
 import { AnnouncementBanner } from './components/AnnouncementBanner';
+import { CoachViewAsBar, sortAthletesForViewAs } from './components/CoachViewAsBar';
 import { RoutineDrawer } from './components/RoutineDrawer';
 import { TeamLogo } from './components/TeamLogo';
 import { WhatsNewModal } from './components/WhatsNewModal';
@@ -238,6 +239,7 @@ export default function App() {
   const [customVdot, setCustomVdot] = useState<number | null>(
     () => initialCache?.userProfile?.customVdot ?? null
   );
+  const [coachViewAsAthleteId, setCoachViewAsAthleteId] = useState<string | null>(null);
 
   // Modals & notifications
   const [drawerRoutine, setDrawerRoutine] = useState<{
@@ -549,10 +551,20 @@ export default function App() {
     [teamSettings.trainingBands]
   );
 
+  const viewAsCandidates = useMemo(
+    () => sortAthletesForViewAs(programAthletes),
+    [programAthletes]
+  );
+
   const currentAthlete: Athlete = useMemo(() => {
-    const targetId = isSupabaseConfigured ? userProfile?.athleteId : demoAthleteId;
+    const targetId = isCoach
+      ? coachViewAsAthleteId
+      : isSupabaseConfigured
+        ? userProfile?.athleteId
+        : demoAthleteId;
     const matched = targetId ? programAthletes.find((a) => a.id === targetId) : null;
     if (matched) return matched;
+    if (viewAsCandidates[0]) return viewAsCandidates[0];
     if (programAthletes[0]) return programAthletes[0];
     return {
       id: 'ATH-FALLBACK',
@@ -568,7 +580,16 @@ export default function App() {
       manualVdot: null,
       isActive: true,
     };
-  }, [programAthletes, userProfile, demoAthleteId, bandIds, activeProgramId]);
+  }, [
+    isCoach,
+    coachViewAsAthleteId,
+    userProfile,
+    demoAthleteId,
+    programAthletes,
+    viewAsCandidates,
+    bandIds,
+    activeProgramId,
+  ]);
 
   const seasonWorkouts = useMemo(() => {
     if (!activeSeason) return programWorkouts;
@@ -698,6 +719,7 @@ export default function App() {
   const handleSwitchDemoProgram = useCallback(
     (nextProgramId: string) => {
       setDemoProgramId(nextProgramId);
+      setCoachViewAsAthleteId(null);
       const matchingAthletes = dataset.athletes.filter(
         (a) => (a.programId ?? 'cathedral') === nextProgramId
       );
@@ -1305,6 +1327,7 @@ export default function App() {
     setSyncError(null);
     setUserWeatherOverride(null);
     setApproxLocation(null);
+    setCoachViewAsAthleteId(null);
     setDataset(buildDemoDataset());
     setTeamSettings(sanitizeTeamSettings({ ...DEFAULT_TEAM_SETTINGS }));
     setHasEnteredDemo(false);
@@ -1738,8 +1761,23 @@ export default function App() {
           />
         )}
 
+        {isCoach &&
+          activeTab !== 'coach' &&
+          activeTab !== 'settings' &&
+          viewAsCandidates.length > 0 && (
+            <CoachViewAsBar
+              athletes={viewAsCandidates}
+              selectedAthlete={currentAthlete}
+              activeVdot={activeVdotEntry.vdot}
+              trainingBands={teamSettings.trainingBands}
+              coachingMode={teamSettings.coachingMode}
+              onSelectAthlete={setCoachViewAsAthleteId}
+            />
+          )}
+
         {activeTab === 'schedule' && (
           <ScheduleView
+            key={currentAthlete.id}
             season={activeSeason}
             athlete={currentAthlete}
             workouts={seasonWorkouts}

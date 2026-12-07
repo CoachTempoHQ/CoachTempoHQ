@@ -2,6 +2,15 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.10.1',
+    date: '2026-12-07',
+    title: 'Coach "View As Athlete" Switcher',
+    highlights: [
+      'Added a Coach "View As Athlete / Runner" dropdown bar across Schedule, Paces, Progress, Meets/Races, and Log views so coaches can inspect any athlete’s personalized paces, workouts, and logs on demand.',
+      'Replaces the silent alphabetical fallback that defaulted coaches to the first athlete on the roster.',
+    ],
+  },
+  {
     version: '1.10.0',
     date: '2026-12-07',
     title: 'Pinned Team Announcements & Alert Notifications',
