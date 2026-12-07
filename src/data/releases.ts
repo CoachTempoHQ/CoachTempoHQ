@@ -2,12 +2,22 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
-    version: '1.11.1',
+    version: '1.12.1',
     date: '2026-12-07',
     title: 'Editable Easy & Long Run Band Cut-Down Times',
     highlights: [
       'Added editable Easy Run and Long Run cut-down minute inputs directly on each training band in Settings → Training Color Bands, plus a Quick Step bar to apply uniform step-downs evenly across the roster.',
       'Propagated custom band cut-downs across the Weekly Workout Planner, Day Settings Drawer, Schedule view, Workout Log prefill, and Garmin/Intervals Watch Export while keeping defaults (−3m Easy / −5m Long) intact.',
+    ],
+  },
+  {
+    version: '1.12.0',
+    date: '2026-12-07',
+    title: 'TempoHQ Platform Brand Rollout',
+    highlights: [
+      'Introduced TempoHQ as the overarching multi-tenant coaching platform brand across login, onboarding, PWA app icons/metadata, update banners, and What’s New.',
+      'Preserved each team and private coaching workspace’s custom branding inside the app (Cathedral Distance Hub remains Cathedral’s instance name while coaches keep full control over their team name, colors, and logo).',
+      'Updated external coach setup invites, Admin Tenant Monitor copy, and invite email footers with Powered by TempoHQ branding.',
     ],
   },
   {

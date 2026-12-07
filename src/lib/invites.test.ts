@@ -162,4 +162,37 @@ describe('Invite link and email draft helpers', () => {
     expect(bulk.gmailHref).toContain('bcc=a3%40example.com%2Ccoach-note%40example.com');
     expect(bulk.isLongRecipientList).toBe(false);
   });
+
+  it('uses TempoHQ platform branding for owner setup drafts, empty fallbacks, and email footers', () => {
+    const ownerDraft = buildInviteEmailDraft({
+      code: 'NEW-COACH-26',
+      inviteUrl: 'https://bgross19.github.io/cathedral-distance-hub/?invite=NEW-COACH-26',
+      teamName: 'Cathedral Distance Hub',
+      recipientEmail: 'coach@example.com',
+      targetRole: 'program_owner',
+    });
+
+    expect(ownerDraft.subject).toBe('Set up your coaching workspace on TempoHQ');
+    expect(ownerDraft.body).toContain('set up your own coaching workspace on TempoHQ.');
+    expect(ownerDraft.body).toContain('Powered by TempoHQ');
+
+    const fallbackDraft = buildInviteEmailDraft({
+      code: 'JOIN-26',
+      inviteUrl: 'https://bgross19.github.io/cathedral-distance-hub/?invite=JOIN-26',
+      teamName: '   ',
+      targetRole: 'athlete',
+    });
+    expect(fallbackDraft.subject).toBe("You're invited to join TempoHQ");
+    expect(fallbackDraft.body).toContain('Powered by TempoHQ');
+
+    const tenantDraft = buildInviteEmailDraft({
+      code: 'IRISH-27',
+      inviteUrl: 'https://bgross19.github.io/cathedral-distance-hub/?invite=IRISH-27',
+      teamName: 'Cathedral Distance Hub',
+      targetRole: 'athlete',
+    });
+    expect(tenantDraft.subject).toBe("You're invited to join Cathedral Distance Hub");
+    expect(tenantDraft.body).toContain('Cathedral Distance Hub roster');
+    expect(tenantDraft.body).toContain('Powered by TempoHQ');
+  });
 });

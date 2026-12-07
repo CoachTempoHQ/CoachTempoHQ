@@ -18,10 +18,10 @@ export default defineConfig(({ mode }) => {
         registerType: 'autoUpdate',
         includeAssets: ['favicon.svg', 'icon-192.svg', 'icon-512.svg'],
         manifest: {
-          name: 'Cathedral Distance Hub',
-          short_name: 'Irish XC/Track',
+          name: 'TempoHQ',
+          short_name: 'TempoHQ',
           description:
-            'Cathedral High School Cross Country & Track training schedules, VDOT paces, and workout logs',
+            'Distance running coaching platform for high school teams and private coaches — training schedules, VDOT paces, and workout logs',
           theme_color: '#0B1D3A',
           background_color: '#F4F6FA',
           display: 'standalone',

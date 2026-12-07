@@ -47,9 +47,11 @@ import {
 } from './lib/storage';
 import {
   DEFAULT_TEAM_SETTINGS,
+  applyPlatformBrandingToDom,
   applyTeamBrandingToDom,
   sanitizeTeamSettings,
 } from './lib/teamSettings';
+import { PLATFORM_NAME } from './lib/platform';
 import { getSupabaseClient } from './lib/supabase';
 import { isSupabaseConfigured } from './lib/supabaseConfig';
 import {
@@ -299,10 +301,6 @@ export default function App() {
     saveTheme(theme);
   }, [theme]);
 
-  useEffect(() => {
-    applyTeamBrandingToDom(teamSettings);
-  }, [teamSettings]);
-
   const activeProgramId = isSupabaseConfigured
     ? (userProfile?.programId ?? 'cathedral')
     : demoProgramId;
@@ -478,6 +476,22 @@ export default function App() {
   const isCoach = isSupabaseConfigured
     ? userProfile?.role === 'coach' || userProfile?.role === 'admin'
     : demoRole === 'coach';
+
+  const isPlatformShell =
+    isSupabaseConfigured &&
+    (!authReady ||
+      !session ||
+      !profileLoaded ||
+      !userProfile ||
+      (!userProfile.athleteId && !isCoach));
+
+  useEffect(() => {
+    if (isPlatformShell) {
+      applyPlatformBrandingToDom();
+    } else {
+      applyTeamBrandingToDom(teamSettings);
+    }
+  }, [isPlatformShell, teamSettings]);
 
   useEffect(() => {
     if (isSupabaseConfigured && userProfile && (userProfile.athleteId || isCoach) && pendingInviteCode) {
@@ -1483,7 +1497,7 @@ export default function App() {
   if (!authReady) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[var(--bg-canvas)] text-sm font-semibold text-[var(--text-secondary)]">
-        Loading {teamSettings.teamName}...
+        Loading {PLATFORM_NAME}...
       </div>
     );
   }
@@ -1510,7 +1524,7 @@ export default function App() {
   if (isSupabaseConfigured && session && !profileLoaded && !userProfile) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[var(--bg-canvas)] text-sm font-semibold text-[var(--text-secondary)]">
-        Loading your {teamSettings.teamName} profile...
+        Loading your {PLATFORM_NAME} profile...
       </div>
     );
   }
@@ -1568,8 +1582,8 @@ export default function App() {
           </div>
           <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
             {isAccountSuspended
-              ? `Access for ${userProfile?.email ?? 'this account'} has been paused by the platform administrator.`
-              : `Access to the ${teamSettings.teamName} workspace has been paused by the platform administrator.`}
+              ? `Access for ${userProfile?.email ?? 'this account'} has been paused by the ${PLATFORM_NAME} administrator.`
+              : `Access to the ${teamSettings.teamName} workspace has been paused by the ${PLATFORM_NAME} administrator.`}
           </p>
           {reason && (
             <p className="text-xs font-semibold text-[var(--rose)] bg-[var(--rose-soft)] p-3 rounded-xl">
@@ -1827,7 +1841,7 @@ export default function App() {
       >
         {swUpdateReady && (
           <div className="rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] px-4 py-3 flex items-center justify-between gap-2 shadow-md">
-            <span className="text-xs font-medium">A new version of {teamSettings.teamName} is ready.</span>
+            <span className="text-xs font-medium">A new version of {PLATFORM_NAME} is ready.</span>
             <button
               type="button"
               onClick={() => void applyServiceWorkerUpdate()}
@@ -2090,6 +2104,12 @@ export default function App() {
             />
           </Suspense>
         )}
+
+        <footer className="pt-2 pb-1 text-center text-[11px] text-[var(--text-muted)]">
+          Powered by{' '}
+          <span className="font-semibold text-[var(--text-secondary)]">{PLATFORM_NAME}</span>{' '}
+          &bull; v{LATEST_RELEASE.version}
+        </footer>
       </main>
 
       {/* Bottom Tab Navigation */}

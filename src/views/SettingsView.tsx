@@ -54,6 +54,8 @@ import {
   getBandCutdownMinutes,
   getUniformBandStep,
 } from '../engine/schedule';
+import { PLATFORM_NAME } from '../lib/platform';
+import { LATEST_RELEASE } from '../data/releases';
 import { TeamLogo, renderTeamLogoGlyph } from '../components/TeamLogo';
 import { SeasonManagerPanel } from '../components/coach/SeasonManagerPanel';
 import { AdminProgramsPanel } from '../components/coach/AdminProgramsPanel';
@@ -440,7 +442,10 @@ export function SettingsView({
           <div>
             <h2 className="text-base font-bold">Team &amp; App Settings</h2>
             <p className="text-xs text-[var(--text-muted)]">
-              Customize team branding, logo, colors, and training color bands.
+              Customize team branding, logo, colors, and training color bands.{' '}
+              <span className="font-medium">
+                Powered by {PLATFORM_NAME} &bull; v{LATEST_RELEASE.version}
+              </span>
             </p>
           </div>
         </div>
@@ -865,7 +870,7 @@ export function SettingsView({
                 type="text"
                 value={draft.teamName}
                 onChange={(e) => setDraft((p) => ({ ...p, teamName: e.target.value }))}
-                placeholder="Cathedral Distance Hub"
+                placeholder="e.g. Cathedral Distance Hub or Summit Endurance"
                 className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm font-medium"
               />
             </label>
@@ -878,7 +883,7 @@ export function SettingsView({
                 type="text"
                 value={draft.teamSubtitle}
                 onChange={(e) => setDraft((p) => ({ ...p, teamSubtitle: e.target.value }))}
-                placeholder="Irish Cross Country & Distance Track"
+                placeholder="e.g. Cross Country & Distance Track"
                 className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm"
               />
             </label>

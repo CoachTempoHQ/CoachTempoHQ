@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Check, Copy, Download, Watch, X } from 'lucide-react';
 import type { AnyTrainingGroup, TrainingBand, VdotEntry, Workout } from '../types/domain';
+import { PLATFORM_NAME } from '../lib/platform';
 import {
   buildWatchStepsForCathedralWorkout,
   compileCathedralWorkoutToIntervalsDsl,
@@ -21,7 +22,7 @@ export function WatchExportModal({
   selectedGroup,
   vdotEntry,
   trainingBands,
-  teamName = 'Distance Hub',
+  teamName = PLATFORM_NAME,
   onClose,
 }: WatchExportModalProps) {
   const [copied, setCopied] = useState(false);

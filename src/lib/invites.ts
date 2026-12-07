@@ -1,4 +1,5 @@
 import type { Athlete, CoachingMode, ProgramMemberProfile } from '../types/domain';
+import { PLATFORM_NAME } from './platform';
 
 const PENDING_INVITE_KEY = 'cdh_pending_invite_code_v1';
 const DEFAULT_APP_URL = 'https://bgross19.github.io/cathedral-distance-hub/';
@@ -79,22 +80,24 @@ export function buildInviteEmailDraft(opts: {
   const cleanCode = normalizeInviteCode(opts.code);
   const to = (opts.recipientEmail ?? '').trim();
   const recipientName = (opts.recipientName ?? '').trim();
-  const teamName = opts.teamName.trim() || 'Distance Hub';
+  const teamName = opts.teamName.trim() || PLATFORM_NAME;
   const greeting = recipientName ? `Hi ${recipientName},` : 'Hi there,';
 
   const roleLine =
     opts.targetRole === 'coach'
       ? `You're invited to join the coaching staff for ${teamName}.`
       : opts.targetRole === 'program_owner'
-        ? `You're invited to set up your own coaching workspace on ${teamName}.`
+        ? `You're invited to set up your own coaching workspace on ${PLATFORM_NAME}.`
         : opts.coachingMode === 'adult'
           ? `You're invited to join ${teamName} so you can view your workouts, training paces, and log runs.`
           : `You're invited to join the ${teamName} roster to view your training schedule, paces, and log runs.`;
 
   const subject =
-    opts.targetRole === 'coach'
-      ? `Coach invite for ${teamName}`
-      : `You're invited to join ${teamName}`;
+    opts.targetRole === 'program_owner'
+      ? `Set up your coaching workspace on ${PLATFORM_NAME}`
+      : opts.targetRole === 'coach'
+        ? `Coach invite for ${teamName}`
+        : `You're invited to join ${teamName}`;
 
   const body = [
     greeting,
@@ -107,6 +110,9 @@ export function buildInviteEmailDraft(opts: {
     '2. Sign in with Google or email, then tap Finish Setup.',
     '',
     `If asked for a code directly, enter: ${cleanCode}`,
+    '',
+    '--',
+    `Powered by ${PLATFORM_NAME}`,
   ].join('\n');
 
   const queryParams = `subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
@@ -183,7 +189,7 @@ export function buildBulkInviteEmailDraft(opts: {
   const bccEmails = Array.from(bccSet);
   const bccJoined = bccEmails.join(',');
 
-  const teamName = opts.teamName.trim() || 'Distance Hub';
+  const teamName = opts.teamName.trim() || PLATFORM_NAME;
   const draft = buildInviteEmailDraft({
     code: cleanCode,
     inviteUrl: opts.inviteUrl,

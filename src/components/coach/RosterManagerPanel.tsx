@@ -52,6 +52,7 @@ import {
   getUnregisteredAthletes,
 } from '../../lib/invites';
 import { DEFAULT_TRAINING_BANDS } from '../../lib/teamSettings';
+import { PLATFORM_NAME } from '../../lib/platform';
 
 interface RosterManagerPanelProps {
   athletes: Athlete[];
@@ -150,7 +151,7 @@ export function RosterManagerPanel({
   activeSeasonId,
   trainingBands = DEFAULT_TRAINING_BANDS,
   coachingMode = 'high_school',
-  teamName = 'Distance Hub',
+  teamName = PLATFORM_NAME,
   isAdmin = false,
   onUpdateAthlete,
   onAddAthlete,
