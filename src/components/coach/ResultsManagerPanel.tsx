@@ -15,6 +15,7 @@ interface ResultsManagerPanelProps {
   seasonId: string;
   todayIso: string;
   coachingMode?: CoachingMode;
+  enabledEvents?: string[];
   onSaveResults: (batch: RaceResult[]) => void;
 }
 
@@ -25,12 +26,27 @@ export function ResultsManagerPanel({
   seasonId,
   todayIso,
   coachingMode = 'high_school',
+  enabledEvents,
   onSaveResults,
 }: ResultsManagerPanelProps) {
   const isAdult = coachingMode === 'adult';
   const distanceChoices = isAdult
     ? ['Marathon', 'Half Marathon', '10 Mile', '10K', '5K', '3200m', '1600m', '1 Mile', '800m']
-    : ['5K', '3200m', '1600m', '1 Mile', '800m', '10K', 'Half Marathon', 'Marathon'];
+    : Array.from(
+        new Set([
+          ...(enabledEvents && enabledEvents.length > 0
+            ? enabledEvents.filter((e) => e !== 'Invite / Meet')
+            : []),
+          '5K',
+          '3200m',
+          '1600m',
+          '1 Mile',
+          '800m',
+          '10K',
+          'Half Marathon',
+          'Marathon',
+        ])
+      );
 
   const activeAthletes = useMemo(
     () =>

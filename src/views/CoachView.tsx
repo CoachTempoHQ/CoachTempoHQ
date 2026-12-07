@@ -20,6 +20,7 @@ import type {
   Athlete,
   Coach,
   CoachingMode,
+  DisciplineId,
   PlanTemplate,
   ProgramMemberProfile,
   RaceResult,
@@ -28,11 +29,13 @@ import type {
   TeamAnnouncement,
   TeamEvent,
   TeamInviteCode,
+  TenantWorkoutType,
   TrainingBand,
   VdotEntry,
   Workout,
   WorkoutLog,
 } from '../types/domain';
+import { getDisciplineMeta } from '../lib/disciplines';
 import { aggregateTeamBodyPartSoreness } from '../engine/progress';
 import { generateWeeklyTeamDigest } from '../engine/coachTools';
 import { getBandDisplayName, getBandPillProps } from '../lib/groupColors';
@@ -73,6 +76,17 @@ interface CoachViewProps {
   activeSeasonId: string | null;
   todayIso: string;
   trainingBands?: TrainingBand[];
+  allTrainingBands?: TrainingBand[];
+  enabledDisciplines?: DisciplineId[];
+  enabledEvents?: string[];
+  workoutTypes?: TenantWorkoutType[];
+  scopedDisciplines?: DisciplineId[];
+  coachScopeControl?: {
+    assignedDisciplines: DisciplineId[];
+    showAll: boolean;
+    isLocked: boolean;
+    onToggleShowAll: (showAll: boolean) => void;
+  };
   coachingMode?: CoachingMode;
   teamName?: string;
   coachDisplayName?: string;
@@ -122,6 +136,12 @@ export function CoachView({
   activeSeasonId,
   todayIso,
   trainingBands = DEFAULT_TRAINING_BANDS,
+  allTrainingBands,
+  enabledDisciplines = ['distance'],
+  enabledEvents,
+  workoutTypes,
+  scopedDisciplines,
+  coachScopeControl,
   coachingMode = 'high_school',
   teamName,
   coachDisplayName = 'Coach',
@@ -287,6 +307,59 @@ export function CoachView({
           );
         })}
       </div>
+
+      {!isAdultMode &&
+        coachScopeControl &&
+        (enabledDisciplines.length > 1 || enabledDisciplines.some((d) => d !== 'distance')) && (
+          <div className="print-hide rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-bold text-[var(--text-muted)] uppercase text-[11px] tracking-wide">
+                Coach View Scope:
+              </span>
+              {(coachScopeControl.showAll && !coachScopeControl.isLocked
+                ? enabledDisciplines
+                : coachScopeControl.assignedDisciplines
+              ).map((d) => (
+                <span
+                  key={d}
+                  className="px-2 py-0.5 rounded-full bg-[var(--gold-soft)] border border-[var(--brand-accent)]/40 font-bold text-[var(--text-primary)]"
+                >
+                  {getDisciplineMeta(d).shortLabel}
+                </span>
+              ))}
+            </div>
+            {coachScopeControl.isLocked ? (
+              <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+                Locked to assigned discipline(s)
+              </span>
+            ) : (
+              <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-0.5 gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => coachScopeControl.onToggleShowAll(false)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
+                    !coachScopeControl.showAll
+                      ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
+                      : 'text-[var(--text-secondary)]'
+                  }`}
+                >
+                  My Disciplines
+                </button>
+                <button
+                  type="button"
+                  onClick={() => coachScopeControl.onToggleShowAll(true)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
+                    coachScopeControl.showAll
+                      ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
+                      : 'text-[var(--text-secondary)]'
+                  }`}
+                >
+                  All Team ({enabledDisciplines.length})
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
       {/* Subtab 1: Watchlist & Logs */}
       {subtab === 'watchlist' && (
@@ -645,6 +718,9 @@ export function CoachView({
             planTemplates={planTemplates}
             todayIso={todayIso}
             trainingBands={trainingBands}
+            workoutTypes={workoutTypes}
+            enabledEvents={enabledEvents}
+            scopedDisciplines={scopedDisciplines}
             practiceLocations={practiceLocations}
             practiceTimes={practiceTimes}
             initialWeekNum={initialPlannerWeek}
@@ -664,6 +740,7 @@ export function CoachView({
           seasonId={activeSeasonId ?? season?.id ?? 'season-2027-track'}
           todayIso={todayIso}
           coachingMode={coachingMode}
+          enabledEvents={enabledEvents}
           onSaveResults={onSaveResults}
         />
       )}
@@ -678,7 +755,8 @@ export function CoachView({
           results={results}
           inviteCodes={inviteCodes}
           activeSeasonId={activeSeasonId}
-          trainingBands={trainingBands}
+          trainingBands={allTrainingBands ?? trainingBands}
+          enabledDisciplines={enabledDisciplines}
           coachingMode={coachingMode}
           teamName={teamName}
           isAdmin={isAdmin}

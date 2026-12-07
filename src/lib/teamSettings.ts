@@ -1,4 +1,13 @@
-import type { CoachingMode, TeamLogoIconId, TeamSettings, TrainingBand } from '../types/domain';
+import type {
+  CoachingMode,
+  DisciplineId,
+  TeamLogoIconId,
+  TeamSettings,
+  TenantWorkoutType,
+  TrainingBand,
+  WorkoutInputTemplate,
+} from '../types/domain';
+import { VALID_DISCIPLINE_IDS } from './disciplines';
 import {
   PLATFORM_BRAND_ACCENT,
   PLATFORM_BRAND_PRIMARY,
@@ -246,12 +255,20 @@ export function sanitizeTeamSettings(
       const bandIndex = trainingBands.length;
       const easyCutdownMin = bandIndex > 0 ? parseCutdown(item.easyCutdownMin) : undefined;
       const longCutdownMin = bandIndex > 0 ? parseCutdown(item.longCutdownMin) : undefined;
+      const discipline =
+        typeof item.discipline === 'string' &&
+        VALID_DISCIPLINE_IDS.has(item.discipline as DisciplineId)
+          ? (item.discipline as DisciplineId)
+          : undefined;
+      const autoCascade = typeof item.autoCascade === 'boolean' ? item.autoCascade : undefined;
       trainingBands.push({
         id,
         name,
         color,
         ...(easyCutdownMin !== undefined ? { easyCutdownMin } : {}),
         ...(longCutdownMin !== undefined ? { longCutdownMin } : {}),
+        ...(discipline !== undefined ? { discipline } : {}),
+        ...(autoCascade !== undefined ? { autoCascade } : {}),
       });
     }
   }
@@ -298,6 +315,71 @@ export function sanitizeTeamSettings(
         ? DEFAULT_TEAM_SETTINGS.weatherLon ?? null
         : null;
 
+  const validTemplates = new Set<WorkoutInputTemplate>([
+    'duration',
+    'wu_main_cd',
+    'reps_sets',
+    'freeform',
+    'recovery',
+    'race',
+    'off',
+  ]);
+
+  const enabledDisciplines = Array.isArray(raw.enabledDisciplines)
+    ? Array.from(
+        new Set(
+          raw.enabledDisciplines.filter((d): d is DisciplineId =>
+            typeof d === 'string' && VALID_DISCIPLINE_IDS.has(d as DisciplineId)
+          )
+        )
+      )
+    : undefined;
+
+  const enabledEvents = Array.isArray(raw.enabledEvents)
+    ? Array.from(
+        new Set(
+          raw.enabledEvents
+            .map((e) => (typeof e === 'string' ? e.trim() : ''))
+            .filter(Boolean)
+        )
+      )
+    : undefined;
+
+  const workoutTypes: TenantWorkoutType[] | undefined = Array.isArray(raw.workoutTypes)
+    ? raw.workoutTypes
+        .filter((item): item is TenantWorkoutType => Boolean(item && typeof item === 'object'))
+        .map((item) => {
+          const label = typeof item.label === 'string' ? item.label.trim() : '';
+          const id =
+            typeof item.id === 'string' && item.id.trim()
+              ? item.id.trim()
+              : label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+          const template: WorkoutInputTemplate = validTemplates.has(item.template)
+            ? item.template
+            : 'freeform';
+          const discs = Array.isArray(item.disciplines)
+            ? item.disciplines.filter((d): d is DisciplineId =>
+                typeof d === 'string' && VALID_DISCIPLINE_IDS.has(d as DisciplineId)
+              )
+            : (['distance'] as DisciplineId[]);
+          return {
+            id: id || `wt-${Math.random().toString(36).slice(2, 6)}`,
+            label: label || id || 'Workout',
+            template,
+            enabled: item.enabled !== false,
+            disciplines: discs.length > 0 ? discs : (['distance'] as DisciplineId[]),
+            ...(item.defaultPaceZone ? { defaultPaceZone: item.defaultPaceZone } : {}),
+            ...(typeof item.defaultIntensityPct === 'number' &&
+            Number.isFinite(item.defaultIntensityPct)
+              ? { defaultIntensityPct: Math.max(50, Math.min(100, Math.round(item.defaultIntensityPct))) }
+              : {}),
+            ...(item.supportsAutoCutdown ? { supportsAutoCutdown: true } : {}),
+            ...(item.isCustom ? { isCustom: true } : {}),
+          };
+        })
+        .filter((wt) => Boolean(wt.label))
+    : undefined;
+
   return {
     programId,
     coachingMode,
@@ -312,6 +394,9 @@ export function sanitizeTeamSettings(
       trainingBands.length > 0
         ? trainingBands
         : DEFAULT_TRAINING_BANDS.map((b) => ({ ...b })),
+    ...(enabledDisciplines && enabledDisciplines.length > 0 ? { enabledDisciplines } : {}),
+    ...(enabledEvents ? { enabledEvents } : {}),
+    ...(workoutTypes && workoutTypes.length > 0 ? { workoutTypes } : {}),
     weatherLabel,
     weatherLat,
     weatherLon,

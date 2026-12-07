@@ -6,6 +6,7 @@ import type {
   GroupPrescription,
   RecoveryUnit,
   StructuredCellFields,
+  TenantWorkoutType,
   WorkoutCategory,
 } from '../../types/domain';
 import {
@@ -13,6 +14,7 @@ import {
   RECOVERY_ACTIVITIES,
   parsePrescriptionToStructured,
 } from '../../engine/cellFormatter';
+import { resolveWorkoutTemplate } from '../../lib/disciplines';
 
 interface PlannerCellEditorProps {
   category: WorkoutCategory;
@@ -27,8 +29,12 @@ interface PlannerCellEditorProps {
   showPostseasonFallback?: boolean;
   allowMilesOnEasyLong?: boolean;
   raceDistances?: readonly string[];
+  workoutTypes?: TenantWorkoutType[];
+  availableCategories?: TenantWorkoutType[];
+  overrideCategory?: WorkoutCategory | null;
   onUpdateFields: (patch: Partial<StructuredCellFields>) => void;
   onRelink?: () => void;
+  onChangeOverrideCategory?: (nextCategory: WorkoutCategory | null) => void;
 }
 
 function parseOptionalInt(raw: string): number | null {
@@ -56,25 +62,73 @@ export function PlannerCellEditor({
   showPostseasonFallback = false,
   allowMilesOnEasyLong = false,
   raceDistances,
+  workoutTypes,
+  availableCategories,
+  overrideCategory = null,
   onUpdateFields,
   onRelink,
+  onChangeOverrideCategory,
 }: PlannerCellEditorProps) {
   const displayGroup = groupLabel ?? group;
-  const fields = parsePrescriptionToStructured(prescription, category);
-  const availableRaceDistances = raceDistances ?? RACE_DISTANCES;
+  const effectiveCategory = overrideCategory ?? prescription?.workoutCategory ?? category;
+  const resolvedTemplate = resolveWorkoutTemplate(effectiveCategory, workoutTypes);
+  const fields = parsePrescriptionToStructured(prescription, effectiveCategory, workoutTypes);
+  const availableRaceDistances =
+    raceDistances && raceDistances.length > 0 ? raceDistances : RACE_DISTANCES;
 
-  if (category === 'Off') {
+  const overrideSelector =
+    availableCategories && availableCategories.length > 1 && onChangeOverrideCategory ? (
+      <div className="flex items-center justify-between gap-1 pt-0.5">
+        <select
+          aria-label={`${displayGroup} workout type override`}
+          value={overrideCategory ?? ''}
+          onChange={(e) => {
+            const val = e.target.value;
+            onChangeOverrideCategory(val ? (val as WorkoutCategory) : null);
+          }}
+          className={`max-w-full px-1.5 py-0.5 rounded border text-[10px] font-semibold truncate ${
+            overrideCategory
+              ? 'border-[var(--brand-accent)] bg-[var(--gold-soft)] text-[var(--text-primary)]'
+              : 'border-transparent bg-transparent text-[var(--text-muted)] hover:border-[var(--border-subtle)]'
+          }`}
+          title="Override workout type for this band only"
+        >
+          <option value="">Day: {category}</option>
+          {availableCategories
+            .filter((wt) => wt.label !== category)
+            .map((wt) => (
+              <option key={wt.id} value={wt.label}>
+                {wt.label}
+              </option>
+            ))}
+        </select>
+      </div>
+    ) : null;
+
+  if (effectiveCategory === 'Off' || resolvedTemplate === 'off') {
     return (
-      <div className="px-2.5 py-2 rounded-lg border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 text-[11px] font-semibold text-[var(--text-muted)] text-center select-none">
-        Off / Rest
+      <div className="space-y-1">
+        <div className="px-2.5 py-2 rounded-lg border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 text-[11px] font-semibold text-[var(--text-muted)] text-center select-none">
+          Off / Rest
+        </div>
+        {overrideSelector}
       </div>
     );
   }
 
-  // Easy / Base Run & Long Run: Pure numeric box (+ optional min/mi toggle in Adult mode) + hardcoded suffix
-  if (category === 'Easy / Base Run' || category === 'Long Run') {
-    const isLong = category === 'Long Run';
-    const baseName = isLong ? 'Long Run' : 'Easy Run';
+  // Easy / Base Run, Long Run & custom duration categories
+  if (
+    effectiveCategory === 'Easy / Base Run' ||
+    effectiveCategory === 'Long Run' ||
+    (resolvedTemplate === 'duration' && effectiveCategory !== 'Premeet')
+  ) {
+    const isLong = effectiveCategory === 'Long Run';
+    const baseName =
+      effectiveCategory === 'Long Run'
+        ? 'Long Run'
+        : effectiveCategory === 'Easy / Base Run'
+          ? 'Easy Run'
+          : effectiveCategory;
     const isMilesUnit = allowMilesOnEasyLong && fields.miles != null && fields.minutes == null;
     const suffix = isMilesUnit ? `mi ${baseName}` : `min ${baseName}`;
     const displayVal = isMilesUnit ? fields.miles ?? '' : fields.minutes ?? '';
@@ -120,8 +174,9 @@ export function PlannerCellEditor({
           </span>
         </div>
 
-        <div className="flex items-center justify-end min-h-[16px]">
-          {isLinked && (
+        <div className="flex items-center justify-between gap-1 min-h-[16px]">
+          <div className="min-w-0 flex-1">{overrideSelector}</div>
+          {isLinked && !overrideCategory && (
             <span
               title={`Auto-synced from ${leaderLabel}`}
               className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-[var(--blue-soft)] text-[var(--blue)]"
@@ -137,7 +192,7 @@ export function PlannerCellEditor({
               )
             </span>
           )}
-          {isEdited && onRelink && (
+          {isEdited && onRelink && !overrideCategory && (
             <button
               type="button"
               onClick={onRelink}
@@ -158,58 +213,89 @@ export function PlannerCellEditor({
     );
   }
 
-  // Premeet: pure numeric minutes box + hardcoded "min Premeet"
-  if (category === 'Premeet') {
+  // Freeform / Drill Notes template (Hurdle Rhythm, Plyos / Lift, custom freeform workouts)
+  if (resolvedTemplate === 'freeform') {
     return (
-      <div className="flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-2 py-1.5 bg-[var(--bg-input)] focus-within:border-[#C8A951]">
+      <div className="space-y-1">
         <input
-          type="number"
-          min={0}
-          max={120}
-          step={1}
-          value={fields.minutes ?? ''}
-          onChange={(e) => onUpdateFields({ minutes: parseOptionalInt(e.target.value) })}
-          placeholder="25"
-          aria-label={`${group} premeet minutes`}
-          className="w-12 px-1 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-subtle)] text-center text-xs font-extrabold tabular-nums focus:outline-none focus:border-[#C8A951]"
+          type="text"
+          value={fields.mainWorkout ?? ''}
+          onChange={(e) => onUpdateFields({ mainWorkout: e.target.value })}
+          placeholder={`${effectiveCategory} (e.g. 4 x 5H 3-step)`}
+          aria-label={`${displayGroup} ${effectiveCategory} workout`}
+          className="w-full px-2 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-bold text-[var(--text-primary)] focus:outline-none focus:border-[var(--brand-accent)]"
         />
-        <span className="text-[11px] font-semibold text-[var(--text-secondary)] select-none whitespace-nowrap">
-          min Premeet
-        </span>
+        <input
+          type="text"
+          value={fields.workTime ?? ''}
+          onChange={(e) => onUpdateFields({ workTime: e.target.value })}
+          placeholder="Cues, hurdle height/spacing, rest..."
+          aria-label={`${displayGroup} ${effectiveCategory} notes`}
+          className="w-full px-2 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[11px] text-[var(--text-secondary)] focus:outline-none focus:border-[var(--brand-accent)]"
+        />
+        {overrideSelector}
+      </div>
+    );
+  }
+
+  // Premeet: pure numeric minutes box + hardcoded "min Premeet"
+  if (effectiveCategory === 'Premeet') {
+    return (
+      <div className="space-y-1">
+        <div className="flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-2 py-1.5 bg-[var(--bg-input)] focus-within:border-[#C8A951]">
+          <input
+            type="number"
+            min={0}
+            max={120}
+            step={1}
+            value={fields.minutes ?? ''}
+            onChange={(e) => onUpdateFields({ minutes: parseOptionalInt(e.target.value) })}
+            placeholder="25"
+            aria-label={`${group} premeet minutes`}
+            className="w-12 px-1 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-subtle)] text-center text-xs font-extrabold tabular-nums focus:outline-none focus:border-[#C8A951]"
+          />
+          <span className="text-[11px] font-semibold text-[var(--text-secondary)] select-none whitespace-nowrap">
+            min Premeet
+          </span>
+        </div>
+        {overrideSelector}
       </div>
     );
   }
 
   // Recovery / XT: minutes box + "min" + preset activity dropdown
-  if (category === 'Recovery / XT') {
+  if (effectiveCategory === 'Recovery / XT' || resolvedTemplate === 'recovery') {
     const activity = fields.mainWorkout || 'Recovery Run';
     const isPreset = (RECOVERY_ACTIVITIES as readonly string[]).includes(activity);
     return (
-      <div className="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] p-1.5 bg-[var(--bg-input)] focus-within:border-[#C8A951]">
-        <input
-          type="number"
-          min={0}
-          max={180}
-          step={1}
-          value={fields.minutes ?? ''}
-          onChange={(e) => onUpdateFields({ minutes: parseOptionalInt(e.target.value) })}
-          placeholder="30"
-          aria-label={`${group} recovery minutes`}
-          className="w-11 px-1 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-subtle)] text-center text-xs font-extrabold tabular-nums focus:outline-none focus:border-[#C8A951]"
-        />
-        <span className="text-[10px] font-semibold text-[var(--text-muted)] select-none">min</span>
-        <select
-          value={isPreset ? activity : 'Recovery Run'}
-          onChange={(e) => onUpdateFields({ mainWorkout: e.target.value })}
-          aria-label={`${group} recovery activity`}
-          className="flex-1 min-w-0 px-1.5 py-1 rounded bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] font-semibold focus:outline-none focus:border-[#C8A951]"
-        >
-          {RECOVERY_ACTIVITIES.map((act) => (
-            <option key={act} value={act}>
-              {act}
-            </option>
-          ))}
-        </select>
+      <div className="space-y-1">
+        <div className="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] p-1.5 bg-[var(--bg-input)] focus-within:border-[#C8A951]">
+          <input
+            type="number"
+            min={0}
+            max={180}
+            step={1}
+            value={fields.minutes ?? ''}
+            onChange={(e) => onUpdateFields({ minutes: parseOptionalInt(e.target.value) })}
+            placeholder="30"
+            aria-label={`${group} recovery minutes`}
+            className="w-11 px-1 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-subtle)] text-center text-xs font-extrabold tabular-nums focus:outline-none focus:border-[#C8A951]"
+          />
+          <span className="text-[10px] font-semibold text-[var(--text-muted)] select-none">min</span>
+          <select
+            value={isPreset ? activity : 'Recovery Run'}
+            onChange={(e) => onUpdateFields({ mainWorkout: e.target.value })}
+            aria-label={`${group} recovery activity`}
+            className="flex-1 min-w-0 px-1.5 py-1 rounded bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] font-semibold focus:outline-none focus:border-[#C8A951]"
+          >
+            {RECOVERY_ACTIVITIES.map((act) => (
+              <option key={act} value={act}>
+                {act}
+              </option>
+            ))}
+          </select>
+        </div>
+        {overrideSelector}
       </div>
     );
   }
@@ -254,7 +340,7 @@ export function PlannerCellEditor({
   );
 
   // Fartlek: WU + CD + Reps × On [num][m|s] / Rec [num][m|s]
-  if (category === 'Fartlek') {
+  if (effectiveCategory === 'Fartlek') {
     const workUnit: DurationUnit = fields.workUnit === 'sec' ? 'sec' : 'min';
     const recUnit: DurationUnit = fields.recoveryUnit === 'sec' ? 'sec' : 'min';
     return (
@@ -331,12 +417,13 @@ export function PlannerCellEditor({
             </div>
           </label>
         </div>
+        {overrideSelector}
       </div>
     );
   }
 
   // Intervals: WU + CD + Reps × Dist [num][m|mi] / Rec [num][m|s|jog-m]
-  if (category === 'Intervals') {
+  if (effectiveCategory === 'Intervals') {
     const distUnit: DistanceUnit = fields.workUnit === 'mi' ? 'mi' : 'm';
     const recUnit: RecoveryUnit =
       fields.recoveryUnit === 'sec' || fields.recoveryUnit === 'm'
@@ -420,12 +507,137 @@ export function PlannerCellEditor({
             </div>
           </label>
         </div>
+        {overrideSelector}
+      </div>
+    );
+  }
+
+  // Sprint / Hurdle / Custom Reps & Sets template: Sets × Reps × Amount (m | s | min) + Rest + % Effort
+  if (resolvedTemplate === 'reps_sets') {
+    const workUnit =
+      fields.workUnit === 'sec' || fields.workUnit === 'min' || fields.workUnit === 'mi'
+        ? fields.workUnit
+        : 'm';
+    const nextWorkUnit: Record<string, 'm' | 'sec' | 'min'> = {
+      m: 'sec',
+      sec: 'min',
+      min: 'm',
+      mi: 'm',
+    };
+    const recUnit: RecoveryUnit =
+      fields.recoveryUnit === 'sec' || fields.recoveryUnit === 'm'
+        ? fields.recoveryUnit
+        : 'min';
+    const nextRecUnit: Record<RecoveryUnit, RecoveryUnit> = {
+      min: 'sec',
+      sec: 'm',
+      m: 'min',
+    };
+
+    return (
+      <div className="space-y-1">
+        <div className="grid grid-cols-3 gap-1">
+          <label className="flex flex-col text-[9px] font-bold uppercase text-[var(--text-muted)]">
+            <span className="px-0.5">Sets</span>
+            <input
+              type="number"
+              min={1}
+              max={12}
+              value={fields.sets ?? ''}
+              onChange={(e) => onUpdateFields({ sets: parseOptionalInt(e.target.value) })}
+              placeholder="1"
+              aria-label={`${displayGroup} sets`}
+              className="w-full px-1 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] text-center text-xs font-bold text-[var(--text-primary)] tabular-nums"
+            />
+          </label>
+          <label className="flex flex-col text-[9px] font-bold uppercase text-[var(--text-muted)]">
+            <span className="px-0.5">Reps</span>
+            <input
+              type="number"
+              min={1}
+              max={30}
+              value={fields.reps ?? ''}
+              onChange={(e) => onUpdateFields({ reps: parseOptionalInt(e.target.value) })}
+              placeholder="4"
+              aria-label={`${displayGroup} reps`}
+              className="w-full px-1 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] text-center text-xs font-bold text-[var(--text-primary)] tabular-nums"
+            />
+          </label>
+          <label className="flex flex-col text-[9px] font-bold uppercase text-[var(--text-muted)]">
+            <span className="px-0.5">% Effort</span>
+            <input
+              type="number"
+              min={50}
+              max={100}
+              value={fields.intensityPct ?? ''}
+              onChange={(e) => onUpdateFields({ intensityPct: parseOptionalInt(e.target.value) })}
+              placeholder="95"
+              aria-label={`${displayGroup} effort percent`}
+              className="w-full px-1 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] text-center text-xs font-bold text-[var(--text-primary)] tabular-nums"
+            />
+          </label>
+        </div>
+
+        <div className="grid grid-cols-2 gap-1">
+          <label className="flex flex-col text-[9px] font-bold uppercase text-[var(--text-muted)]">
+            <span className="px-0.5">Dist / Time</span>
+            <div className="flex items-center rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] overflow-hidden">
+              <input
+                type="number"
+                min={0}
+                max={2000}
+                step="any"
+                value={fields.workAmount ?? ''}
+                onChange={(e) => onUpdateFields({ workAmount: parseOptionalNum(e.target.value) })}
+                placeholder="150"
+                aria-label={`${displayGroup} rep distance or time`}
+                className="w-full min-w-0 px-1 py-1 bg-transparent text-center text-xs font-bold text-[var(--text-primary)] tabular-nums focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => onUpdateFields({ workUnit: nextWorkUnit[workUnit] })}
+                title="Cycle unit: m / sec / min"
+                className="shrink-0 px-1 py-1 bg-[var(--bg-surface)] text-[10px] font-bold text-[var(--text-secondary)] border-l border-[var(--border-subtle)]"
+              >
+                {workUnit === 'sec' ? 's' : workUnit}
+              </button>
+            </div>
+          </label>
+
+          <label className="flex flex-col text-[9px] font-bold uppercase text-[var(--text-muted)]">
+            <span className="px-0.5">Rep Rest</span>
+            <div className="flex items-center rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] overflow-hidden">
+              <input
+                type="number"
+                min={0}
+                max={600}
+                step="any"
+                value={fields.recoveryAmount ?? ''}
+                onChange={(e) =>
+                  onUpdateFields({ recoveryAmount: parseOptionalNum(e.target.value) })
+                }
+                placeholder="4"
+                aria-label={`${displayGroup} rep rest`}
+                className="w-full min-w-0 px-1 py-1 bg-transparent text-center text-xs font-semibold text-[var(--text-primary)] tabular-nums focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => onUpdateFields({ recoveryUnit: nextRecUnit[recUnit] })}
+                title="Cycle rest unit: min / sec / m"
+                className="shrink-0 px-1 py-1 bg-[var(--bg-surface)] text-[10px] font-bold text-[var(--text-secondary)] border-l border-[var(--border-subtle)]"
+              >
+                {recUnit === 'min' ? 'm' : recUnit === 'sec' ? 's' : 'jog'}
+              </button>
+            </div>
+          </label>
+        </div>
+        {overrideSelector}
       </div>
     );
   }
 
   // Race / Meet: WU + CD + preset distance dropdown
-  if (category === 'Race / Meet') {
+  if (effectiveCategory === 'Race / Meet' || resolvedTemplate === 'race') {
     const raceDist = fields.mainWorkout || availableRaceDistances[0] || '5K';
     const isPreset = (availableRaceDistances as readonly string[]).includes(raceDist);
     return (
@@ -443,12 +655,13 @@ export function PlannerCellEditor({
             </option>
           ))}
         </select>
+        {overrideSelector}
       </div>
     );
   }
 
   // PPM: WU + CD + numeric box + [mi | min] unit toggle + hardcoded PPM
-  if (category === 'PPM') {
+  if (effectiveCategory === 'PPM') {
     const unit: 'min' | 'mi' = fields.mainUnit === 'min' ? 'min' : 'mi';
     return (
       <div className="space-y-1">
@@ -477,12 +690,18 @@ export function PlannerCellEditor({
             PPM
           </span>
         </div>
+        {overrideSelector}
       </div>
     );
   }
 
-  // Tempo & Progression: WU + CD + numeric box + hardcoded "min Tempo" / "min Progression"
-  const suffixLabel = category === 'Tempo' ? 'min Tempo' : 'min Progression';
+  // Tempo, Progression & custom WU/Main/CD categories
+  const suffixLabel =
+    effectiveCategory === 'Tempo'
+      ? 'min Tempo'
+      : effectiveCategory === 'Progression'
+        ? 'min Progression'
+        : `min ${effectiveCategory}`;
   return (
     <div className="space-y-1">
       {wuCdRow}
@@ -496,14 +715,15 @@ export function PlannerCellEditor({
           onChange={(e) =>
             onUpdateFields({ mainValue: parseOptionalInt(e.target.value), mainUnit: 'min' })
           }
-          placeholder={category === 'Tempo' ? '20' : '25'}
-          aria-label={`${group} ${suffixLabel}`}
+          placeholder={effectiveCategory === 'Tempo' ? '20' : '25'}
+          aria-label={`${displayGroup} ${suffixLabel}`}
           className="w-12 px-1 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-subtle)] text-center text-xs font-extrabold tabular-nums focus:outline-none focus:border-[#C8A951]"
         />
         <span className="text-[11px] font-semibold text-[var(--text-secondary)] select-none whitespace-nowrap">
           {suffixLabel}
         </span>
       </div>
+      {overrideSelector}
     </div>
   );
 }

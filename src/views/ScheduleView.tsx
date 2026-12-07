@@ -40,6 +40,12 @@ import {
   getBandToggleProps,
 } from '../lib/groupColors';
 import { DEFAULT_TRAINING_BANDS } from '../lib/teamSettings';
+import {
+  getAthleteDisciplines,
+  getBandDiscipline,
+  getDisciplineMeta,
+  resolveDisciplineDayDetails,
+} from '../lib/disciplines';
 
 interface ScheduleViewProps {
   season: Season | null;
@@ -92,6 +98,10 @@ export function ScheduleView({
 }: ScheduleViewProps) {
   const isAdultMode = coachingMode === 'adult';
   const bandIds = useMemo(() => trainingBands.map((b) => b.id), [trainingBands]);
+  const athleteDisciplines = useMemo(
+    () => getAthleteDisciplines(athlete, trainingBands),
+    [athlete, trainingBands]
+  );
   const relevantWorkouts = useMemo(
     () =>
       isAdultMode
@@ -253,25 +263,32 @@ export function ScheduleView({
 
         {/* Group selector bar (HS only; Adult mode is strictly 1-on-1) */}
         {!isAdultMode && (
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1 border-t border-[var(--border-subtle)]">
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)] mr-1 shrink-0">
-              Group:
-            </span>
-            {groupChoices.map((g) => {
-              const toggle = getBandToggleProps(g, resolvedSelectedGroup === g, trainingBands);
-              return (
-                <button
-                  key={g}
-                  type="button"
-                  onClick={() => setSelectedGroup(g)}
-                  style={toggle.style}
-                  className={`shrink-0 px-2.5 py-1 rounded-full text-xs font-semibold border transition ${toggle.className}`}
-                >
-                  {getBandDisplayName(g, trainingBands)}
-                  {g === athlete.trainingGroup ? ' ★' : ''}
-                </button>
-              );
-            })}
+          <div className="space-y-1.5 pt-1 border-t border-[var(--border-subtle)]">
+            {athleteDisciplines.length > 1 && (
+              <p className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                Multi-discipline ({athleteDisciplines.map((d) => getDisciplineMeta(d).shortLabel).join(' + ')}) &mdash; tap any group pill to view that discipline&apos;s session:
+              </p>
+            )}
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)] mr-1 shrink-0">
+                Group:
+              </span>
+              {groupChoices.map((g) => {
+                const toggle = getBandToggleProps(g, resolvedSelectedGroup === g, trainingBands);
+                return (
+                  <button
+                    key={g}
+                    type="button"
+                    onClick={() => setSelectedGroup(g)}
+                    style={toggle.style}
+                    className={`shrink-0 px-2.5 py-1 rounded-full text-xs font-semibold border transition ${toggle.className}`}
+                  >
+                    {getBandDisplayName(g, trainingBands)}
+                    {g === athlete.trainingGroup ? ' ★' : ''}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>
@@ -287,11 +304,19 @@ export function ScheduleView({
             const { weekday, md } = formatShortDateHeader(w.workoutDate);
             const isToday = w.workoutDate === todayIso;
             const effectiveGroup = isAdultMode ? INDIVIDUAL_RX_KEY : resolvedSelectedGroup;
+            const selectedBandObj = trainingBands.find((b) => b.id === resolvedSelectedGroup);
+            const activeDiscipline = getBandDiscipline(selectedBandObj);
+            const dayDetails = resolveDisciplineDayDetails(w, activeDiscipline);
             const rx = isAdultMode
               ? resolveAdultWorkoutPrescription(w)
               : resolveGroupPrescription(w, resolvedSelectedGroup, isCompPhase, trainingBands);
-            const split = computeWorkoutSplitText(w, vdotEntry);
-            const strides = w.stridesRx || getAutoStridesForWeek(w.weekNum, w.workoutCategory);
+            const effectiveCategory = rx.workoutCategory ?? dayDetails.workoutCategory;
+            const split = computeWorkoutSplitText(
+              { ...w, workoutCategory: effectiveCategory, primaryPaceZone: dayDetails.primaryPaceZone },
+              vdotEntry
+            );
+            const strides =
+              dayDetails.stridesRx || getAutoStridesForWeek(w.weekNum, effectiveCategory);
             const weather = weatherByDate[w.workoutDate];
             const existingLog = logsByDate.get(w.workoutDate) ?? null;
             const badgePill = getBandPillProps(
@@ -332,13 +357,15 @@ export function ScheduleView({
                         {!isAdultMode && (
                           <span
                             className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-semibold ${
-                              w.isOyo
+                              dayDetails.isOyo
                                 ? 'bg-[var(--amber-soft)] text-[var(--amber)]'
                                 : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
                             }`}
                           >
                             <MapPin className="w-3 h-3" />
-                            {w.isOyo ? 'On Your Own' : `${w.practiceTime || 'TBD'} • ${w.location || 'Track'}`}
+                            {dayDetails.isOyo
+                              ? 'On Your Own'
+                              : `${dayDetails.practiceTime || 'TBD'} • ${dayDetails.location || 'Track'}`}
                           </span>
                         )}
 
@@ -360,29 +387,31 @@ export function ScheduleView({
                   </div>
 
                   <span className="px-3 py-1 rounded-full text-xs font-semibold bg-[var(--navy-soft)] text-[var(--text-primary)]">
-                    {w.workoutCategory}
+                    {effectiveCategory}
                   </span>
                 </div>
 
                 {/* Group Prescription Box */}
-                {w.workoutCategory !== 'Off' && (
+                {effectiveCategory !== 'Off' && (
                   <div className="rounded-xl bg-[var(--bg-input)] border-l-4 border-[var(--brand-primary)] dark:border-[var(--brand-accent)] px-4 py-3">
                     <p className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
-                      {rx.title || w.workoutCategory}
+                      {rx.title || effectiveCategory}
                     </p>
                     {rx.details && (
                       <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-0.5">
                         {rx.details}
                       </p>
                     )}
-                    {w.coachNotes && (
-                      <p className="text-xs text-[var(--text-muted)] mt-1 italic">{w.coachNotes}</p>
+                    {dayDetails.coachNotes && (
+                      <p className="text-xs text-[var(--text-muted)] mt-1 italic">
+                        {dayDetails.coachNotes}
+                      </p>
                     )}
                   </div>
                 )}
 
                 {/* Smart Pace Split Banner */}
-                {w.workoutCategory !== 'Off' && w.workoutCategory !== 'Recovery / XT' && (
+                {effectiveCategory !== 'Off' && effectiveCategory !== 'Recovery / XT' && (
                   <div className="rounded-xl bg-[var(--gold-soft)] border border-[var(--brand-accent)]/35 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[var(--text-primary)]">
                       <Target className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
@@ -402,7 +431,7 @@ export function ScheduleView({
                 )}
 
                 {/* Strides + Routines */}
-                {(strides || w.routines.length > 0) && (
+                {(strides || dayDetails.routines.length > 0) && (
                   <div className="space-y-2">
                     {strides && (
                       <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
@@ -416,9 +445,9 @@ export function ScheduleView({
                       </div>
                     )}
 
-                    {w.routines.length > 0 && (
+                    {dayDetails.routines.length > 0 && (
                       <div className="flex flex-wrap gap-1.5">
-                        {w.routines.map((rName) => (
+                        {dayDetails.routines.map((rName) => (
                           <button
                             key={rName}
                             type="button"

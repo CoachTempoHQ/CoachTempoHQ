@@ -11,6 +11,7 @@ interface EventModalProps {
   athletes: Athlete[];
   defaultDate: string;
   coachingMode?: CoachingMode;
+  enabledEvents?: string[];
   currentAthleteId?: string | null;
   isCoach?: boolean;
   onClose: () => void;
@@ -26,6 +27,7 @@ export function EventModal({
   athletes,
   defaultDate,
   coachingMode = 'high_school',
+  enabledEvents,
   currentAthleteId,
   isCoach = true,
   onClose,
@@ -94,6 +96,7 @@ export function EventModal({
 
   const eventSuggestions = Array.from(
     new Set([
+      ...(enabledEvents && enabledEvents.length > 0 ? enabledEvents : []),
       ...(draft.isIndoor ? INDOOR_TRACK_EVENTS : OUTDOOR_TRACK_EVENTS),
       ...XC_MEET_EVENTS,
     ])

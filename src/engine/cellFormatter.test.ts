@@ -68,6 +68,45 @@ describe('cellFormatter & number-first planner cells', () => {
     expect(levelMinutesFromBlue(70, 'Gold', 'Long Run', customBands)).toBe(55);
   });
 
+  it('formats and parses Sprint/Hurdle reps_sets and freeform drill cells cleanly', () => {
+    const sprintRx = formatStructuredToPrescription(
+      {
+        sets: 2,
+        reps: 4,
+        workAmount: 60,
+        workUnit: 'm',
+        recoveryAmount: 3,
+        recoveryUnit: 'min',
+        setRestAmount: 6,
+        setRestUnit: 'min',
+        intensityPct: 95,
+      },
+      'Speed Endurance'
+    );
+    expect(sprintRx.title).toBe('2 x 4 x 60m @ 95%');
+    expect(sprintRx.details).toBe('2 x 4 x 60m @ 95% (3m rest / 6m set)');
+    expect(sprintRx.intensityPct).toBe(95);
+
+    const parsedSprint = parsePrescriptionToStructured(
+      { title: sprintRx.title, details: sprintRx.details },
+      'Speed Endurance'
+    );
+    expect(parsedSprint.sets).toBe(2);
+    expect(parsedSprint.reps).toBe(4);
+    expect(parsedSprint.workAmount).toBe(60);
+    expect(parsedSprint.intensityPct).toBe(95);
+
+    const hurdleRx = formatStructuredToPrescription(
+      { mainWorkout: '4 x 5H 3-step', workTime: '36" spacing -1 ft' },
+      'Hurdle Rhythm'
+    );
+    expect(hurdleRx.title).toBe('4 x 5H 3-step');
+    expect(hurdleRx.details).toBe('36" spacing -1 ft');
+    expect(parsePrescriptionToStructured(hurdleRx, 'Hurdle Rhythm').mainWorkout).toBe(
+      '4 x 5H 3-step'
+    );
+  });
+
   it('formats number-first Tempo, Progression, PPM, Fartlek, Intervals & Race presets', () => {
     const tempo = formatStructuredToPrescription(
       { warmupMin: 10, cooldownMin: 10, mainValue: 20, mainUnit: 'min' },

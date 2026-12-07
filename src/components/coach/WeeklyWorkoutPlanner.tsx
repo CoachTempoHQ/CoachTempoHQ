@@ -15,10 +15,12 @@ import {
 import type {
   AnyTrainingGroup,
   Athlete,
+  DisciplineId,
   PlanTemplate,
   RaceResult,
   Routine,
   Season,
+  TenantWorkoutType,
   TrainingBand,
   TrainingGroup,
   VdotEntry,
@@ -45,6 +47,7 @@ import {
   draftWeekToTemplate,
   relinkSingleGroup,
   resyncOrCopyBlueDown,
+  setGroupCategoryOverrideInDraft,
   updateStructuredCellInDraft,
   type WeeklyDraftDay,
 } from '../../engine/weeklyPlanner';
@@ -69,6 +72,9 @@ interface WeeklyWorkoutPlannerProps {
   planTemplates: PlanTemplate[];
   todayIso: string;
   trainingBands?: TrainingBand[];
+  workoutTypes?: TenantWorkoutType[];
+  enabledEvents?: string[];
+  scopedDisciplines?: DisciplineId[];
   practiceLocations?: string[];
   practiceTimes?: string[];
   initialWeekNum?: number | null;
@@ -97,6 +103,9 @@ export function WeeklyWorkoutPlanner({
   planTemplates,
   todayIso,
   trainingBands = DEFAULT_TRAINING_BANDS,
+  workoutTypes,
+  enabledEvents,
+  scopedDisciplines,
   practiceLocations,
   practiceTimes,
   initialWeekNum,
@@ -114,6 +123,19 @@ export function WeeklyWorkoutPlanner({
   const midBandId =
     bandIds[Math.min(2, Math.max(0, bandIds.length - 1))] ?? leaderId;
   const midBandName = getBandDisplayName(midBandId, trainingBands);
+  const activeWorkoutTypes = useMemo<TenantWorkoutType[]>(
+    () =>
+      workoutTypes && workoutTypes.length > 0
+        ? workoutTypes
+        : ALL_WORKOUT_CATEGORIES.map((label, idx) => ({
+            id: `builtin-${idx}`,
+            label,
+            template: 'freeform',
+            enabled: true,
+            disciplines: ['distance'],
+          })),
+    [workoutTypes]
+  );
   const easyStep = useMemo(() => getUniformBandStep(trainingBands, false), [trainingBands]);
   const longStep = useMemo(() => getUniformBandStep(trainingBands, true), [trainingBands]);
   const weekOptions = useMemo(
@@ -171,6 +193,8 @@ export function WeeklyWorkoutPlanner({
       season,
       seasonWorkouts,
       trainingBands,
+      workoutTypes,
+      scopedDisciplines,
       defaultLocation: practiceLocations?.[0] ?? 'Track',
     });
     setDraftDays(nextDraft);
@@ -178,7 +202,7 @@ export function WeeklyWorkoutPlanner({
     if (weekChanged) {
       setStatusNotice(null);
     }
-  }, [activeWeekMeta.mondayIso, activeWeekMeta.weekNum, season, seasonWorkouts, trainingBands]);
+  }, [activeWeekMeta.mondayIso, activeWeekMeta.weekNum, season, seasonWorkouts, trainingBands, workoutTypes, scopedDisciplines]);
 
   const { phase: activeWeekPhase } = useMemo(
     () => computeSeasonPhase(activeWeekMeta.mondayIso, season),
@@ -570,26 +594,37 @@ export function WeeklyWorkoutPlanner({
                         </div>
 
                         {/* Category Dropdown */}
-                        <select
-                          value={w.workoutCategory}
-                          aria-label={`Category for ${day.date}`}
-                          onChange={(e) =>
-                            updateDayInState(day.dayIndex, (cur) =>
-                              changeDayCategoryInDraft(
-                                cur,
-                                e.target.value as WorkoutCategory,
-                                trainingBands
-                              )
-                            )
-                          }
-                          className="w-full px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs font-bold"
-                        >
-                          {ALL_WORKOUT_CATEGORIES.map((c) => (
-                            <option key={c} value={c}>
-                              {c}
-                            </option>
-                          ))}
-                        </select>
+                        {(() => {
+                          const catLabels = Array.from(
+                            new Set([
+                              ...activeWorkoutTypes.map((wt) => wt.label),
+                              w.workoutCategory,
+                            ])
+                          );
+                          return (
+                            <select
+                              value={w.workoutCategory}
+                              aria-label={`Category for ${day.date}`}
+                              onChange={(e) =>
+                                updateDayInState(day.dayIndex, (cur) =>
+                                  changeDayCategoryInDraft(
+                                    cur,
+                                    e.target.value as WorkoutCategory,
+                                    trainingBands,
+                                    workoutTypes
+                                  )
+                                )
+                              }
+                              className="w-full px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs font-bold"
+                            >
+                              {catLabels.map((c) => (
+                                <option key={c} value={c}>
+                                  {c}
+                                </option>
+                              ))}
+                            </select>
+                          );
+                        })()}
 
                         {/* Compact Time / Location + Cascade Button */}
                         <div className="flex items-center justify-between gap-1 text-[10px] text-[var(--text-muted)] font-normal">
@@ -611,7 +646,7 @@ export function WeeklyWorkoutPlanner({
                                 type="button"
                                 onClick={() =>
                                   updateDayInState(day.dayIndex, (cur) =>
-                                    resyncOrCopyBlueDown(cur, trainingBands)
+                                    resyncOrCopyBlueDown(cur, trainingBands, workoutTypes)
                                   )
                                 }
                                 className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[var(--brand-primary)]/10 dark:bg-white/10 hover:bg-[var(--brand-accent)]/25 text-[10px] font-bold text-[var(--text-primary)]"
@@ -713,14 +748,42 @@ export function WeeklyWorkoutPlanner({
                             isLinked={isLinked}
                             isEdited={isEdited}
                             showPostseasonFallback={showPostseason && !isPrimaryBand}
+                            raceDistances={
+                              enabledEvents && enabledEvents.length > 0 ? enabledEvents : undefined
+                            }
+                            workoutTypes={workoutTypes}
+                            availableCategories={activeWorkoutTypes}
+                            overrideCategory={rx?.workoutCategory ?? null}
                             onUpdateFields={(patch) =>
                               updateDayInState(day.dayIndex, (cur) =>
-                                updateStructuredCellInDraft(cur, group, patch, trainingBands)
+                                updateStructuredCellInDraft(
+                                  cur,
+                                  group,
+                                  patch,
+                                  trainingBands,
+                                  workoutTypes
+                                )
                               )
                             }
                             onRelink={() =>
                               updateDayInState(day.dayIndex, (cur) =>
-                                relinkSingleGroup(cur, group as TrainingGroup, trainingBands)
+                                relinkSingleGroup(
+                                  cur,
+                                  group as TrainingGroup,
+                                  trainingBands,
+                                  workoutTypes
+                                )
+                              )
+                            }
+                            onChangeOverrideCategory={(nextCat) =>
+                              updateDayInState(day.dayIndex, (cur) =>
+                                setGroupCategoryOverrideInDraft(
+                                  cur,
+                                  group,
+                                  nextCat,
+                                  trainingBands,
+                                  workoutTypes
+                                )
                               )
                             }
                           />
@@ -808,6 +871,7 @@ export function WeeklyWorkoutPlanner({
         day={activeDrawerDay}
         routines={routines}
         trainingBands={trainingBands}
+        workoutTypes={activeWorkoutTypes}
         practiceLocations={practiceLocations}
         practiceTimes={practiceTimes}
         onChangeDay={(updated) => {

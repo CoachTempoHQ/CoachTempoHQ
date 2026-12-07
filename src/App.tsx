@@ -51,6 +51,15 @@ import {
   applyTeamBrandingToDom,
   sanitizeTeamSettings,
 } from './lib/teamSettings';
+import {
+  filterAthletesByDisciplines,
+  filterBandsByDisciplines,
+  getActiveWorkoutTypes,
+  getCoachDisciplines,
+  getDefaultEventsForDisciplines,
+  getEnabledDisciplines,
+  mergeScopedWorkoutSave,
+} from './lib/disciplines';
 import { PLATFORM_NAME } from './lib/platform';
 import { getSupabaseClient } from './lib/supabase';
 import { isSupabaseConfigured } from './lib/supabaseConfig';
@@ -245,6 +254,7 @@ export default function App() {
     () => initialCache?.userProfile?.customVdot ?? null
   );
   const [coachViewAsAthleteId, setCoachViewAsAthleteId] = useState<string | null>(null);
+  const [coachViewAllDisciplines, setCoachViewAllDisciplines] = useState(false);
 
   // Modals & notifications
   const [drawerRoutine, setDrawerRoutine] = useState<{
@@ -581,18 +591,105 @@ export default function App() {
     [teamSettings.trainingBands]
   );
 
+  const enabledDisciplines = useMemo(
+    () => getEnabledDisciplines(teamSettings),
+    [teamSettings]
+  );
+
+  const enabledEvents = useMemo(
+    () =>
+      teamSettings.enabledEvents && teamSettings.enabledEvents.length > 0
+        ? teamSettings.enabledEvents
+        : getDefaultEventsForDisciplines(enabledDisciplines),
+    [teamSettings.enabledEvents, enabledDisciplines]
+  );
+
+  const activeWorkoutTypes = useMemo(
+    () => getActiveWorkoutTypes(teamSettings),
+    [teamSettings]
+  );
+
+  const currentCoachRecord = useMemo(() => {
+    if (!isSupabaseConfigured || !userProfile) return null;
+    const byId = userProfile.coachId
+      ? programCoaches.find((c) => c.id === userProfile.coachId)
+      : undefined;
+    if (byId) return byId;
+    const cleanEmail = (userProfile.email ?? '').trim().toLowerCase();
+    return cleanEmail
+      ? programCoaches.find((c) => (c.email ?? '').trim().toLowerCase() === cleanEmail) ?? null
+      : null;
+  }, [userProfile, programCoaches]);
+
+  const assignedCoachDisciplines = useMemo(
+    () => getCoachDisciplines(currentCoachRecord, enabledDisciplines),
+    [currentCoachRecord, enabledDisciplines]
+  );
+
+  const isCoachDisciplineLocked = Boolean(currentCoachRecord?.disciplineLocked && !isAdmin);
+
+  const activeCoachDisciplines = useMemo(
+    () =>
+      coachViewAllDisciplines && !isCoachDisciplineLocked
+        ? enabledDisciplines
+        : assignedCoachDisciplines,
+    [coachViewAllDisciplines, isCoachDisciplineLocked, enabledDisciplines, assignedCoachDisciplines]
+  );
+
+  const scopedCoachBands = useMemo(
+    () =>
+      isAdultMode
+        ? teamSettings.trainingBands
+        : filterBandsByDisciplines(teamSettings.trainingBands, activeCoachDisciplines),
+    [isAdultMode, teamSettings.trainingBands, activeCoachDisciplines]
+  );
+
+  const scopedCoachAthletes = useMemo(
+    () =>
+      isAdultMode
+        ? programAthletes
+        : filterAthletesByDisciplines(
+            programAthletes,
+            activeCoachDisciplines,
+            teamSettings.trainingBands
+          ),
+    [isAdultMode, programAthletes, activeCoachDisciplines, teamSettings.trainingBands]
+  );
+
+  const scopedCoachAthleteIdSet = useMemo(
+    () => new Set(scopedCoachAthletes.map((a) => a.id)),
+    [scopedCoachAthletes]
+  );
+
+  const scopedCoachLogs = useMemo(
+    () =>
+      isAdultMode || scopedCoachAthleteIdSet.size === programAthletes.length
+        ? programLogs
+        : programLogs.filter((l) => scopedCoachAthleteIdSet.has(l.athleteId)),
+    [isAdultMode, scopedCoachAthleteIdSet, programAthletes.length, programLogs]
+  );
+
+  const scopedCoachResults = useMemo(
+    () =>
+      isAdultMode || scopedCoachAthleteIdSet.size === programAthletes.length
+        ? programResults
+        : programResults.filter((r) => scopedCoachAthleteIdSet.has(r.athleteId)),
+    [isAdultMode, scopedCoachAthleteIdSet, programAthletes.length, programResults]
+  );
+
   const viewAsCandidates = useMemo(
-    () => sortAthletesForViewAs(programAthletes),
-    [programAthletes]
+    () => sortAthletesForViewAs(isCoach ? scopedCoachAthletes : programAthletes),
+    [isCoach, scopedCoachAthletes, programAthletes]
   );
 
   const currentAthlete: Athlete = useMemo(() => {
+    const candidatePool = isCoach ? scopedCoachAthletes : programAthletes;
     const targetId = isCoach
       ? coachViewAsAthleteId
       : isSupabaseConfigured
         ? userProfile?.athleteId
         : demoAthleteId;
-    const matched = targetId ? programAthletes.find((a) => a.id === targetId) : null;
+    const matched = targetId ? candidatePool.find((a) => a.id === targetId) : null;
     if (matched) return matched;
     if (viewAsCandidates[0]) return viewAsCandidates[0];
     if (programAthletes[0]) return programAthletes[0];
@@ -617,6 +714,7 @@ export default function App() {
     demoAthleteId,
     programAthletes,
     viewAsCandidates,
+    scopedCoachAthletes,
     bandIds,
     activeProgramId,
   ]);
@@ -870,6 +968,7 @@ export default function App() {
     const byDateOrId = new Map<string, Workout>();
     for (const w of dataset.workouts) byDateOrId.set(w.id, w);
 
+    const scopedBandIds = scopedCoachBands.map((b) => b.id);
     const syncedPayloads: Workout[] = [];
     for (const w of stampedBatch) {
       const existingByDate = dataset.workouts.find(
@@ -879,15 +978,26 @@ export default function App() {
           cur.seasonId === w.seasonId &&
           cur.workoutDate === w.workoutDate
       );
+      const merged =
+        isAdultMode || w.athleteId
+          ? existingByDate
+            ? { ...w, id: existingByDate.id }
+            : w
+          : mergeScopedWorkoutSave({
+              existing: existingByDate,
+              edited: existingByDate ? { ...w, id: existingByDate.id } : w,
+              scopedBandIds,
+              scopedDisciplines: activeCoachDisciplines,
+              allBands: teamSettings.trainingBands,
+            });
+
       if (existingByDate) {
-        const updated = { ...w, id: existingByDate.id };
         byDateOrId.delete(existingByDate.id);
-        byDateOrId.set(existingByDate.id, updated);
-        syncedPayloads.push(updated);
+        byDateOrId.set(existingByDate.id, merged);
       } else {
-        byDateOrId.set(w.id, w);
-        syncedPayloads.push(w);
+        byDateOrId.set(merged.id, merged);
       }
+      syncedPayloads.push(merged);
     }
     const nextWorkouts = [...byDateOrId.values()].sort((a, b) =>
       a.workoutDate.localeCompare(b.workoutDate)
@@ -2030,22 +2140,33 @@ export default function App() {
             <CoachView
               season={activeSeason}
               seasons={programSeasons}
-              athletes={programAthletes}
+              athletes={scopedCoachAthletes}
               coaches={programCoaches}
               memberProfiles={programMemberProfiles}
               currentUserId={userProfile?.userId ?? null}
               workouts={seasonWorkouts}
               allWorkouts={programWorkouts}
               routines={dataset.routines}
-              results={programResults}
-              workoutLogs={programLogs}
+              results={scopedCoachResults}
+              workoutLogs={scopedCoachLogs}
               events={programEvents}
               vdotTable={dataset.vdotTable}
               planTemplates={programTemplates}
               inviteCodes={programInviteCodes}
               activeSeasonId={activeSeason?.id ?? null}
               todayIso={todayIso}
-              trainingBands={teamSettings.trainingBands}
+              trainingBands={scopedCoachBands}
+              allTrainingBands={teamSettings.trainingBands}
+              enabledDisciplines={enabledDisciplines}
+              enabledEvents={enabledEvents}
+              workoutTypes={activeWorkoutTypes}
+              scopedDisciplines={activeCoachDisciplines}
+              coachScopeControl={{
+                assignedDisciplines: assignedCoachDisciplines,
+                showAll: coachViewAllDisciplines,
+                isLocked: isCoachDisciplineLocked,
+                onToggleShowAll: setCoachViewAllDisciplines,
+              }}
               coachingMode={teamSettings.coachingMode}
               teamName={teamSettings.teamName}
               coachDisplayName={userProfile?.displayName || 'Coach'}
@@ -2213,6 +2334,7 @@ export default function App() {
             athletes={programAthletes}
             defaultDate={todayIso}
             coachingMode={teamSettings.coachingMode}
+            enabledEvents={enabledEvents}
             currentAthleteId={currentAthlete.id}
             isCoach={isCoach}
             onClose={() => setEventModalState({ open: false, event: null })}
