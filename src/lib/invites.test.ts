@@ -1,13 +1,16 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  buildBulkInviteEmailDraft,
   buildInviteEmailDraft,
   buildInviteUrl,
   clearPendingInviteCode,
   extractInviteCodeFromSearch,
   generatePersonalInviteCode,
+  getUnregisteredAthletes,
   loadPendingInviteCode,
   savePendingInviteCode,
 } from './invites';
+import type { Athlete, ProgramMemberProfile } from '../types/domain';
 
 function createMemoryStorage(): Storage {
   const store = new Map<string, string>();
@@ -98,5 +101,65 @@ describe('Invite link and email draft helpers', () => {
     expect(loadPendingInviteCode()).toBe('IRISH-XC-27');
     clearPendingInviteCode();
     expect(loadPendingInviteCode()).toBeNull();
+  });
+
+  it('identifies unregistered active athletes by linked ID or email and builds BCC drafts', () => {
+    const makeAth = (id: string, email?: string, isActive = true): Athlete => ({
+      id,
+      firstName: 'First',
+      lastName: id,
+      displayName: `Runner ${id}`,
+      aliases: [],
+      gradYear: 2027,
+      gender: 'F',
+      trainingGroup: 'Blue',
+      postseasonGroup: null,
+      manualVdot: null,
+      isActive,
+      ...(email ? { email } : {}),
+    });
+
+    const athletes: Athlete[] = [
+      makeAth('A1', 'a1@example.com'),
+      makeAth('A2', 'a2@example.com'),
+      makeAth('A3', 'a3@example.com'),
+      makeAth('A4'),
+      makeAth('A5', 'inactive@example.com', false),
+    ];
+    const profiles: ProgramMemberProfile[] = [
+      {
+        userId: 'u1',
+        email: 'different@example.com',
+        role: 'athlete',
+        athleteId: 'A1',
+        coachId: null,
+        displayName: 'Runner A1',
+      },
+      {
+        userId: 'u2',
+        email: 'A2@example.com',
+        role: 'athlete',
+        athleteId: null,
+        coachId: null,
+        displayName: 'Runner A2',
+      },
+    ];
+
+    const summary = getUnregisteredAthletes(athletes, profiles);
+    expect(Array.from(summary.registeredIds)).toEqual(['A1', 'A2']);
+    expect(summary.unregistered.map((a) => a.id)).toEqual(['A3', 'A4']);
+    expect(summary.withEmail.map((a) => a.id)).toEqual(['A3']);
+    expect(summary.missingEmail.map((a) => a.id)).toEqual(['A4']);
+
+    const bulk = buildBulkInviteEmailDraft({
+      code: 'IRISH-27',
+      inviteUrl: 'https://bgross19.github.io/cathedral-distance-hub/?invite=IRISH-27',
+      teamName: 'Cathedral Distance',
+      bccEmails: ['a3@example.com', 'A3@example.com', '  ', 'coach-note@example.com'],
+    });
+    expect(bulk.bccEmails).toEqual(['a3@example.com', 'coach-note@example.com']);
+    expect(bulk.mailtoHref).toContain('bcc=a3%40example.com%2Ccoach-note%40example.com');
+    expect(bulk.gmailHref).toContain('bcc=a3%40example.com%2Ccoach-note%40example.com');
+    expect(bulk.isLongRecipientList).toBe(false);
   });
 });

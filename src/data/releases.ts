@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.11.0',
+    date: '2026-12-07',
+    title: 'Coaching Staff Roster, Role Conversion & Bulk Unregistered Invites',
+    highlights: [
+      'Added a dedicated Coaching Staff roster inside Roster & Invites where head coaches can add coaches, edit titles, invite unregistered coaches, and toggle active status.',
+      'Added 1-click Make Coach / Move to Athlete conversion actions so anyone accidentally listed as an athlete can be moved to Coaching Staff (and their login upgraded automatically).',
+      'Added Signed In / Unregistered status badges plus an Email All Unregistered button that composes a privacy-safe BCC email with a pre-built join link for athletes without accounts.',
+    ],
+  },
+  {
     version: '1.10.1',
     date: '2026-12-07',
     title: 'Coach "View As Athlete" Switcher',

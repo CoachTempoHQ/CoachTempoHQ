@@ -53,9 +53,11 @@ import {
 import { getSupabaseClient } from './lib/supabase';
 import { isSupabaseConfigured } from './lib/supabaseConfig';
 import {
+  demoteCoachToAthleteInCloud,
   enqueueSyncOp,
   flushSyncQueue,
   formatSyncError,
+  promoteAthleteToCoachInCloud,
   pullCloudDataset,
   type SyncStatus,
 } from './lib/sync';
@@ -78,6 +80,7 @@ import type {
   AnyTrainingGroup,
   AppDataset,
   Athlete,
+  Coach,
   EventRsvp,
   PlanTemplate,
   RaceResult,
@@ -492,6 +495,19 @@ export default function App() {
   const programAthletes = useMemo(
     () => dataset.athletes.filter((a) => (a.programId ?? 'cathedral') === activeProgramId),
     [dataset.athletes, activeProgramId]
+  );
+
+  const programCoaches = useMemo(
+    () => (dataset.coaches ?? []).filter((c) => (c.programId ?? 'cathedral') === activeProgramId),
+    [dataset.coaches, activeProgramId]
+  );
+
+  const programMemberProfiles = useMemo(
+    () =>
+      (dataset.memberProfiles ?? []).filter(
+        (m) => (m.programId ?? activeProgramId) === activeProgramId
+      ),
+    [dataset.memberProfiles, activeProgramId]
   );
 
   const programWorkouts = useMemo(
@@ -1022,6 +1038,135 @@ export default function App() {
     }
 
     showToast(`Added ${stamped.displayName}`);
+  };
+
+  const handleSaveCoach = (coach: Coach) => {
+    const stamped: Coach = {
+      ...coach,
+      programId: coach.programId ?? activeProgramId,
+    };
+    const exists = dataset.coaches.some((c) => c.id === stamped.id);
+    const nextCoaches = exists
+      ? dataset.coaches.map((c) => (c.id === stamped.id ? stamped : c))
+      : [...dataset.coaches, stamped];
+    const nextDataset: AppDataset = { ...dataset, coaches: nextCoaches };
+    setDataset(nextDataset);
+    persistLocalBundle(nextDataset);
+
+    if (isSupabaseConfigured && session?.user && isCoach) {
+      const queue = enqueueSyncOp({ type: 'upsert_coach', payload: stamped });
+      setPendingOpsCount(queue.length);
+      syncAfterQueue();
+    }
+
+    showToast(exists ? `Updated ${stamped.displayName}` : `Added coach ${stamped.displayName}`);
+  };
+
+  const handlePromoteAthleteToCoach = async (
+    athlete: Athlete,
+    roleTitle: string,
+    email: string
+  ) => {
+    const cleanRole = roleTitle.trim() || 'Coach';
+    const cleanEmail = email.trim().toLowerCase();
+    if (isSupabaseConfigured && session?.user) {
+      try {
+        const res = await promoteAthleteToCoachInCloud({
+          athlete,
+          roleTitle: cleanRole,
+          email: cleanEmail,
+          programId: activeProgramId,
+        });
+        await refreshFromCloud(session.user.id);
+        showToast(
+          res.upgradedUsers > 0
+            ? `Moved ${athlete.displayName} to Coaching Staff and upgraded ${res.upgradedUsers} account`
+            : `Moved ${athlete.displayName} to Coaching Staff`
+        );
+      } catch (err) {
+        showToast(formatSyncError(err, 'Unable to promote athlete to coach'));
+      }
+      return;
+    }
+
+    const newCoach: Coach = {
+      id: `COACH-${Date.now().toString(36).toUpperCase()}`,
+      programId: activeProgramId,
+      firstName: athlete.firstName,
+      lastName: athlete.lastName,
+      displayName: athlete.displayName,
+      email: cleanEmail || athlete.email || `coach-${athlete.id.toLowerCase()}@local.coach`,
+      roleTitle: cleanRole,
+      isActive: true,
+    };
+    const nextDataset: AppDataset = {
+      ...dataset,
+      coaches: [...dataset.coaches, newCoach],
+      athletes: dataset.athletes.map((a) =>
+        a.id === athlete.id ? { ...a, isActive: false } : a
+      ),
+    };
+    setDataset(nextDataset);
+    persistLocalBundle(nextDataset);
+    showToast(`Moved ${athlete.displayName} to Coaching Staff`);
+  };
+
+  const handleDemoteCoachToAthlete = async (coach: Coach) => {
+    const defaultGroup = bandIds[0] ?? 'Blue';
+    if (isSupabaseConfigured && session?.user) {
+      try {
+        await demoteCoachToAthleteInCloud({
+          coach,
+          trainingGroup: defaultGroup,
+          programId: activeProgramId,
+        });
+        await refreshFromCloud(session.user.id);
+        showToast(`Moved ${coach.displayName} to ${isAdultMode ? 'Runner' : 'Athlete'} roster`);
+      } catch (err) {
+        showToast(formatSyncError(err, 'Unable to move coach to athlete roster'));
+      }
+      return;
+    }
+
+    const existingAth = dataset.athletes.find(
+      (a) =>
+        (a.programId ?? 'cathedral') === activeProgramId &&
+        a.firstName.toLowerCase() === coach.firstName.toLowerCase() &&
+        a.lastName.toLowerCase() === coach.lastName.toLowerCase()
+    );
+    const nextAthletes = existingAth
+      ? dataset.athletes.map((a) =>
+          a.id === existingAth.id ? { ...a, isActive: true } : a
+        )
+      : [
+          ...dataset.athletes,
+          {
+            id: `ATH-${Date.now().toString(36).toUpperCase()}`,
+            programId: activeProgramId,
+            firstName: coach.firstName,
+            lastName: coach.lastName,
+            displayName: coach.displayName,
+            aliases: [],
+            gradYear: null,
+            gender: 'X' as const,
+            trainingGroup: defaultGroup,
+            postseasonGroup: null,
+            manualVdot: null,
+            isActive: true,
+            ...(coach.email ? { email: coach.email } : {}),
+          },
+        ];
+
+    const nextDataset: AppDataset = {
+      ...dataset,
+      coaches: dataset.coaches.map((c) =>
+        c.id === coach.id ? { ...c, isActive: false } : c
+      ),
+      athletes: nextAthletes,
+    };
+    setDataset(nextDataset);
+    persistLocalBundle(nextDataset);
+    showToast(`Moved ${coach.displayName} to ${isAdultMode ? 'Runner' : 'Athlete'} roster`);
   };
 
   const handleSaveInviteCode = (invite: TeamInviteCode) => {
@@ -1872,6 +2017,9 @@ export default function App() {
               season={activeSeason}
               seasons={programSeasons}
               athletes={programAthletes}
+              coaches={programCoaches}
+              memberProfiles={programMemberProfiles}
+              currentUserId={userProfile?.userId ?? null}
               workouts={seasonWorkouts}
               allWorkouts={programWorkouts}
               routines={dataset.routines}
@@ -1902,6 +2050,9 @@ export default function App() {
               onSaveResults={handleSaveResultsBatch}
               onUpdateAthlete={handleUpdateAthlete}
               onAddAthlete={handleAddAthlete}
+              onSaveCoach={handleSaveCoach}
+              onPromoteAthleteToCoach={handlePromoteAthleteToCoach}
+              onDemoteCoachToAthlete={handleDemoteCoachToAthlete}
               onSaveInviteCode={handleSaveInviteCode}
               onSaveAnnouncement={handleSaveAnnouncement}
               onDeleteAnnouncement={handleDeleteAnnouncement}
