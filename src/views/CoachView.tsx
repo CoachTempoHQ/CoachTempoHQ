@@ -628,6 +628,7 @@ export function CoachView({
           activeSeasonId={activeSeasonId}
           trainingBands={trainingBands}
           coachingMode={coachingMode}
+          teamName={teamName}
           isAdmin={isAdmin}
           onUpdateAthlete={onUpdateAthlete}
           onAddAthlete={onAddAthlete}

@@ -24,6 +24,10 @@ import { estimatePrescribedMinutesAndMiles, resolveGroupPrescription } from './e
 import { getVdotEntry, resolveAthleteVdot } from './engine/vdot';
 import { applyServiceWorkerUpdate } from './lib/pwa';
 import {
+  captureInviteCodeFromWindow,
+  clearPendingInviteCode,
+} from './lib/invites';
+import {
   clearLocalCacheAndQueue,
   loadCachedBundle,
   loadDemoIdentity,
@@ -253,6 +257,9 @@ export default function App() {
   );
   const [swUpdateReady, setSwUpdateReady] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [pendingInviteCode, setPendingInviteCode] = useState<string | null>(() =>
+    captureInviteCodeFromWindow()
+  );
 
   const todayIso = useMemo(() => getTodayIsoIndianapolis(), []);
 
@@ -449,6 +456,13 @@ export default function App() {
   const isCoach = isSupabaseConfigured
     ? userProfile?.role === 'coach' || userProfile?.role === 'admin'
     : demoRole === 'coach';
+
+  useEffect(() => {
+    if (isSupabaseConfigured && userProfile && (userProfile.athleteId || isCoach) && pendingInviteCode) {
+      clearPendingInviteCode();
+      setPendingInviteCode(null);
+    }
+  }, [userProfile, isCoach, pendingInviteCode]);
   const isAdultMode = teamSettings.coachingMode === 'adult';
 
   const programSeasons = useMemo(
@@ -1082,6 +1096,11 @@ export default function App() {
         athletes={programAthletes}
         userProfile={null}
         teamSettings={teamSettings}
+        initialInviteCode={pendingInviteCode}
+        onClearInviteCode={() => {
+          clearPendingInviteCode();
+          setPendingInviteCode(null);
+        }}
         onClaimSuccess={async () => {}}
         onSelectDemoMode={() => {}}
       />
@@ -1139,7 +1158,14 @@ export default function App() {
         athletes={programAthletes}
         userProfile={userProfile}
         teamSettings={teamSettings}
+        initialInviteCode={pendingInviteCode}
+        onClearInviteCode={() => {
+          clearPendingInviteCode();
+          setPendingInviteCode(null);
+        }}
         onClaimSuccess={async () => {
+          clearPendingInviteCode();
+          setPendingInviteCode(null);
           saveSyncQueue([]);
           setPendingOpsCount(0);
           setSyncError(null);

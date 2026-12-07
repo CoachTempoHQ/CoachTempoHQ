@@ -1154,10 +1154,12 @@ export async function pullCloudDataset(userId: string): Promise<{
 
   let planTemplates: PlanTemplate[] = [];
   let inviteCodes: TeamInviteCode[] = [];
+  const contactEmailByAthlete = new Map<string, string>();
   if (userProfile?.role === 'coach' || userProfile?.role === 'admin') {
-    const [tplRes, invRes] = await Promise.all([
+    const [tplRes, invRes, contactsRes] = await Promise.all([
       sb.from('plan_templates').select('*').order('updated_at', { ascending: false }),
       sb.from('team_invite_codes').select('*').order('created_at', { ascending: false }),
+      sb.from('athlete_contacts').select('athlete_id, email'),
     ]);
     if (!tplRes.error && tplRes.data) {
       planTemplates = tplRes.data.map((r) => ({
@@ -1183,7 +1185,23 @@ export async function pullCloudDataset(userId: string): Promise<{
         isActive: Boolean(r.is_active),
       }));
     }
+    if (!contactsRes.error && contactsRes.data) {
+      for (const row of contactsRes.data as Array<{ athlete_id?: string; email?: string | null }>) {
+        const cleanEmail = typeof row.email === 'string' ? row.email.trim().toLowerCase() : '';
+        if (row.athlete_id && cleanEmail) {
+          contactEmailByAthlete.set(row.athlete_id, cleanEmail);
+        }
+      }
+    }
   }
+
+  const enrichedAthletes: Athlete[] =
+    contactEmailByAthlete.size > 0
+      ? athletes.map((a) => {
+          const email = contactEmailByAthlete.get(a.id);
+          return email ? { ...a, email } : a;
+        })
+      : athletes;
 
   let teamSettings: TeamSettings = loadTeamSettings(activeProgramId);
   if (!teamSettingsRes.error && teamSettingsRes.data) {
@@ -1229,7 +1247,7 @@ export async function pullCloudDataset(userId: string): Promise<{
   const serverDataset: AppDataset = {
     seasons,
     coaches,
-    athletes,
+    athletes: enrichedAthletes,
     vdotTable,
     routines,
     workouts,

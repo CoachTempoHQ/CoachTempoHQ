@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Building2, KeyRound, Lock, LogIn, ShieldCheck, UserCheck, Users } from 'lucide-react';
 import type { Athlete, CoachingMode, TeamSettings, UserProfile } from '../types/domain';
+import { buildInviteUrl } from '../lib/invites';
 import { getSupabaseClient } from '../lib/supabase';
 import { isSupabaseConfigured } from '../lib/supabaseConfig';
 import { getBandDisplayName, getBandPillProps } from '../lib/groupColors';
@@ -31,6 +32,8 @@ interface AuthViewProps {
   teamSettings?: TeamSettings;
   demoProgramId?: string;
   demoWorkspaces?: Array<{ programId: string; label: string; badge: string }>;
+  initialInviteCode?: string | null;
+  onClearInviteCode?: () => void;
   onSwitchDemoProgram?: (programId: string) => void;
   onClaimSuccess: () => Promise<void>;
   onSelectDemoMode: (role: 'athlete' | 'coach', athleteId: string, programId?: string) => void;
@@ -69,6 +72,8 @@ export function AuthView({
   teamSettings = DEFAULT_TEAM_SETTINGS,
   demoProgramId = 'cathedral',
   demoWorkspaces,
+  initialInviteCode = null,
+  onClearInviteCode,
   onSwitchDemoProgram,
   onClaimSuccess,
   onSelectDemoMode,
@@ -78,7 +83,7 @@ export function AuthView({
   const [isSignUp, setIsSignUp] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [inviteCode, setInviteCode] = useState('');
+  const [inviteCode, setInviteCode] = useState(() => initialInviteCode ?? '');
   const [invitePreview, setInvitePreview] = useState<InvitePreview | null>(null);
   const [previewLegacyMode, setPreviewLegacyMode] = useState(false);
   const [selectedAthleteId, setSelectedAthleteId] = useState(athletes[0]?.id ?? '');
@@ -89,6 +94,7 @@ export function AuthView({
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const autoVerifiedCodeRef = useRef<string | null>(null);
 
   const handleGoogleLogin = async () => {
     const sb = getSupabaseClient();
@@ -119,7 +125,16 @@ export function AuthView({
     setStatusMsg(null);
     try {
       if (isSignUp) {
-        const { error } = await sb.auth.signUp({ email: email.trim(), password });
+        const emailRedirectTo = initialInviteCode
+          ? buildInviteUrl(initialInviteCode)
+          : typeof window !== 'undefined'
+            ? window.location.origin + window.location.pathname
+            : undefined;
+        const { error } = await sb.auth.signUp({
+          email: email.trim(),
+          password,
+          options: emailRedirectTo ? { emailRedirectTo } : undefined,
+        });
         if (error) throw error;
         setStatusMsg('Account created! Check your email to confirm, or sign in if confirmation is disabled.');
       } else {
@@ -136,16 +151,16 @@ export function AuthView({
     }
   };
 
-  const handleCheckInviteCode = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const verifyInviteCode = useCallback(async (rawCode: string) => {
     const sb = getSupabaseClient();
-    if (!sb) return;
+    const cleaned = rawCode.trim();
+    if (!sb || !cleaned) return;
     setBusy(true);
     setErrorMsg(null);
     setPreviewLegacyMode(false);
     try {
       const { data, error } = await sb.rpc('preview_invite_code', {
-        p_invite_code: inviteCode.trim(),
+        p_invite_code: cleaned,
       });
       if (error) {
         if (isMissingPreviewRpc(error)) {
@@ -166,6 +181,19 @@ export function AuthView({
     } finally {
       setBusy(false);
     }
+  }, []);
+
+  useEffect(() => {
+    if (mode !== 'claim_profile' || !initialInviteCode) return;
+    if (autoVerifiedCodeRef.current === initialInviteCode) return;
+    autoVerifiedCodeRef.current = initialInviteCode;
+    setInviteCode(initialInviteCode);
+    void verifyInviteCode(initialInviteCode);
+  }, [mode, initialInviteCode, verifyInviteCode]);
+
+  const handleCheckInviteCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await verifyInviteCode(inviteCode);
   };
 
   const handleClaimProfile = async (e: React.FormEvent) => {
@@ -364,6 +392,7 @@ export function AuthView({
                         setInvitePreview(null);
                         setPreviewLegacyMode(false);
                         setErrorMsg(null);
+                        onClearInviteCode?.();
                       }}
                       className="font-semibold text-[var(--brand-accent)] hover:underline"
                     >
@@ -522,6 +551,16 @@ export function AuthView({
             </div>
           ) : (
             <div className="space-y-4">
+              {initialInviteCode && (
+                <div className="rounded-xl bg-[var(--gold-soft)] border border-[var(--brand-accent)]/40 p-3 text-xs flex items-center gap-2 text-[var(--text-primary)]">
+                  <KeyRound className="w-4 h-4 shrink-0 text-[var(--brand-accent)]" />
+                  <span>
+                    Invite code <strong className="font-mono">{initialInviteCode}</strong> ready
+                    &mdash; sign in below to join automatically.
+                  </span>
+                </div>
+              )}
+
               <button
                 type="button"
                 disabled={busy}
