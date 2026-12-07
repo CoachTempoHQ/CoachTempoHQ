@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.8.3',
+    date: '2026-12-07',
+    title: 'Reliable Roster Sync & Queue Protection',
+    highlights: [
+      'Fixed a race condition where newly added athletes/runners could disappear from the roster when tab-refocus cloud refreshes ran or earlier sync operations were still in flight.',
+      'Prevented failing head-of-line sync operations from blocking subsequent athlete additions, and added local queue merge protection so unsynced edits survive cloud refreshes.',
+      'Surfaced actionable Cloud Sync Error banners with Retry/Discard controls and validated inline Manual VDOT edits on commit (30–85) instead of every keystroke.',
+    ],
+  },
+  {
     version: '1.8.2',
     date: '2026-12-06',
     title: 'External Coach & Athlete Onboarding Fix',

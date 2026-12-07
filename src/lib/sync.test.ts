@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   clearLocalCacheAndQueue,
   loadCachedBundle,
@@ -6,8 +6,38 @@ import {
   saveCachedBundle,
   saveSyncQueue,
 } from './storage';
-import { enqueueSyncOp, makeDailyLogId } from './sync';
-import type { WorkoutLog } from '../types/domain';
+import {
+  applyPendingOpsToDataset,
+  enqueueSyncOp,
+  flushSyncQueue,
+  formatSyncError,
+  makeDailyLogId,
+} from './sync';
+import type { AppDataset, Athlete, WorkoutLog } from '../types/domain';
+
+type MockTableHandler = (
+  method: 'upsert' | 'update' | 'delete',
+  payload?: unknown
+) => Promise<{ error: unknown }> | { error: unknown };
+
+let mockTableHandlers: Record<string, MockTableHandler> = {};
+
+vi.mock('./supabase', () => ({
+  getSupabaseClient: () => ({
+    from: (table: string) => ({
+      upsert: (payload: unknown) =>
+        Promise.resolve(mockTableHandlers[table]?.('upsert', payload) ?? { error: null }),
+      update: (payload: unknown) => ({
+        eq: () =>
+          Promise.resolve(mockTableHandlers[table]?.('update', payload) ?? { error: null }),
+      }),
+      delete: () => ({
+        eq: () => Promise.resolve(mockTableHandlers[table]?.('delete') ?? { error: null }),
+      }),
+    }),
+    rpc: () => Promise.resolve({ error: null }),
+  }),
+}));
 
 function createMemoryStorage(): Storage {
   const store = new Map<string, string>();
@@ -58,12 +88,45 @@ const SAMPLE_LOG: WorkoutLog = {
   updatedAt: '2026-12-03T18:00:00Z',
 };
 
+const SAMPLE_ATHLETE: Athlete = {
+  id: 'ATH-NEW-1',
+  programId: 'PRG-MARSHALL',
+  firstName: 'Alex',
+  lastName: 'Rivera',
+  displayName: 'Alex Rivera',
+  aliases: [],
+  gradYear: null,
+  gender: 'M',
+  trainingGroup: 'Marathon',
+  postseasonGroup: null,
+  manualVdot: 54,
+  isActive: true,
+};
+
+function makeEmptyDataset(): AppDataset {
+  return {
+    seasons: [],
+    coaches: [],
+    athletes: [],
+    vdotTable: [],
+    routines: [],
+    workouts: [],
+    results: [],
+    workoutLogs: [],
+    events: [],
+    eventRsvps: [],
+    planTemplates: [],
+    inviteCodes: [],
+  };
+}
+
 describe('Offline sync queue', () => {
   beforeEach(() => {
     Object.defineProperty(globalThis, 'localStorage', {
       value: createMemoryStorage(),
       configurable: true,
     });
+    mockTableHandlers = {};
     saveSyncQueue([]);
   });
 
@@ -117,5 +180,122 @@ describe('Offline sync queue', () => {
     clearLocalCacheAndQueue();
     expect(loadCachedBundle()).toBeNull();
     expect(loadSyncQueue()).toHaveLength(0);
+  });
+
+  it('formats Error objects and PostgREST error payloads cleanly', () => {
+    expect(formatSyncError(new Error('Network timeout'))).toBe('Network timeout');
+    expect(
+      formatSyncError({
+        code: '23514',
+        message: 'new row violates check constraint',
+        details: 'Failing row contains (manual_vdot=5)',
+      })
+    ).toBe(
+      '[23514] new row violates check constraint (Failing row contains (manual_vdot=5))'
+    );
+    expect(formatSyncError(null)).toBe('Cloud sync failed');
+  });
+
+  it('merges update_athlete into an existing pending upsert_athlete', () => {
+    enqueueSyncOp({ type: 'upsert_athlete', payload: SAMPLE_ATHLETE });
+    enqueueSyncOp({
+      type: 'update_athlete',
+      payload: { ...SAMPLE_ATHLETE, trainingGroup: 'HalfMarathon', manualVdot: 56 },
+    });
+
+    const q = loadSyncQueue();
+    expect(q).toHaveLength(1);
+    expect(q[0].type).toBe('upsert_athlete');
+    if (q[0].type === 'upsert_athlete') {
+      expect(q[0].payload.trainingGroup).toBe('HalfMarathon');
+      expect(q[0].payload.manualVdot).toBe(56);
+    }
+  });
+
+  it('preserves pending local mutations on top of cloud dataset', () => {
+    enqueueSyncOp({ type: 'upsert_athlete', payload: SAMPLE_ATHLETE });
+    enqueueSyncOp({
+      type: 'update_athlete',
+      payload: { ...SAMPLE_ATHLETE, manualVdot: 58 },
+    });
+    enqueueSyncOp({ type: 'upsert_workout_log', payload: SAMPLE_LOG });
+
+    const merged = applyPendingOpsToDataset(
+      {
+        ...makeEmptyDataset(),
+        workoutLogs: [{ ...SAMPLE_LOG, id: 'log-OLD-1' }],
+      },
+      [
+        ...loadSyncQueue(),
+        {
+          id: 'del-old',
+          enqueuedAt: '2026-12-07T00:00:00Z',
+          type: 'delete_workout_log',
+          payload: { logId: 'log-OLD-1' },
+        },
+      ]
+    );
+
+    expect(merged.athletes).toHaveLength(1);
+    expect(merged.athletes[0].id).toBe('ATH-NEW-1');
+    expect(merged.athletes[0].trainingGroup).toBe('Marathon');
+    expect(merged.athletes[0].manualVdot).toBe(58);
+    expect(merged.workoutLogs.map((l) => l.id)).toEqual([SAMPLE_LOG.id]);
+  });
+
+  it('flushes an athlete enqueued mid-flight without wiping it', async () => {
+    const flushedTables: string[] = [];
+    let releaseFirstOp!: () => void;
+    const firstOpGate = new Promise<void>((resolve) => {
+      releaseFirstOp = resolve;
+    });
+
+    mockTableHandlers.workout_logs = async () => {
+      flushedTables.push('workout_logs');
+      await firstOpGate;
+      return { error: null };
+    };
+    mockTableHandlers.athletes = () => {
+      flushedTables.push('athletes');
+      return { error: null };
+    };
+
+    enqueueSyncOp({ type: 'upsert_workout_log', payload: SAMPLE_LOG });
+    const firstFlushPromise = flushSyncQueue();
+
+    enqueueSyncOp({ type: 'upsert_athlete', payload: SAMPLE_ATHLETE });
+    const secondFlushPromise = flushSyncQueue();
+
+    releaseFirstOp();
+    const [res1, res2] = await Promise.all([firstFlushPromise, secondFlushPromise]);
+
+    expect(res1.error).toBeNull();
+    expect(res2.error).toBeNull();
+    expect(flushedTables).toEqual(['workout_logs', 'athletes']);
+    expect(loadSyncQueue()).toHaveLength(0);
+  });
+
+  it('does not allow a failing earlier op to block subsequent independent athlete upserts', async () => {
+    const syncedAthletes: unknown[] = [];
+    mockTableHandlers.workout_logs = () => ({
+      error: {
+        code: '23514',
+        message: 'check constraint failed',
+      },
+    });
+    mockTableHandlers.athletes = (_method, payload) => {
+      syncedAthletes.push(payload);
+      return { error: null };
+    };
+
+    enqueueSyncOp({ type: 'upsert_workout_log', payload: SAMPLE_LOG });
+    enqueueSyncOp({ type: 'upsert_athlete', payload: SAMPLE_ATHLETE });
+
+    const res = await flushSyncQueue();
+    expect(res.error).toBe('[23514] check constraint failed');
+    expect(res.flushed).toBe(1);
+    expect(res.remaining).toBe(1);
+    expect(syncedAthletes).toHaveLength(1);
+    expect(loadSyncQueue().map((op) => op.type)).toEqual(['upsert_workout_log']);
   });
 });

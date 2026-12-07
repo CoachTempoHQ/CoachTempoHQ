@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -58,6 +58,60 @@ const SORTABLE_COLUMNS: { key: RosterSortKey; label: string }[] = [
   { key: 'activeVdot', label: 'Active VDOT' },
   { key: 'status', label: 'Status' },
 ];
+
+function ManualVdotInput({
+  value,
+  label,
+  onCommit,
+}: {
+  value: number | null;
+  label: string;
+  onCommit: (next: number | null) => void;
+}) {
+  const [draft, setDraft] = useState<string>(() => (value != null ? String(value) : ''));
+
+  useEffect(() => {
+    setDraft(value != null ? String(value) : '');
+  }, [value]);
+
+  const commitDraft = () => {
+    const trimmed = draft.trim();
+    if (trimmed === '') {
+      if (value !== null) onCommit(null);
+      return;
+    }
+    const parsed = Math.round(Number(trimmed));
+    if (Number.isFinite(parsed) && parsed >= 30 && parsed <= 85) {
+      setDraft(String(parsed));
+      if (parsed !== value) onCommit(parsed);
+    } else {
+      setDraft(value != null ? String(value) : '');
+    }
+  };
+
+  return (
+    <input
+      type="number"
+      min={30}
+      max={85}
+      value={draft}
+      aria-label={label}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commitDraft}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          e.currentTarget.blur();
+        } else if (e.key === 'Escape') {
+          setDraft(value != null ? String(value) : '');
+          e.currentTarget.blur();
+        }
+      }}
+      placeholder="Auto"
+      className="w-16 px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] tabular-nums"
+    />
+  );
+}
 
 export function RosterManagerPanel({
   athletes,
@@ -208,8 +262,13 @@ export function RosterManagerPanel({
     const lastName = newLast.trim();
     if (!firstName || !lastName) return;
     const resolvedBand = bandIds.includes(newBandId) ? newBandId : bandIds[0] ?? 'Blue';
-    const vdotNum = newManualVdot ? Number(newManualVdot) : null;
-    const gradNum = !isAdult && newGradYear ? Number(newGradYear) : null;
+    const parsedVdot = newManualVdot.trim() ? Math.round(Number(newManualVdot)) : null;
+    const validVdot =
+      parsedVdot != null && Number.isFinite(parsedVdot) && parsedVdot >= 30 && parsedVdot <= 85
+        ? parsedVdot
+        : null;
+    const parsedGrad = !isAdult && newGradYear.trim() ? Math.round(Number(newGradYear)) : null;
+    const validGrad = parsedGrad != null && Number.isFinite(parsedGrad) ? parsedGrad : null;
     const cleanEmail = newEmail.trim().toLowerCase();
 
     onAddAthlete({
@@ -218,11 +277,11 @@ export function RosterManagerPanel({
       lastName,
       displayName: `${firstName} ${lastName}`,
       aliases: [],
-      gradYear: gradNum && Number.isFinite(gradNum) ? gradNum : null,
+      gradYear: validGrad,
       gender: newGender,
       trainingGroup: resolvedBand,
       postseasonGroup: null,
-      manualVdot: vdotNum && Number.isFinite(vdotNum) ? vdotNum : null,
+      manualVdot: validVdot,
       isActive: true,
       ...(cleanEmail ? { email: cleanEmail } : {}),
     });
@@ -315,20 +374,15 @@ export function RosterManagerPanel({
         )}
 
         <td className="py-2 pr-2">
-          <input
-            type="number"
-            min={30}
-            max={85}
-            value={athlete.manualVdot ?? ''}
-            aria-label={`${athlete.displayName} manual VDOT`}
-            onChange={(e) =>
+          <ManualVdotInput
+            value={athlete.manualVdot}
+            label={`${athlete.displayName} manual VDOT`}
+            onCommit={(v) =>
               onUpdateAthlete({
                 ...athlete,
-                manualVdot: e.target.value ? Number(e.target.value) : null,
+                manualVdot: v,
               })
             }
-            placeholder="Auto"
-            className="w-16 px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] tabular-nums"
           />
         </td>
 
