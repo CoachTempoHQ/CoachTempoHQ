@@ -9,6 +9,8 @@ export interface TrainingBand {
   id: string;
   name: string;
   color: string;
+  easyCutdownMin?: number;
+  longCutdownMin?: number;
 }
 
 export interface TeamSettings {

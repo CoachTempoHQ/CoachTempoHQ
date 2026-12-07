@@ -7,7 +7,11 @@ import type {
   TrainingGroup,
   WorkoutCategory,
 } from '../types/domain';
-import { TRAINING_GROUPS } from './schedule';
+import {
+  TRAINING_GROUPS,
+  type BandOrderInput,
+  getBandCutdownMinutes,
+} from './schedule';
 
 export const STRUCTURED_WU_CD_CATEGORIES: WorkoutCategory[] = [
   'Tempo',
@@ -557,20 +561,19 @@ export function levelMinutesFromBlue(
   blueMinutes: number | null | undefined,
   group: TrainingGroup,
   category: WorkoutCategory,
-  groupIds: TrainingGroup[] = TRAINING_GROUPS
+  bands: BandOrderInput = TRAINING_GROUPS
 ): number | null {
   if (blueMinutes == null || !Number.isFinite(blueMinutes) || blueMinutes <= 0) {
     return null;
   }
   const rounded = Math.round(blueMinutes);
-  const bandIndex = groupIds.indexOf(group);
-  if (bandIndex <= 0) return rounded;
+  if (category !== 'Long Run' && category !== 'Easy / Base Run') {
+    return rounded;
+  }
+  const isLongRun = category === 'Long Run';
+  const cutdown = getBandCutdownMinutes(group, isLongRun, bands);
+  if (cutdown <= 0) return rounded;
 
-  if (category === 'Long Run') {
-    return Math.max(25, rounded - bandIndex * 5);
-  }
-  if (category === 'Easy / Base Run') {
-    return Math.max(15, rounded - bandIndex * 3);
-  }
-  return rounded;
+  const floor = isLongRun ? 25 : 15;
+  return Math.max(Math.min(rounded, floor), rounded - cutdown);
 }

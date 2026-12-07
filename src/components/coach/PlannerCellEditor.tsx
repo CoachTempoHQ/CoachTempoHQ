@@ -21,6 +21,7 @@ interface PlannerCellEditorProps {
   groupLabel?: string;
   leaderLabel?: string;
   midBandLabel?: string;
+  autoCutdownMin?: number;
   isLinked: boolean;
   isEdited: boolean;
   showPostseasonFallback?: boolean;
@@ -49,6 +50,7 @@ export function PlannerCellEditor({
   groupLabel,
   leaderLabel = 'Blue',
   midBandLabel = 'Gold',
+  autoCutdownMin,
   isLinked,
   isEdited,
   showPostseasonFallback = false,
@@ -124,7 +126,15 @@ export function PlannerCellEditor({
               title={`Auto-synced from ${leaderLabel}`}
               className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-[var(--blue-soft)] text-[var(--blue)]"
             >
-              Auto ({isLong ? '-5m' : '-3m'})
+              Auto (
+              {autoCutdownMin != null
+                ? autoCutdownMin === 0
+                  ? '0m'
+                  : `-${autoCutdownMin}m`
+                : isLong
+                  ? '-5m'
+                  : '-3m'}
+              )
             </span>
           )}
           {isEdited && onRelink && (

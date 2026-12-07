@@ -6,7 +6,11 @@ import type {
   VdotEntry,
   Workout,
 } from '../types/domain';
-import { getAutoStridesForWeek, resolveGroupPrescription } from './schedule';
+import {
+  type BandOrderInput,
+  getAutoStridesForWeek,
+  resolveGroupPrescription,
+} from './schedule';
 import { deriveRoadRaceTimesAndPaces, formatSeconds } from './vdot';
 
 export type WatchIntensity = 'warmup' | 'active' | 'recovery' | 'rest' | 'cooldown';
@@ -203,7 +207,8 @@ function parseRepeatSpec(text: string): { count: number; meters: number } | null
 export function buildWatchStepsForCathedralWorkout(
   workout: Workout,
   group: AnyTrainingGroup,
-  vdotEntry: VdotEntry
+  vdotEntry: VdotEntry,
+  bands?: BandOrderInput
 ): WatchWorkoutNode[] {
   if (workout.workoutCategory === 'Off') return [];
 
@@ -242,7 +247,7 @@ export function buildWatchStepsForCathedralWorkout(
     return converted;
   }
 
-  const rx = resolveGroupPrescription(workout, group);
+  const rx = resolveGroupPrescription(workout, group, false, bands);
   const combined = `${rx.title} ${rx.details}`.trim();
   const nodes: WatchWorkoutNode[] = [];
   const s = rx.structured;
@@ -454,12 +459,13 @@ function leafToFitStep(leaf: WatchLeafStep, messageIndex: number): WorkoutStepMe
 export function encodeCathedralWorkoutToFitBytes(
   workout: Workout,
   group: AnyTrainingGroup,
-  vdotEntry: VdotEntry
+  vdotEntry: VdotEntry,
+  bands?: BandOrderInput
 ): Uint8Array | null {
-  const nodes = buildWatchStepsForCathedralWorkout(workout, group, vdotEntry);
+  const nodes = buildWatchStepsForCathedralWorkout(workout, group, vdotEntry, bands);
   if (nodes.length === 0) return null;
 
-  const rx = resolveGroupPrescription(workout, group);
+  const rx = resolveGroupPrescription(workout, group, false, bands);
   const fitSteps: WorkoutStepMesg[] = [];
 
   for (const node of nodes) {
@@ -524,9 +530,10 @@ function formatIntervalsLeafLine(leaf: WatchLeafStep): string {
 export function compileCathedralWorkoutToIntervalsDsl(
   workout: Workout,
   group: AnyTrainingGroup,
-  vdotEntry: VdotEntry
+  vdotEntry: VdotEntry,
+  bands?: BandOrderInput
 ): string {
-  const nodes = buildWatchStepsForCathedralWorkout(workout, group, vdotEntry);
+  const nodes = buildWatchStepsForCathedralWorkout(workout, group, vdotEntry, bands);
   if (nodes.length === 0) return workout.workoutCategory;
 
   const sections = nodes.map((node) => {

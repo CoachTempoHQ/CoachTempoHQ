@@ -313,4 +313,34 @@ describe('weeklyPlanner engine', () => {
     expect(totals.Lead.totalMinutes).toBe(48);
     expect(totals.Purple.totalMinutes).toBe(33);
   });
+
+  it('cascades custom Easy and Long band cut-downs in weekly planner edits and re-sync', () => {
+    const bands = [
+      { id: 'Blue', name: 'Blue', color: '#2563EB' },
+      { id: 'Red', name: 'Red', color: '#DC2626', easyCutdownMin: 2, longCutdownMin: 4 },
+      { id: 'Gold', name: 'Gold', color: '#C8A951', easyCutdownMin: 7, longCutdownMin: 11 },
+    ];
+    const draft = buildDraftWeek({
+      targetMondayIso: '2027-03-08',
+      targetWeekNum: 4,
+      season: TRACK_SEASON,
+      seasonWorkouts: [],
+      trainingBands: bands,
+    });
+
+    let mon = updateStructuredCellInDraft(draft[0], 'Blue', { minutes: 45 }, bands);
+    expect(mon.workout.groupPrescriptions.Red?.title).toBe('43 min Easy Run');
+    expect(mon.workout.groupPrescriptions.Gold?.title).toBe('38 min Easy Run');
+
+    mon = changeDayCategoryInDraft(mon, 'Long Run', bands);
+    expect(mon.workout.groupPrescriptions.Red?.title).toBe('41 min Long Run');
+    expect(mon.workout.groupPrescriptions.Gold?.title).toBe('34 min Long Run');
+
+    // Manual override on Red, then resync with custom bands
+    mon = updateStructuredCellInDraft(mon, 'Red', { minutes: 50 }, bands);
+    expect(mon.linkedGroups.Red).toBe(false);
+    mon = resyncOrCopyBlueDown(mon, bands);
+    expect(mon.linkedGroups.Red).toBe(true);
+    expect(mon.workout.groupPrescriptions.Red?.title).toBe('41 min Long Run');
+  });
 });

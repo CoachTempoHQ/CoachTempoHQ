@@ -1675,7 +1675,7 @@ export default function App() {
               logModalState.workout,
               currentAthlete.trainingGroup,
               false,
-              bandIds
+              teamSettings.trainingBands
             ),
         activeVdotEntry
       )
@@ -2206,6 +2206,7 @@ export default function App() {
             workout={watchExportTarget.workout}
             selectedGroup={watchExportTarget.group}
             vdotEntry={activeVdotEntry}
+            trainingBands={teamSettings.trainingBands}
             teamName={teamSettings.teamName}
             onClose={() => setWatchExportTarget(null)}
           />

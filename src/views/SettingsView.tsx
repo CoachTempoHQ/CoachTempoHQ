@@ -48,6 +48,12 @@ import {
   type WeatherTargetSource,
 } from '../lib/weather';
 import type { NotificationPermissionState } from '../lib/announcements';
+import {
+  DEFAULT_EASY_CUTDOWN_MIN,
+  DEFAULT_LONG_CUTDOWN_MIN,
+  getBandCutdownMinutes,
+  getUniformBandStep,
+} from '../engine/schedule';
 import { TeamLogo, renderTeamLogoGlyph } from '../components/TeamLogo';
 import { SeasonManagerPanel } from '../components/coach/SeasonManagerPanel';
 import { AdminProgramsPanel } from '../components/coach/AdminProgramsPanel';
@@ -116,6 +122,15 @@ export function SettingsView({
   const [draft, setDraft] = useState<TeamSettings>(() => cloneSettings(settings));
   const [bandReassignments, setBandReassignments] = useState<Record<string, string>>({});
   const [expandedColorBandId, setExpandedColorBandId] = useState<string | null>(null);
+  const [editingCutdown, setEditingCutdown] = useState<Record<string, string>>({});
+  const [easyStepInput, setEasyStepInput] = useState<string>(() => {
+    const s = getUniformBandStep(settings.trainingBands, false);
+    return s != null ? String(s) : '';
+  });
+  const [longStepInput, setLongStepInput] = useState<string>(() => {
+    const s = getUniformBandStep(settings.trainingBands, true);
+    return s != null ? String(s) : '';
+  });
   const [logoError, setLogoError] = useState<string | null>(null);
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [weatherQuery, setWeatherQuery] = useState('');
@@ -130,6 +145,11 @@ export function SettingsView({
     setDraft(cloneSettings(settings));
     setBandReassignments({});
     setExpandedColorBandId(null);
+    setEditingCutdown({});
+    const easyS = getUniformBandStep(settings.trainingBands, false);
+    const longS = getUniformBandStep(settings.trainingBands, true);
+    setEasyStepInput(easyS != null ? String(easyS) : '');
+    setLongStepInput(longS != null ? String(longS) : '');
     setLogoError(null);
     setWeatherError(null);
   }, [settings]);
@@ -210,8 +230,42 @@ export function SettingsView({
       const copy = [...prev.trainingBands];
       const [item] = copy.splice(index, 1);
       copy.splice(nextIndex, 0, item);
-      return { ...prev, trainingBands: copy };
+      const normalized = copy.map((b, idx) => {
+        if (idx !== 0) return b;
+        const { easyCutdownMin: _e, longCutdownMin: _l, ...rest } = b;
+        return rest;
+      });
+      return { ...prev, trainingBands: normalized };
     });
+  };
+
+  const handleApplyUniformCutdowns = () => {
+    const parsedEasy = easyStepInput.trim() === '' ? DEFAULT_EASY_CUTDOWN_MIN : Number(easyStepInput);
+    const parsedLong = longStepInput.trim() === '' ? DEFAULT_LONG_CUTDOWN_MIN : Number(longStepInput);
+    const easyStep = Number.isFinite(parsedEasy)
+      ? Math.max(0, Math.min(60, Math.round(parsedEasy)))
+      : DEFAULT_EASY_CUTDOWN_MIN;
+    const longStep = Number.isFinite(parsedLong)
+      ? Math.max(0, Math.min(90, Math.round(parsedLong)))
+      : DEFAULT_LONG_CUTDOWN_MIN;
+
+    setEasyStepInput(String(easyStep));
+    setLongStepInput(String(longStep));
+    setEditingCutdown({});
+    setDraft((prev) => ({
+      ...prev,
+      trainingBands: prev.trainingBands.map((b, idx) => {
+        if (idx === 0) {
+          const { easyCutdownMin: _e, longCutdownMin: _l, ...rest } = b;
+          return rest;
+        }
+        return {
+          ...b,
+          easyCutdownMin: Math.min(120, idx * easyStep),
+          longCutdownMin: Math.min(120, idx * longStep),
+        };
+      }),
+    }));
   };
 
   const handleAddBand = () => {
@@ -229,12 +283,32 @@ export function SettingsView({
         `Group ${prev.trainingBands.length + 1}`;
       const id = generateBandId(suggestedName, prev.trainingBands);
 
+      const hasCustomCutdowns = prev.trainingBands.some(
+        (b, idx) => idx > 0 && (b.easyCutdownMin !== undefined || b.longCutdownMin !== undefined)
+      );
+      const newBand: TrainingBand = { id, name: suggestedName, color: unusedSwatch.hex };
+      if (hasCustomCutdowns && prev.trainingBands.length > 0) {
+        const lastIdx = prev.trainingBands.length - 1;
+        const lastBand = prev.trainingBands[lastIdx];
+        const parsedEasyStep = Number(easyStepInput);
+        const parsedLongStep = Number(longStepInput);
+        const easyStep =
+          easyStepInput.trim() !== '' && Number.isFinite(parsedEasyStep)
+            ? Math.max(0, Math.min(60, Math.round(parsedEasyStep)))
+            : DEFAULT_EASY_CUTDOWN_MIN;
+        const longStep =
+          longStepInput.trim() !== '' && Number.isFinite(parsedLongStep)
+            ? Math.max(0, Math.min(90, Math.round(parsedLongStep)))
+            : DEFAULT_LONG_CUTDOWN_MIN;
+        const prevEasy = getBandCutdownMinutes(lastBand.id, false, prev.trainingBands);
+        const prevLong = getBandCutdownMinutes(lastBand.id, true, prev.trainingBands);
+        newBand.easyCutdownMin = Math.min(120, prevEasy + easyStep);
+        newBand.longCutdownMin = Math.min(120, prevLong + longStep);
+      }
+
       return {
         ...prev,
-        trainingBands: [
-          ...prev.trainingBands,
-          { id, name: suggestedName, color: unusedSwatch.hex },
-        ],
+        trainingBands: [...prev.trainingBands, newBand],
       };
     });
   };
@@ -744,7 +818,7 @@ export function SettingsView({
                 )}
               </div>
               <p className="text-xs text-[var(--text-secondary)]">
-                5+ team training bands (−3m/−5m step-down), Meets &amp; Relays, Postseason Varsity /
+                5+ team training bands (editable Easy/Long step-down), Meets &amp; Relays, Postseason Varsity /
                 JV tiers, and team practice logistics.
               </p>
             </button>
@@ -1041,7 +1115,7 @@ export function SettingsView({
                 <p className="text-[11px] text-[var(--text-muted)]">
                   {draft.coachingMode === 'adult'
                     ? 'Color-coded tags used to organize, filter, and slice adult runners (workouts are programmed 1-on-1).'
-                    : 'Ordered highest volume (Leader) to lowest. Easy runs step down −3m and Long runs −5m per band.'}
+                    : 'Ordered highest volume (Leader) to lowest. Customize Easy and Long run cut-down minutes from the Leader band below.'}
                 </p>
               </div>
             </div>
@@ -1068,18 +1142,74 @@ export function SettingsView({
             </div>
           </div>
 
+          {draft.coachingMode !== 'adult' && draft.trainingBands.length > 1 && (
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/60 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+              <div className="text-xs text-[var(--text-secondary)]">
+                <span className="font-bold text-[var(--text-primary)]">Quick step per band</span>{' '}
+                <span className="text-[11px] text-[var(--text-muted)]">
+                  (apply uniform cut-downs down the roster, or edit individual bands below)
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <label className="inline-flex items-center gap-1 font-semibold text-[var(--text-secondary)]">
+                  <span>Easy &minus;</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={60}
+                    step={1}
+                    aria-label="Easy run step per band minutes"
+                    placeholder={String(DEFAULT_EASY_CUTDOWN_MIN)}
+                    value={easyStepInput}
+                    onChange={(e) => setEasyStepInput(e.target.value)}
+                    className="w-14 px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-center font-bold tabular-nums"
+                  />
+                  <span>m</span>
+                </label>
+                <label className="inline-flex items-center gap-1 font-semibold text-[var(--text-secondary)]">
+                  <span>Long &minus;</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={90}
+                    step={1}
+                    aria-label="Long run step per band minutes"
+                    placeholder={String(DEFAULT_LONG_CUTDOWN_MIN)}
+                    value={longStepInput}
+                    onChange={(e) => setLongStepInput(e.target.value)}
+                    className="w-14 px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-center font-bold tabular-nums"
+                  />
+                  <span>m</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={handleApplyUniformCutdowns}
+                  className="px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[var(--brand-accent)] text-xs font-bold text-[var(--text-primary)] transition"
+                >
+                  Apply Evenly
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="space-y-2.5">
             {draft.trainingBands.map((band, index) => {
               const pill = getBandPillProps(band.id, draft.trainingBands);
               const normalizedColor = normalizeHexColor(band.color, '#2563EB');
               const athleteCount = athleteCountsByBand[band.id] ?? 0;
               const isExpanded = expandedColorBandId === band.id;
-              const stepLabel =
-                draft.coachingMode === 'adult'
-                  ? null
-                  : index === 0
-                    ? 'Leader (0m)'
-                    : `−${index * 3}m Easy / −${index * 5}m Long`;
+              const easyCutdownVal = getBandCutdownMinutes(band.id, false, draft.trainingBands);
+              const longCutdownVal = getBandCutdownMinutes(band.id, true, draft.trainingBands);
+              const easyKey = `${band.id}:easy`;
+              const longKey = `${band.id}:long`;
+              const easyInputValue =
+                editingCutdown[easyKey] !== undefined
+                  ? editingCutdown[easyKey]
+                  : String(easyCutdownVal);
+              const longInputValue =
+                editingCutdown[longKey] !== undefined
+                  ? editingCutdown[longKey]
+                  : String(longCutdownVal);
 
               return (
                 <div
@@ -1141,8 +1271,8 @@ export function SettingsView({
                       className="flex-1 min-w-[130px] px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-sm font-bold"
                     />
 
-                    {/* Live Preview Pill + Step Info */}
-                    <div className="flex items-center gap-2 ml-auto">
+                    {/* Live Preview Pill + Cut-Down Controls + Athlete Count */}
+                    <div className="flex flex-wrap items-center gap-2 ml-auto">
                       <span
                         style={pill.style}
                         className={`px-2.5 py-0.5 rounded-full border text-xs font-extrabold ${pill.className}`}
@@ -1150,9 +1280,78 @@ export function SettingsView({
                         {band.name.trim() || band.id}
                       </span>
 
+                      {draft.coachingMode !== 'adult' &&
+                        (index === 0 ? (
+                          <span className="text-[11px] font-semibold text-[var(--text-muted)] whitespace-nowrap">
+                            Leader (0m)
+                          </span>
+                        ) : (
+                          <div className="flex items-center gap-1.5 text-[11px]">
+                            <label className="inline-flex items-center gap-0.5 text-[var(--text-secondary)] font-semibold">
+                              <span>Easy &minus;</span>
+                              <input
+                                type="number"
+                                min={0}
+                                max={90}
+                                step={1}
+                                aria-label={`${band.name || band.id} easy run cut-down minutes`}
+                                value={easyInputValue}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  setEditingCutdown((prev) => ({ ...prev, [easyKey]: raw }));
+                                  if (raw.trim() === '') return;
+                                  const parsed = Number(raw);
+                                  if (Number.isFinite(parsed)) {
+                                    handleUpdateBand(band.id, {
+                                      easyCutdownMin: Math.max(0, Math.min(120, Math.round(parsed))),
+                                    });
+                                  }
+                                }}
+                                onBlur={() =>
+                                  setEditingCutdown((prev) => {
+                                    const { [easyKey]: _removed, ...rest } = prev;
+                                    return rest;
+                                  })
+                                }
+                                className="w-12 px-1 py-0.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] text-center text-xs font-bold tabular-nums"
+                              />
+                              <span>m</span>
+                            </label>
+                            <label className="inline-flex items-center gap-0.5 text-[var(--text-secondary)] font-semibold">
+                              <span>Long &minus;</span>
+                              <input
+                                type="number"
+                                min={0}
+                                max={120}
+                                step={1}
+                                aria-label={`${band.name || band.id} long run cut-down minutes`}
+                                value={longInputValue}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  setEditingCutdown((prev) => ({ ...prev, [longKey]: raw }));
+                                  if (raw.trim() === '') return;
+                                  const parsed = Number(raw);
+                                  if (Number.isFinite(parsed)) {
+                                    handleUpdateBand(band.id, {
+                                      longCutdownMin: Math.max(0, Math.min(120, Math.round(parsed))),
+                                    });
+                                  }
+                                }}
+                                onBlur={() =>
+                                  setEditingCutdown((prev) => {
+                                    const { [longKey]: _removed, ...rest } = prev;
+                                    return rest;
+                                  })
+                                }
+                                className="w-12 px-1 py-0.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] text-center text-xs font-bold tabular-nums"
+                              />
+                              <span>m</span>
+                            </label>
+                          </div>
+                        ))}
+
                       <span className="text-[11px] text-[var(--text-muted)] tabular-nums whitespace-nowrap">
-                        {stepLabel ? `${stepLabel} • ` : ''}
-                        {athleteCount} {athleteCount === 1 ? 'athlete' : 'athletes'}
+                        &bull; {athleteCount} {athleteCount === 1 ? 'athlete' : 'athletes'}
                       </span>
 
                       <button
