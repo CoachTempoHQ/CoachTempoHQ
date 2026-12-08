@@ -292,6 +292,17 @@ describe('multi-discipline & coach scoping helpers', () => {
         },
       ])
     ).toBe('freeform');
+    expect(
+      resolveWorkoutTemplate('Fartlek', [
+        {
+          id: 'fartlek',
+          label: 'Fartlek',
+          template: 'freeform',
+          enabled: true,
+          disciplines: ['distance'],
+        },
+      ])
+    ).toBe('freeform');
   });
 
   it('detects missing Sprint/Hurdle defaults and builds a 1-click setup patch without dropping custom types', () => {

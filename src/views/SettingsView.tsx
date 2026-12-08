@@ -3,6 +3,8 @@ import {
   ArrowDown,
   ArrowUp,
   Bell,
+  Check,
+  Edit3,
   Image as ImageIcon,
   Layers,
   LogOut,
@@ -128,6 +130,11 @@ function cloneSettings(s: TeamSettings): TeamSettings {
   return {
     ...s,
     trainingBands: s.trainingBands.map((b) => ({ ...b })),
+    ...(s.enabledDisciplines ? { enabledDisciplines: [...s.enabledDisciplines] } : {}),
+    ...(s.enabledEvents ? { enabledEvents: [...s.enabledEvents] } : {}),
+    ...(s.workoutTypes
+      ? { workoutTypes: s.workoutTypes.map((wt) => ({ ...wt, disciplines: [...wt.disciplines] })) }
+      : {}),
     ...(s.customRoutines
       ? {
           customRoutines: s.customRoutines.map((r) => ({
@@ -173,10 +180,12 @@ export function SettingsView({
   const [bandReassignments, setBandReassignments] = useState<Record<string, string>>({});
   const [expandedColorBandId, setExpandedColorBandId] = useState<string | null>(null);
   const [editingCutdown, setEditingCutdown] = useState<Record<string, string>>({});
+  const [editingWorkoutTypeId, setEditingWorkoutTypeId] = useState<string | null>(null);
   const [newWorkoutLabel, setNewWorkoutLabel] = useState('');
   const [newWorkoutTemplate, setNewWorkoutTemplate] =
     useState<WorkoutInputTemplate>('reps_sets');
   const [newWorkoutIntensity, setNewWorkoutIntensity] = useState('90');
+  const [newWorkoutDisciplines, setNewWorkoutDisciplines] = useState<DisciplineId[]>([]);
   const [easyStepInput, setEasyStepInput] = useState<string>(() => {
     const s = getUniformBandStep(settings.trainingBands, false);
     return s != null ? String(s) : '';
@@ -200,6 +209,8 @@ export function SettingsView({
     setBandReassignments({});
     setExpandedColorBandId(null);
     setEditingCutdown({});
+    setEditingWorkoutTypeId(null);
+    setNewWorkoutDisciplines([]);
     const easyS = getUniformBandStep(settings.trainingBands, false);
     const longS = getUniformBandStep(settings.trainingBands, true);
     setEasyStepInput(easyS != null ? String(easyS) : '');
@@ -511,13 +522,16 @@ export function SettingsView({
     });
   };
 
+  const resolveDraftWorkoutTypesList = (prev: TeamSettings): TenantWorkoutType[] => {
+    const discs = getEnabledDisciplines(prev);
+    return prev.workoutTypes && prev.workoutTypes.length > 0
+      ? prev.workoutTypes
+      : getDefaultWorkoutTypesForDisciplines(discs);
+  };
+
   const handleToggleWorkoutType = (typeId: string) => {
     setDraft((prev) => {
-      const discs = getEnabledDisciplines(prev);
-      const list =
-        prev.workoutTypes && prev.workoutTypes.length > 0
-          ? prev.workoutTypes
-          : getDefaultWorkoutTypesForDisciplines(discs);
+      const list = resolveDraftWorkoutTypesList(prev);
       const enabledCount = list.filter((w) => w.enabled).length;
       const target = list.find((w) => w.id === typeId);
       if (target?.enabled && enabledCount <= 1) return prev;
@@ -527,6 +541,49 @@ export function SettingsView({
           w.id === typeId ? { ...w, enabled: !w.enabled } : w
         ),
       };
+    });
+  };
+
+  const handleUpdateWorkoutType = (
+    typeId: string,
+    patch: Partial<TenantWorkoutType>
+  ) => {
+    setDraft((prev) => {
+      const list = resolveDraftWorkoutTypesList(prev);
+      return {
+        ...prev,
+        workoutTypes: list.map((w) => (w.id === typeId ? { ...w, ...patch } : w)),
+      };
+    });
+  };
+
+  const handleToggleWorkoutTypeDiscipline = (typeId: string, discId: DisciplineId) => {
+    setDraft((prev) => {
+      const list = resolveDraftWorkoutTypesList(prev);
+      return {
+        ...prev,
+        workoutTypes: list.map((w) => {
+          if (w.id !== typeId) return w;
+          const exists = w.disciplines.includes(discId);
+          if (exists && w.disciplines.length <= 1) return w;
+          const next = exists
+            ? w.disciplines.filter((d) => d !== discId)
+            : [...w.disciplines, discId];
+          return { ...w, disciplines: next };
+        }),
+      };
+    });
+  };
+
+  const handleMoveWorkoutType = (typeId: string, direction: -1 | 1) => {
+    setDraft((prev) => {
+      const list = [...resolveDraftWorkoutTypesList(prev)];
+      const idx = list.findIndex((w) => w.id === typeId);
+      const swapIdx = idx + direction;
+      if (idx < 0 || swapIdx < 0 || swapIdx >= list.length) return prev;
+      const [item] = list.splice(idx, 1);
+      list.splice(swapIdx, 0, item);
+      return { ...prev, workoutTypes: list };
     });
   };
 
@@ -550,12 +607,16 @@ export function SettingsView({
       newWorkoutTemplate === 'reps_sets' && newWorkoutIntensity.trim()
         ? Math.max(50, Math.min(100, Math.round(Number(newWorkoutIntensity))))
         : null;
+    const assignedDiscs =
+      newWorkoutDisciplines.length > 0
+        ? newWorkoutDisciplines.filter((d) => draftDisciplines.includes(d))
+        : draftDisciplines;
     const customItem: TenantWorkoutType = {
       id: `custom-${slug}-${Date.now().toString(36).slice(-4)}`,
       label,
       template: newWorkoutTemplate,
       enabled: true,
-      disciplines: [...draftDisciplines],
+      disciplines: assignedDiscs.length > 0 ? assignedDiscs : [...draftDisciplines],
       ...(parsedIntensity != null && Number.isFinite(parsedIntensity)
         ? { defaultIntensityPct: parsedIntensity }
         : {}),
@@ -566,6 +627,7 @@ export function SettingsView({
       workoutTypes: [...baseList, customItem],
     }));
     setNewWorkoutLabel('');
+    setNewWorkoutDisciplines([]);
   };
 
   const handleRemoveCustomWorkoutType = (typeId: string) => {
@@ -1511,19 +1573,25 @@ export function SettingsView({
                     Workout Types ({draftWorkoutTypes.filter((w) => w.enabled).length} active)
                   </h3>
                   <p className="text-xs text-[var(--text-muted)]">
-                    Check which workout types appear in the Weekly Planner dropdowns, and add
-                    custom workout types below.
+                    Check, edit, reorder, or add workout types that appear in Weekly Planner dropdowns.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() =>
-                    setDraft((prev) => ({
-                      ...prev,
-                      workoutTypes: DEFAULT_WORKOUT_TYPES.filter((wt) =>
-                        wt.disciplines.some((d) => draftDisciplines.includes(d))
-                      ).map((wt) => ({ ...wt, disciplines: [...wt.disciplines] })),
-                    }))
+                    setDraft((prev) => {
+                      const existing = resolveDraftWorkoutTypesList(prev);
+                      const existingIds = new Set(existing.map((w) => w.id));
+                      const missingDefaults = DEFAULT_WORKOUT_TYPES.filter(
+                        (wt) =>
+                          wt.disciplines.some((d) => draftDisciplines.includes(d)) &&
+                          !existingIds.has(wt.id)
+                      ).map((wt) => ({ ...wt, disciplines: [...wt.disciplines] }));
+                      return {
+                        ...prev,
+                        workoutTypes: [...existing, ...missingDefaults],
+                      };
+                    })
                   }
                   className="px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-[11px] font-semibold"
                 >
@@ -1532,51 +1600,258 @@ export function SettingsView({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                {draftWorkoutTypes.map((wt) => {
+                {draftWorkoutTypes.map((wt, idx) => {
                   const templateBadge: Record<WorkoutInputTemplate, string> = {
                     duration: 'Time / Miles',
                     wu_main_cd: 'WU + Main + CD',
                     reps_sets: 'Sets / Reps / %',
-                    freeform: 'Freeform / Drills',
+                    freeform: 'Freeform / Drill Notes',
                     recovery: 'Recovery / XT',
                     race: 'Meet / Race',
                     off: 'Off',
                   };
+                  const isEditingWt = editingWorkoutTypeId === wt.id;
                   return (
                     <div
                       key={wt.id}
-                      className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs transition ${
+                      className={`rounded-xl border text-xs transition ${
+                        isEditingWt ? 'sm:col-span-2 lg:col-span-3 p-3 space-y-2.5' : 'px-3 py-2'
+                      } ${
                         wt.enabled
                           ? 'border-[var(--border-subtle)] bg-[var(--bg-input)]'
-                          : 'border-[var(--border-subtle)]/60 bg-[var(--bg-surface)]/40 opacity-65'
-                      }`}
+                          : 'border-[var(--border-subtle)]/60 bg-[var(--bg-surface)]/40 opacity-75'
+                      } ${isEditingWt ? 'border-[var(--brand-accent)]' : ''}`}
                     >
-                      <label className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={wt.enabled}
-                          onChange={() => handleToggleWorkoutType(wt.id)}
-                          aria-label={`Activate ${wt.label} workout type`}
-                        />
-                        <div className="min-w-0">
-                          <p className="font-bold text-[var(--text-primary)] truncate">
-                            {wt.label}
-                          </p>
-                          <p className="text-[10px] text-[var(--text-muted)]">
-                            {templateBadge[wt.template]}
-                            {wt.defaultIntensityPct != null ? ` • ${wt.defaultIntensityPct}%` : ''}
-                          </p>
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={wt.enabled}
+                            onChange={() => handleToggleWorkoutType(wt.id)}
+                            aria-label={`Activate ${wt.label} workout type`}
+                          />
+                          <div className="min-w-0">
+                            <p className="font-bold text-[var(--text-primary)] truncate">
+                              {wt.label}
+                            </p>
+                            <p className="text-[10px] text-[var(--text-muted)] truncate">
+                              {templateBadge[wt.template]}
+                              {wt.defaultIntensityPct != null ? ` • ${wt.defaultIntensityPct}%` : ''}
+                              {showMultiDisciplineControls &&
+                                ` • ${wt.disciplines
+                                  .map(
+                                    (d) =>
+                                      ALL_DISCIPLINES.find((m) => m.id === d)?.shortLabel ?? d
+                                  )
+                                  .join('/')}`}
+                            </p>
+                          </div>
+                        </label>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditingWorkoutTypeId((cur) => (cur === wt.id ? null : wt.id))
+                            }
+                            aria-label={isEditingWt ? `Finish editing ${wt.label}` : `Edit ${wt.label}`}
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold transition ${
+                              isEditingWt
+                                ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-[var(--brand-primary)]'
+                                : 'border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:border-[var(--brand-accent)]'
+                            }`}
+                          >
+                            {isEditingWt ? (
+                              <>
+                                <Check className="w-3 h-3" />
+                                <span>Done</span>
+                              </>
+                            ) : (
+                              <>
+                                <Edit3 className="w-3 h-3 text-[var(--brand-accent)]" />
+                                <span>Edit</span>
+                              </>
+                            )}
+                          </button>
+
+                          {wt.isCustom && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveCustomWorkoutType(wt.id)}
+                              aria-label={`Delete custom workout ${wt.label}`}
+                              className="p-1 rounded text-[var(--rose)] hover:bg-[var(--rose-soft)]"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
-                      </label>
-                      {wt.isCustom && (
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveCustomWorkoutType(wt.id)}
-                          aria-label={`Delete custom workout ${wt.label}`}
-                          className="p-1 rounded text-[var(--rose)] hover:bg-[var(--rose-soft)]"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                      </div>
+
+                      {isEditingWt && (
+                        <div className="pt-2.5 border-t border-[var(--border-subtle)] space-y-2.5">
+                          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-end">
+                            <label className="block space-y-1 sm:col-span-2">
+                              <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                                Workout Name
+                              </span>
+                              <input
+                                type="text"
+                                value={wt.label}
+                                onChange={(e) =>
+                                  handleUpdateWorkoutType(wt.id, { label: e.target.value })
+                                }
+                                onBlur={(e) => {
+                                  const cleaned = e.target.value.trim();
+                                  if (cleaned && cleaned !== wt.label) {
+                                    handleUpdateWorkoutType(wt.id, { label: cleaned });
+                                  }
+                                }}
+                                aria-label={`Edit name for ${wt.label}`}
+                                className="w-full px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs font-semibold"
+                              />
+                            </label>
+
+                            <label className="block space-y-1">
+                              <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                                Planner Input Format
+                              </span>
+                              <select
+                                value={wt.template}
+                                onChange={(e) => {
+                                  const nextTpl = e.target.value as WorkoutInputTemplate;
+                                  handleUpdateWorkoutType(wt.id, {
+                                    template: nextTpl,
+                                    ...(nextTpl !== 'reps_sets'
+                                      ? { defaultIntensityPct: undefined }
+                                      : {}),
+                                  });
+                                }}
+                                aria-label={`Edit format for ${wt.label}`}
+                                className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs font-semibold"
+                              >
+                                <option value="duration">Time / Miles</option>
+                                <option value="wu_main_cd">WU + Main + CD</option>
+                                <option value="reps_sets">Sets / Reps / Dist + % Effort</option>
+                                <option value="freeform">Freeform / Drill Notes</option>
+                                <option value="recovery">Recovery / XT</option>
+                                <option value="race">Meet / Race</option>
+                                <option value="off">Off</option>
+                              </select>
+                            </label>
+
+                            {wt.template === 'reps_sets' ? (
+                              <label className="block space-y-1">
+                                <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                                  Default % Effort
+                                </span>
+                                <input
+                                  type="number"
+                                  min={50}
+                                  max={100}
+                                  placeholder="e.g. 90"
+                                  value={wt.defaultIntensityPct ?? ''}
+                                  onChange={(e) => {
+                                    const raw = e.target.value.trim();
+                                    if (!raw) {
+                                      handleUpdateWorkoutType(wt.id, {
+                                        defaultIntensityPct: undefined,
+                                      });
+                                    } else {
+                                      const n = Math.round(Number(raw));
+                                      if (Number.isFinite(n)) {
+                                        handleUpdateWorkoutType(wt.id, {
+                                          defaultIntensityPct: Math.max(50, Math.min(100, n)),
+                                        });
+                                      }
+                                    }
+                                  }}
+                                  className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs tabular-nums"
+                                />
+                              </label>
+                            ) : (
+                              <div className="flex items-center gap-1 sm:justify-end">
+                                <button
+                                  type="button"
+                                  disabled={idx === 0}
+                                  onClick={() => handleMoveWorkoutType(wt.id, -1)}
+                                  title="Move up in dropdown"
+                                  aria-label={`Move ${wt.label} up`}
+                                  className="p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] disabled:opacity-35"
+                                >
+                                  <ArrowUp className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={idx === draftWorkoutTypes.length - 1}
+                                  onClick={() => handleMoveWorkoutType(wt.id, 1)}
+                                  title="Move down in dropdown"
+                                  aria-label={`Move ${wt.label} down`}
+                                  className="p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] disabled:opacity-35"
+                                >
+                                  <ArrowDown className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            {showMultiDisciplineControls ? (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                                  Disciplines:
+                                </span>
+                                {ALL_DISCIPLINES.filter((d) =>
+                                  draftDisciplines.includes(d.id)
+                                ).map((d) => {
+                                  const selected = wt.disciplines.includes(d.id);
+                                  return (
+                                    <button
+                                      key={d.id}
+                                      type="button"
+                                      onClick={() =>
+                                        handleToggleWorkoutTypeDiscipline(wt.id, d.id)
+                                      }
+                                      className={`px-2 py-0.5 rounded-full text-[11px] font-bold border transition ${
+                                        selected
+                                          ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-[var(--brand-primary)]'
+                                          : 'bg-[var(--bg-card)] text-[var(--text-muted)] border-[var(--border-subtle)]'
+                                      }`}
+                                    >
+                                      {d.shortLabel}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            ) : (
+                              <span />
+                            )}
+
+                            {wt.template === 'reps_sets' && (
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={idx === 0}
+                                  onClick={() => handleMoveWorkoutType(wt.id, -1)}
+                                  title="Move up in dropdown"
+                                  aria-label={`Move ${wt.label} up`}
+                                  className="p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] disabled:opacity-35"
+                                >
+                                  <ArrowUp className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={idx === draftWorkoutTypes.length - 1}
+                                  onClick={() => handleMoveWorkoutType(wt.id, 1)}
+                                  title="Move down in dropdown"
+                                  aria-label={`Move ${wt.label} down`}
+                                  className="p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] disabled:opacity-35"
+                                >
+                                  <ArrowDown className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
                       )}
                     </div>
                   );
@@ -1643,6 +1918,36 @@ export function SettingsView({
                     </button>
                   </div>
                 </div>
+                {showMultiDisciplineControls && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                      Disciplines (blank = All enabled):
+                    </span>
+                    {ALL_DISCIPLINES.filter((d) => draftDisciplines.includes(d.id)).map((d) => {
+                      const active = newWorkoutDisciplines.includes(d.id);
+                      return (
+                        <button
+                          key={d.id}
+                          type="button"
+                          onClick={() =>
+                            setNewWorkoutDisciplines((prev) =>
+                              prev.includes(d.id)
+                                ? prev.filter((x) => x !== d.id)
+                                : [...prev, d.id]
+                            )
+                          }
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-bold border transition ${
+                            active
+                              ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-[var(--brand-primary)]'
+                              : 'bg-[var(--bg-card)] text-[var(--text-muted)] border-[var(--border-subtle)]'
+                          }`}
+                        >
+                          {d.shortLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </section>
 
