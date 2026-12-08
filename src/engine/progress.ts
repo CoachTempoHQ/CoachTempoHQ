@@ -340,10 +340,10 @@ function canonicalDistance(raw: string): string {
   if (s.includes('3200')) return '3200m';
   if (s.includes('1600') || s.includes('mile')) return '1600m / Mile';
   if (s.includes('800')) return '800m';
-  if (/\b100\s*h\b/.test(s)) return '100H';
-  if (/\b110\s*h\b/.test(s)) return '110H';
-  if (/\b300\s*h\b/.test(s)) return '300H';
-  if (/\b400\s*h\b/.test(s)) return '400H';
+  if (/\b100\s*m?h\b/.test(s)) return '100H';
+  if (/\b110\s*m?h\b/.test(s)) return '110H';
+  if (/\b300\s*m?h\b/.test(s)) return '300H';
+  if (/\b400\s*m?h\b/.test(s)) return '400H';
   if (/\b60\s*m?\b/.test(s) && !s.includes('600')) return '60m';
   if (/\b100\s*m?\b/.test(s) && !s.includes('4x')) return '100m';
   if (/\b200\s*m?\b/.test(s) && !s.includes('4x')) return '200m';

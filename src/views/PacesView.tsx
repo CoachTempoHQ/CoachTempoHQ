@@ -32,6 +32,8 @@ interface PacesViewProps {
   athlete?: Athlete;
   results?: RaceResult[];
   trainingBands?: TrainingBand[];
+  focusMode?: 'auto' | 'sprint' | 'distance';
+  onChangeFocusMode?: (mode: 'auto' | 'sprint' | 'distance') => void;
   onChangeVdotMode: (mode: VdotPreferenceMode, customVdot: number | null) => void;
 }
 
@@ -89,6 +91,8 @@ export function PacesView({
   athlete,
   results = [],
   trainingBands = DEFAULT_TRAINING_BANDS,
+  focusMode,
+  onChangeFocusMode,
   onChangeVdotMode,
 }: PacesViewProps) {
   const isAdult = coachingMode === 'adult';
@@ -110,7 +114,17 @@ export function PacesView({
     () => (athlete ? extractAthleteSprintPrs(results, athlete.id) : extractAthleteSprintPrs([], '')),
     [results, athlete]
   );
-  const activeEngineTab = !hasSprintDisc ? 'vdot' : paceEngineTab;
+  const resolvedEngineTab: 'vdot' | 'sprint' =
+    focusMode === 'sprint'
+      ? 'sprint'
+      : focusMode === 'distance'
+        ? 'vdot'
+        : focusMode === 'auto'
+          ? isSprintOnly
+            ? 'sprint'
+            : 'vdot'
+          : paceEngineTab;
+  const activeEngineTab = !hasSprintDisc ? 'vdot' : resolvedEngineTab;
   const splitDistances = isAdult ? ADULT_SPLIT_DISTANCES : HS_SPLIT_DISTANCES;
   const paceZoneOptions = isAdult ? ADULT_PACE_ZONE_OPTIONS : HS_PACE_ZONE_OPTIONS;
   const [splitDist, setSplitDist] = useState<number>(isAdult ? 1609.344 : 400);
@@ -136,7 +150,10 @@ export function PacesView({
         <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-1 gap-1">
           <button
             type="button"
-            onClick={() => setPaceEngineTab('sprint')}
+            onClick={() => {
+              setPaceEngineTab('sprint');
+              onChangeFocusMode?.('sprint');
+            }}
             className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
               activeEngineTab === 'sprint'
                 ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
@@ -147,7 +164,10 @@ export function PacesView({
           </button>
           <button
             type="button"
-            onClick={() => setPaceEngineTab('vdot')}
+            onClick={() => {
+              setPaceEngineTab('vdot');
+              onChangeFocusMode?.('distance');
+            }}
             className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
               activeEngineTab === 'vdot'
                 ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'

@@ -72,9 +72,7 @@ interface ScheduleViewProps {
   coachingMode?: CoachingMode;
   weatherLocationLabel?: string;
   isCoach?: boolean;
-  onAddWorkout?: () => void;
-  onEditWorkout?: (workout: Workout) => void;
-  onOpenWeekPlanner?: (weekNum: number) => void;
+  onOpenWeekPlanner?: (weekNum: number, openDate?: string) => void;
   onOpenRoutine: (routineName: string, stridesOverride?: string) => void;
   onOpenLogModal: (workout: Workout, existingLog: WorkoutLog | null) => void;
   onOpenWatchExport: (workout: Workout, group: AnyTrainingGroup) => void;
@@ -102,8 +100,6 @@ export function ScheduleView({
   coachingMode = 'high_school',
   weatherLocationLabel = '',
   isCoach = false,
-  onAddWorkout,
-  onEditWorkout,
   onOpenWeekPlanner,
   onOpenRoutine,
   onOpenLogModal,
@@ -233,17 +229,6 @@ export function ScheduleView({
               >
                 <CalendarRange className="w-3.5 h-3.5" />
                 Plan Week
-              </button>
-            )}
-
-            {isCoach && onAddWorkout && (
-              <button
-                type="button"
-                onClick={onAddWorkout}
-                className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg bg-[var(--brand-primary)] text-[var(--brand-on-primary)]"
-              >
-                <Plus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
-                Add Workout
               </button>
             )}
 
@@ -700,11 +685,11 @@ export function ScheduleView({
                   </span>
 
                   <div className="flex items-center gap-2">
-                    {isCoach && onEditWorkout && (
+                    {isCoach && onOpenWeekPlanner && (
                       <button
                         type="button"
-                        onClick={() => onEditWorkout(w)}
-                        aria-label={`Edit ${w.workoutDate} workout`}
+                        onClick={() => onOpenWeekPlanner(w.weekNum, w.workoutDate)}
+                        aria-label={`Edit ${w.workoutDate} workout in Planner`}
                         className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-semibold"
                       >
                         <Edit3 className="w-3.5 h-3.5 text-[var(--brand-accent)]" />

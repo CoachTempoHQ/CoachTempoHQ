@@ -236,7 +236,7 @@ export function WorkoutLogModal({
           {!workout && (
             <div>
               <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
-                Run Date
+                Workout Date
               </label>
               <input
                 type="date"
@@ -270,73 +270,90 @@ export function WorkoutLogModal({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
-                Miles
-              </label>
-              <input
-                type="number"
-                step="0.1"
-                min="0"
-                max="30"
-                value={milesStr}
-                onChange={(e) => setMilesStr(e.target.value)}
-                placeholder="e.g. 5.0"
-                className="w-full px-3 py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm tabular-nums"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
-                Minutes
-              </label>
-              <input
-                type="number"
-                step="1"
-                min="0"
-                max="240"
-                value={minutesStr}
-                onChange={(e) => setMinutesStr(e.target.value)}
-                placeholder="e.g. 40"
-                className="w-full px-3 py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm tabular-nums"
-              />
-            </div>
-          </div>
+          {(() => {
+            const sprintMetersBlock =
+              showSprintFields && !isAdult ? (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+                      Sprint Volume (m)
+                    </label>
+                    <input
+                      type="number"
+                      step="10"
+                      min="0"
+                      max="10000"
+                      value={metersStr}
+                      onChange={(e) => setMetersStr(e.target.value)}
+                      placeholder="e.g. 600"
+                      className="w-full px-3 py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+                      High Intensity &ge;90% (m)
+                    </label>
+                    <input
+                      type="number"
+                      step="10"
+                      min="0"
+                      max="5000"
+                      value={hiMetersStr}
+                      onChange={(e) => setHiMetersStr(e.target.value)}
+                      placeholder="e.g. 450"
+                      className="w-full px-3 py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm tabular-nums"
+                    />
+                  </div>
+                </div>
+              ) : null;
 
-          {showSprintFields && !isAdult && (
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
-                  Sprint Volume (m)
-                </label>
-                <input
-                  type="number"
-                  step="10"
-                  min="0"
-                  max="10000"
-                  value={metersStr}
-                  onChange={(e) => setMetersStr(e.target.value)}
-                  placeholder="e.g. 600"
-                  className="w-full px-3 py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm tabular-nums"
-                />
+            const mileageTimeBlock = (
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+                    Miles
+                  </label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    max="30"
+                    value={milesStr}
+                    onChange={(e) => setMilesStr(e.target.value)}
+                    placeholder="e.g. 5.0"
+                    className="w-full px-3 py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+                    Minutes
+                  </label>
+                  <input
+                    type="number"
+                    step="1"
+                    min="0"
+                    max="240"
+                    value={minutesStr}
+                    onChange={(e) => setMinutesStr(e.target.value)}
+                    placeholder="e.g. 40"
+                    className="w-full px-3 py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm tabular-nums"
+                  />
+                </div>
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
-                  High Intensity &ge;90% (m)
-                </label>
-                <input
-                  type="number"
-                  step="10"
-                  min="0"
-                  max="5000"
-                  value={hiMetersStr}
-                  onChange={(e) => setHiMetersStr(e.target.value)}
-                  placeholder="e.g. 450"
-                  className="w-full px-3 py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm tabular-nums"
-                />
-              </div>
-            </div>
-          )}
+            );
+
+            return isSprintAthlete && !isAdult ? (
+              <>
+                {sprintMetersBlock}
+                {mileageTimeBlock}
+              </>
+            ) : (
+              <>
+                {mileageTimeBlock}
+                {sprintMetersBlock}
+              </>
+            );
+          })()}
 
           {!showSprintFields && !isAdult && (
             <button

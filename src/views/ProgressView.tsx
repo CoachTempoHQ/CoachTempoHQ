@@ -35,6 +35,8 @@ interface ProgressViewProps {
   coachingMode?: CoachingMode;
   trainingBands?: TrainingBand[];
   enabledEvents?: string[];
+  focusMode?: 'auto' | 'sprint' | 'distance';
+  onChangeFocusMode?: (mode: 'auto' | 'sprint' | 'distance') => void;
 }
 
 export function ProgressView({
@@ -46,6 +48,8 @@ export function ProgressView({
   coachingMode = 'high_school',
   trainingBands = DEFAULT_TRAINING_BANDS,
   enabledEvents,
+  focusMode,
+  onChangeFocusMode,
 }: ProgressViewProps) {
   const isAdult = coachingMode === 'adult';
   const athleteDisciplines = useMemo(
@@ -78,7 +82,15 @@ export function ProgressView({
   const [progressFocus, setProgressFocus] = useState<'distance' | 'sprint'>(() =>
     isSprintPrimary ? 'sprint' : 'distance'
   );
-  const activeFocus = !showSprintToggle ? 'distance' : progressFocus;
+  const resolvedFocus: 'distance' | 'sprint' =
+    focusMode === 'sprint' || focusMode === 'distance'
+      ? focusMode
+      : focusMode === 'auto'
+        ? isSprintPrimary
+          ? 'sprint'
+          : 'distance'
+        : progressFocus;
+  const activeFocus = !showSprintToggle ? 'distance' : resolvedFocus;
 
   const distanceChips = isAdult
     ? ['ALL', 'Marathon', 'Half', '10K', '5K']
@@ -140,6 +152,7 @@ export function ProgressView({
             type="button"
             onClick={() => {
               setProgressFocus('sprint');
+              onChangeFocusMode?.('sprint');
               setDistFilter('ALL');
             }}
             className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
@@ -154,6 +167,7 @@ export function ProgressView({
             type="button"
             onClick={() => {
               setProgressFocus('distance');
+              onChangeFocusMode?.('distance');
               setDistFilter('ALL');
             }}
             className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
