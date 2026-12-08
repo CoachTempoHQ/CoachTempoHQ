@@ -218,7 +218,13 @@ export default function App() {
     ? (initialCache?.userProfile?.programId ?? 'cathedral')
     : (initialDemo.programId || 'cathedral');
 
-  const [activeTab, setActiveTab] = useState<TabId>('schedule');
+  const initialIsCoach = isSupabaseConfigured
+    ? initialCache?.userProfile?.role === 'coach' || initialCache?.userProfile?.role === 'admin'
+    : initialDemo.role === 'coach';
+  const [activeTab, setActiveTab] = useState<TabId>(() =>
+    initialIsCoach ? 'coach' : 'schedule'
+  );
+  const appliedCoachDefaultRef = useRef<boolean>(initialIsCoach);
   const [theme, setTheme] = useState<ThemeMode>(() => loadTheme());
   const [teamSettings, setTeamSettings] = useState<TeamSettings>(() => {
     const cachedSettings = initialCache?.dataset.teamSettings;
@@ -515,6 +521,15 @@ export default function App() {
       setPendingInviteCode(null);
     }
   }, [userProfile, isCoach, pendingInviteCode]);
+
+  useEffect(() => {
+    if (isCoach && !appliedCoachDefaultRef.current) {
+      appliedCoachDefaultRef.current = true;
+      setActiveTab('coach');
+    } else if (!isCoach && activeTab === 'coach') {
+      setActiveTab('schedule');
+    }
+  }, [isCoach, activeTab]);
   const isAdultMode = teamSettings.coachingMode === 'adult';
 
   const programSeasons = useMemo(
@@ -1590,6 +1605,7 @@ export default function App() {
     setDataset(buildDemoDataset());
     setTeamSettings(sanitizeTeamSettings({ ...DEFAULT_TEAM_SETTINGS }));
     setHasEnteredDemo(false);
+    appliedCoachDefaultRef.current = false;
     setActiveTab('schedule');
   };
 
