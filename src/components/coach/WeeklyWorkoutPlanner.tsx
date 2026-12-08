@@ -312,6 +312,7 @@ export function WeeklyWorkoutPlanner({
         season,
         existingTargetWorkouts: existingTargetByDate,
         trainingBands,
+        workoutTypes: activeWorkoutTypes,
       });
       setDraftDays(copied);
       setIsDirty(true);
@@ -332,6 +333,7 @@ export function WeeklyWorkoutPlanner({
         season,
         existingTargetWorkouts: existingTargetByDate,
         trainingBands,
+        workoutTypes: activeWorkoutTypes,
       });
       setDraftDays(stamped);
       setIsDirty(true);

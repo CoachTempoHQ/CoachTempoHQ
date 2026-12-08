@@ -346,7 +346,11 @@ export function PlannerCellEditor({
           type="text"
           value={fields.mainWorkout ?? ''}
           onChange={(e) => onUpdateFields({ mainWorkout: e.target.value })}
-          placeholder={`${effectiveCategory} (e.g. 4 x 5H 3-step)`}
+          placeholder={
+            bandDiscipline === 'hurdles'
+              ? `${effectiveCategory} (e.g. 4 x 5H 3-step)`
+              : `${effectiveCategory} workout...`
+          }
           aria-label={`${displayGroup} ${effectiveCategory} workout`}
           className="w-full px-2 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-bold text-[var(--text-primary)] focus:outline-none focus:border-[var(--brand-accent)]"
         />
@@ -354,7 +358,11 @@ export function PlannerCellEditor({
           type="text"
           value={fields.workTime ?? ''}
           onChange={(e) => onUpdateFields({ workTime: e.target.value })}
-          placeholder="Cues, hurdle height/spacing, rest..."
+          placeholder={
+            bandDiscipline === 'hurdles'
+              ? 'Cues, hurdle height/spacing, rest...'
+              : 'Notes, cues, or recovery...'
+          }
           aria-label={`${displayGroup} ${effectiveCategory} notes`}
           className="w-full px-2 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[11px] text-[var(--text-secondary)] focus:outline-none focus:border-[var(--brand-accent)]"
         />

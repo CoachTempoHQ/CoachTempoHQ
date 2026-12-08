@@ -375,4 +375,41 @@ describe('weeklyPlanner engine', () => {
     expect(mon.workout.groupPrescriptions.Hurdles?.workoutCategory).toBe('Hurdle Rhythm');
     expect(mon.workout.groupPrescriptions.Hurdles?.title).toBe('4 x 5H 3-step');
   });
+
+  it('normalizes legacy Long / Base Run category when copying a week into draft and cascades cutdowns', () => {
+    const legacyLongMon: Workout = {
+      id: 'W-LEGACY-LONG',
+      workoutDate: '2026-12-21',
+      seasonId: TRACK_SEASON.id,
+      weekNum: 1,
+      phase: 'Pre-Season',
+      practiceTime: 'On Your Own',
+      location: 'OYO',
+      isOyo: true,
+      workoutCategory: 'Long / Base Run' as Workout['workoutCategory'],
+      primaryPaceZone: 'Easy',
+      repDistanceM: null,
+      groupPrescriptions: {
+        Blue: { title: '60 min Long Run', details: '' },
+      },
+      structuredSteps: [],
+      stridesRx: '',
+      routines: [],
+      customAthletePaces: {},
+      coachNotes: '',
+    };
+
+    const copied = copyWeekIntoDraft({
+      sourceWorkouts: [legacyLongMon],
+      targetMondayIso: '2026-12-28',
+      targetWeekNum: 2,
+      season: TRACK_SEASON,
+      existingTargetWorkouts: {},
+    });
+
+    expect(copied[0].workout.workoutCategory).toBe('Long Run');
+    expect(copied[0].workout.groupPrescriptions.Blue?.title).toBe('60 min Long Run');
+    expect(copied[0].workout.groupPrescriptions.Red?.title).toBe('55 min Long Run');
+    expect(copied[0].workout.groupPrescriptions.Gold?.title).toBe('50 min Long Run');
+  });
 });

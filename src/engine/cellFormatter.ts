@@ -13,7 +13,7 @@ import {
   type BandOrderInput,
   getBandCutdownMinutes,
 } from './schedule';
-import { resolveWorkoutTemplate } from '../lib/disciplines';
+import { normalizeWorkoutCategory, resolveWorkoutTemplate } from '../lib/disciplines';
 
 export const STRUCTURED_WU_CD_CATEGORIES: WorkoutCategory[] = [
   'Tempo',
@@ -260,10 +260,31 @@ export function parsePrescriptionToStructured(
   category: WorkoutCategory,
   workoutTypes?: TenantWorkoutType[]
 ): StructuredCellFields {
-  const effectiveCat = rx?.workoutCategory ?? category;
+  const effectiveCat = normalizeWorkoutCategory(rx?.workoutCategory ?? category);
   const resolvedTemplate = resolveWorkoutTemplate(effectiveCat, workoutTypes);
   if (rx?.structured) {
     const s = { ...rx.structured };
+
+    if (resolvedTemplate === 'duration' && s.minutes == null && s.miles == null && rx.title?.trim()) {
+      const miMatch = rx.title.match(/(\d+(?:\.\d+)?)\s*(?:mi|mile|miles)\b/i);
+      const minMatch = rx.title.match(/(\d+(?:\.\d+)?)\s*(?:min|minutes|m\b)/i);
+      if (miMatch) {
+        const val = Math.round(Number(miMatch[1]) * 100) / 100;
+        if (Number.isFinite(val) && val > 0) s.miles = val;
+      } else if (minMatch) {
+        const val = Math.round(Number(minMatch[1]));
+        if (Number.isFinite(val)) s.minutes = val;
+      }
+    }
+
+    if (resolvedTemplate === 'freeform') {
+      if (!s.mainWorkout && rx.title?.trim()) {
+        s.mainWorkout = rx.title.trim();
+      }
+      if (!s.workTime && rx.details?.trim()) {
+        s.workTime = rx.details.trim();
+      }
+    }
 
     if (
       (resolvedTemplate === 'wu_main_cd' ||
@@ -495,8 +516,9 @@ export function formatStructuredToPrescription(
   category: WorkoutCategory,
   workoutTypes?: TenantWorkoutType[]
 ): GroupPrescription {
-  const resolvedTemplate = resolveWorkoutTemplate(category, workoutTypes);
-  if (resolvedTemplate === 'off' || category === 'Off') {
+  const canonicalCat = normalizeWorkoutCategory(category);
+  const resolvedTemplate = resolveWorkoutTemplate(canonicalCat, workoutTypes);
+  if (resolvedTemplate === 'off' || canonicalCat === 'Off') {
     return {
       title: 'Off / Rest',
       details: '',
@@ -504,7 +526,7 @@ export function formatStructuredToPrescription(
     };
   }
 
-  if (category === 'Easy / Base Run') {
+  if (canonicalCat === 'Easy / Base Run') {
     const miles = normalizePosNum(fields.miles);
     if (miles != null) {
       return {
@@ -521,7 +543,7 @@ export function formatStructuredToPrescription(
     };
   }
 
-  if (category === 'Long Run') {
+  if (canonicalCat === 'Long Run') {
     const miles = normalizePosNum(fields.miles);
     if (miles != null) {
       return {

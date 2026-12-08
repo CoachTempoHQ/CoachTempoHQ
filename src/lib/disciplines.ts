@@ -312,24 +312,73 @@ export function getActiveWorkoutTypes(
   return getDefaultWorkoutTypesForDisciplines(settings.enabledDisciplines ?? ['distance']);
 }
 
+export function normalizeWorkoutCategory(raw: string | null | undefined): WorkoutCategory {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return 'Easy / Base Run';
+  if (/^long(\s*\/\s*base)?\s*run$/i.test(trimmed) || /^long\s*\/\s*base$/i.test(trimmed)) {
+    return 'Long Run';
+  }
+  if (/^(easy|base)(\s*\/\s*base)?\s*run$/i.test(trimmed) || /^easy$/i.test(trimmed)) {
+    return 'Easy / Base Run';
+  }
+  if (
+    /^(recovery|xt|cross[- ]?train)(\s*\/\s*(xt|recovery|cross[- ]?train))?$/i.test(trimmed)
+  ) {
+    return 'Recovery / XT';
+  }
+  if (/^pre[- ]?meet$/i.test(trimmed)) {
+    return 'Premeet';
+  }
+  if (/^(race|meet)(\s*\/\s*(meet|race))?$/i.test(trimmed)) {
+    return 'Race / Meet';
+  }
+  if (/^(off|rest)(\s*\/\s*(rest|off))?$/i.test(trimmed)) {
+    return 'Off';
+  }
+  return trimmed as WorkoutCategory;
+}
+
+export function normalizeDisciplineDetailsMap(
+  details: Partial<Record<DisciplineId, DisciplineDayDetails>> | undefined
+): Partial<Record<DisciplineId, DisciplineDayDetails>> | undefined {
+  if (!details || typeof details !== 'object') return undefined;
+  const out: Partial<Record<DisciplineId, DisciplineDayDetails>> = {};
+  for (const [disc, entry] of Object.entries(details) as [
+    DisciplineId,
+    DisciplineDayDetails | undefined,
+  ][]) {
+    if (!entry || typeof entry !== 'object') continue;
+    out[disc] = {
+      ...entry,
+      ...(entry.workoutCategory
+        ? { workoutCategory: normalizeWorkoutCategory(entry.workoutCategory) }
+        : {}),
+      ...(entry.routines ? { routines: [...entry.routines] } : {}),
+      ...(entry.practiceFlow ? { practiceFlow: entry.practiceFlow.map((b) => ({ ...b })) } : {}),
+    };
+  }
+  return out;
+}
+
 export function resolveWorkoutTemplate(
   category: WorkoutCategory,
   workoutTypes?: TenantWorkoutType[]
 ): WorkoutInputTemplate {
-  if (category === 'Off') return 'off';
-  if (category === 'Race / Meet') return 'race';
-  if (category === 'Recovery / XT') return 'recovery';
-  if (category === 'Easy / Base Run' || category === 'Long Run' || category === 'Premeet') {
+  const canonical = normalizeWorkoutCategory(category);
+  if (canonical === 'Off') return 'off';
+  if (canonical === 'Race / Meet') return 'race';
+  if (canonical === 'Recovery / XT') return 'recovery';
+  if (canonical === 'Easy / Base Run' || canonical === 'Long Run' || canonical === 'Premeet') {
     return 'duration';
   }
-  if (category === 'Tempo' || category === 'Progression' || category === 'PPM') {
+  if (canonical === 'Tempo' || canonical === 'Progression' || canonical === 'PPM') {
     return 'wu_main_cd';
   }
-  if (category === 'Fartlek' || category === 'Intervals') {
+  if (canonical === 'Fartlek' || canonical === 'Intervals') {
     return 'reps_sets';
   }
 
-  const normalized = category.trim().toLowerCase();
+  const normalized = canonical.trim().toLowerCase();
   const customMatch = workoutTypes?.find(
     (wt) => wt.label.trim().toLowerCase() === normalized
   );
