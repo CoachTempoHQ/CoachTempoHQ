@@ -3,6 +3,7 @@ import type { Athlete, Coach, TeamSettings, TrainingBand, Workout } from '../typ
 import {
   MID_DISTANCE_BAND_PRESET,
   buildSprintHurdleSetupPatch,
+  normalizeWorkoutCategory,
   filterAthletesByDisciplines,
   filterBandsByDisciplines,
   getAthleteDisciplines,
@@ -272,6 +273,11 @@ describe('multi-discipline & coach scoping helpers', () => {
   });
 
   it('resolves workout input templates for built-in and custom tenant categories', () => {
+    expect(normalizeWorkoutCategory('Long / Base Run')).toBe('Long Run');
+    expect(normalizeWorkoutCategory('Easy Run')).toBe('Easy / Base Run');
+    expect(normalizeWorkoutCategory('Pre-meet')).toBe('Premeet');
+    expect(normalizeWorkoutCategory('Wicket Runs')).toBe('Wicket Runs');
+    expect(resolveWorkoutTemplate('Long / Base Run')).toBe('duration');
     expect(resolveWorkoutTemplate('Block Starts / Accel')).toBe('reps_sets');
     expect(resolveWorkoutTemplate('Hurdle Rhythm')).toBe('freeform');
     expect(

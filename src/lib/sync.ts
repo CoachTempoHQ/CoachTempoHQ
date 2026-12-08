@@ -1,5 +1,6 @@
 import { DEFAULT_ROUTINES } from '../data/routines';
 import { VDOT_TABLE } from '../data/vdotTable';
+import { normalizeDisciplineDetailsMap, normalizeWorkoutCategory } from './disciplines';
 import type {
   AnnouncementPriority,
   AnnouncementRead,
@@ -33,7 +34,6 @@ import type {
   VdotEntry,
   WeatherLocationPreference,
   Workout,
-  WorkoutCategory,
   WorkoutLog,
 } from '../types/domain';
 import {
@@ -1249,7 +1249,7 @@ export async function pullCloudDataset(userId: string): Promise<{
     practiceTime: r.practice_time ?? '',
     location: r.location ?? '',
     isOyo: Boolean(r.is_oyo),
-    workoutCategory: (r.workout_category as WorkoutCategory) ?? 'Easy / Base Run',
+    workoutCategory: normalizeWorkoutCategory(r.workout_category as string | undefined),
     primaryPaceZone: (r.primary_pace_zone as PaceZone) ?? 'Easy',
     repDistanceM: r.rep_distance_m != null ? Number(r.rep_distance_m) : null,
     groupPrescriptions: (r.group_prescriptions ?? {}) as Partial<
@@ -1265,9 +1265,9 @@ export async function pullCloudDataset(userId: string): Promise<{
     coachNotes: r.coach_notes ?? '',
     ...(r.discipline_details && typeof r.discipline_details === 'object'
       ? {
-          disciplineDetails: r.discipline_details as Partial<
-            Record<DisciplineId, DisciplineDayDetails>
-          >,
+          disciplineDetails: normalizeDisciplineDetailsMap(
+            r.discipline_details as Partial<Record<DisciplineId, DisciplineDayDetails>>
+          ),
         }
       : {}),
   }));

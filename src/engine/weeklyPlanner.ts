@@ -36,6 +36,8 @@ import {
 import {
   applyDisciplineDayDetailsToWorkout,
   doesBandAutoCascade,
+  normalizeDisciplineDetailsMap,
+  normalizeWorkoutCategory,
   resolveWorkoutTemplate,
 } from '../lib/disciplines';
 import { estimatePrescribedSprintMeters } from './sprintPaces';
@@ -154,6 +156,10 @@ function clonePrescriptions(
         title: v.title,
         details: v.details,
         rawText: v.rawText,
+        ...(v.workoutCategory
+          ? { workoutCategory: normalizeWorkoutCategory(v.workoutCategory) }
+          : {}),
+        ...(v.intensityPct != null ? { intensityPct: v.intensityPct } : {}),
         ...(v.structured ? { structured: { ...v.structured } } : {}),
       };
     }
@@ -375,6 +381,7 @@ export function buildDraftWeek(params: {
     if (existing) {
       const baseCloned: Workout = {
         ...existing,
+        workoutCategory: normalizeWorkoutCategory(existing.workoutCategory),
         groupPrescriptions: clonePrescriptions(existing.groupPrescriptions),
         structuredSteps: cloneStepNodes(existing.structuredSteps),
         routines: [...existing.routines],
@@ -382,7 +389,9 @@ export function buildDraftWeek(params: {
           ? { practiceFlow: existing.practiceFlow.map((b) => ({ ...b })) }
           : {}),
         customAthletePaces: { ...existing.customAthletePaces },
-        ...(existing.disciplineDetails ? { disciplineDetails: { ...existing.disciplineDetails } } : {}),
+        ...(existing.disciplineDetails
+          ? { disciplineDetails: normalizeDisciplineDetailsMap(existing.disciplineDetails) }
+          : {}),
       };
       const cloned = applyDisciplineDayDetailsToWorkout(baseCloned, scopedDisciplines);
       const linked = detectLinkedGroups(cloned, bands);
@@ -944,6 +953,7 @@ export function copyWeekIntoDraft(params: {
   existingTargetWorkouts: Record<string, Workout>;
   groupIds?: TrainingGroup[];
   trainingBands?: TrainingBand[];
+  workoutTypes?: TenantWorkoutType[];
 }): WeeklyDraftDay[] {
   const {
     sourceWorkouts,
@@ -951,6 +961,7 @@ export function copyWeekIntoDraft(params: {
     targetWeekNum,
     season,
     existingTargetWorkouts,
+    workoutTypes,
   } = params;
   const bands: BandOrderInput = params.trainingBands ?? params.groupIds ?? TRAINING_GROUPS;
   const groupIds = extractBandIds(bands);
@@ -998,7 +1009,7 @@ export function copyWeekIntoDraft(params: {
       practiceTime: src.practiceTime,
       location: src.location,
       isOyo: src.isOyo,
-      workoutCategory: src.workoutCategory,
+      workoutCategory: normalizeWorkoutCategory(src.workoutCategory),
       primaryPaceZone: src.primaryPaceZone,
       repDistanceM: src.repDistanceM,
       groupPrescriptions: clonePrescriptions(src.groupPrescriptions),
@@ -1008,13 +1019,16 @@ export function copyWeekIntoDraft(params: {
       ...(src.practiceFlow ? { practiceFlow: src.practiceFlow.map((b) => ({ ...b })) } : {}),
       customAthletePaces: {},
       coachNotes: src.coachNotes,
+      ...(src.disciplineDetails
+        ? { disciplineDetails: normalizeDisciplineDetailsMap(src.disciplineDetails) }
+        : {}),
     };
 
     const linked = detectLinkedGroups(copied, bands);
     return {
       date,
       dayIndex,
-      workout: materializeLinkedCells(copied, linked, bands),
+      workout: materializeLinkedCells(copied, linked, bands, workoutTypes),
       linkedGroups: linked,
     };
   });
@@ -1028,6 +1042,7 @@ export function copyTemplateIntoDraft(params: {
   existingTargetWorkouts: Record<string, Workout>;
   groupIds?: TrainingGroup[];
   trainingBands?: TrainingBand[];
+  workoutTypes?: TenantWorkoutType[];
 }): WeeklyDraftDay[] {
   const {
     template,
@@ -1035,6 +1050,7 @@ export function copyTemplateIntoDraft(params: {
     targetWeekNum,
     season,
     existingTargetWorkouts,
+    workoutTypes,
   } = params;
   const bands: BandOrderInput = params.trainingBands ?? params.groupIds ?? TRAINING_GROUPS;
   const groupIds = extractBandIds(bands);
@@ -1081,7 +1097,7 @@ export function copyTemplateIntoDraft(params: {
       practiceTime: src.practiceTime,
       location: src.location,
       isOyo: src.isOyo,
-      workoutCategory: src.workoutCategory,
+      workoutCategory: normalizeWorkoutCategory(src.workoutCategory),
       primaryPaceZone: src.primaryPaceZone,
       repDistanceM: src.repDistanceM,
       groupPrescriptions: clonePrescriptions(src.groupPrescriptions),
@@ -1097,7 +1113,7 @@ export function copyTemplateIntoDraft(params: {
     return {
       date,
       dayIndex,
-      workout: materializeLinkedCells(stamped, linked, bands),
+      workout: materializeLinkedCells(stamped, linked, bands, workoutTypes),
       linkedGroups: linked,
     };
   });
