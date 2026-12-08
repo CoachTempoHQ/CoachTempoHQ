@@ -1593,6 +1593,58 @@ export default function App() {
     setActiveTab('schedule');
   };
 
+  const logModalPrefill = useMemo(() => {
+    if (!logModalState.workout) {
+      return { minutes: null, miles: null, totalMeters: null, highIntensityMeters: null };
+    }
+    const rx = isAdultMode
+      ? resolveAdultWorkoutPrescription(logModalState.workout)
+      : resolveGroupPrescription(
+          logModalState.workout,
+          currentAthlete.trainingGroup,
+          false,
+          teamSettings.trainingBands
+        );
+    const est = estimatePrescribedMinutesAndMiles(rx, activeVdotEntry);
+    const sprintEst = estimatePrescribedSprintMeters(
+      'structured' in rx ? rx : undefined,
+      'workoutCategory' in rx && rx.workoutCategory
+        ? rx.workoutCategory
+        : logModalState.workout.workoutCategory
+    );
+    return {
+      minutes: est.minutes,
+      miles: est.miles,
+      totalMeters: sprintEst.totalMeters > 0 ? sprintEst.totalMeters : null,
+      highIntensityMeters:
+        sprintEst.highIntensityMeters > 0 ? sprintEst.highIntensityMeters : null,
+    };
+  }, [logModalState.workout, isAdultMode, currentAthlete.trainingGroup, teamSettings.trainingBands, activeVdotEntry]);
+
+  const currentAthleteDisciplines = useMemo(
+    () => getAthleteDisciplines(currentAthlete, teamSettings.trainingBands),
+    [currentAthlete, teamSettings.trainingBands]
+  );
+  const currentAthleteSprintPrs = useMemo(
+    () => extractAthleteSprintPrs(programResults, currentAthlete.id),
+    [programResults, currentAthlete.id]
+  );
+  const isCurrentAthleteSprintOnly =
+    !isAdultMode &&
+    currentAthleteDisciplines.length > 0 &&
+    !currentAthleteDisciplines.includes('distance') &&
+    !currentAthleteDisciplines.includes('mid_distance');
+
+  const unackedCount = programLogs.filter(
+    (l) => l.injuryFlag !== 'None' && !l.injuryAcknowledgedAt
+  ).length;
+  const isCoachWorkspaceView = isCoach && (activeTab === 'coach' || activeTab === 'settings');
+  const athleteMetricBadge = isCurrentAthleteSprintOnly
+    ? currentAthleteSprintPrs.primaryPr
+      ? `${currentAthleteSprintPrs.primaryPr.distance} ${currentAthleteSprintPrs.primaryPr.formattedTime}`
+      : 'Sprint / Hurdles'
+    : `VDOT ${activeVdotEntry.vdot}`;
+
   // Loading gate only while checking Supabase session
   if (!authReady) {
     return (
@@ -1780,58 +1832,6 @@ export default function App() {
       />
     );
   }
-
-  const logModalPrefill = useMemo(() => {
-    if (!logModalState.workout) {
-      return { minutes: null, miles: null, totalMeters: null, highIntensityMeters: null };
-    }
-    const rx = isAdultMode
-      ? resolveAdultWorkoutPrescription(logModalState.workout)
-      : resolveGroupPrescription(
-          logModalState.workout,
-          currentAthlete.trainingGroup,
-          false,
-          teamSettings.trainingBands
-        );
-    const est = estimatePrescribedMinutesAndMiles(rx, activeVdotEntry);
-    const sprintEst = estimatePrescribedSprintMeters(
-      'structured' in rx ? rx : undefined,
-      'workoutCategory' in rx && rx.workoutCategory
-        ? rx.workoutCategory
-        : logModalState.workout.workoutCategory
-    );
-    return {
-      minutes: est.minutes,
-      miles: est.miles,
-      totalMeters: sprintEst.totalMeters > 0 ? sprintEst.totalMeters : null,
-      highIntensityMeters:
-        sprintEst.highIntensityMeters > 0 ? sprintEst.highIntensityMeters : null,
-    };
-  }, [logModalState.workout, isAdultMode, currentAthlete.trainingGroup, teamSettings.trainingBands, activeVdotEntry]);
-
-  const currentAthleteDisciplines = useMemo(
-    () => getAthleteDisciplines(currentAthlete, teamSettings.trainingBands),
-    [currentAthlete, teamSettings.trainingBands]
-  );
-  const currentAthleteSprintPrs = useMemo(
-    () => extractAthleteSprintPrs(programResults, currentAthlete.id),
-    [programResults, currentAthlete.id]
-  );
-  const isCurrentAthleteSprintOnly =
-    !isAdultMode &&
-    currentAthleteDisciplines.length > 0 &&
-    !currentAthleteDisciplines.includes('distance') &&
-    !currentAthleteDisciplines.includes('mid_distance');
-
-  const unackedCount = programLogs.filter(
-    (l) => l.injuryFlag !== 'None' && !l.injuryAcknowledgedAt
-  ).length;
-  const isCoachWorkspaceView = isCoach && (activeTab === 'coach' || activeTab === 'settings');
-  const athleteMetricBadge = isCurrentAthleteSprintOnly
-    ? currentAthleteSprintPrs.primaryPr
-      ? `${currentAthleteSprintPrs.primaryPr.distance} ${currentAthleteSprintPrs.primaryPr.formattedTime}`
-      : 'Sprint / Hurdles'
-    : `VDOT ${activeVdotEntry.vdot}`;
 
   return (
     <div className="min-h-screen flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)] pb-24">
