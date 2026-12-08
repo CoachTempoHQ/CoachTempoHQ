@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.19.0',
+    date: '2026-12-08',
+    title: 'Meet Registration Matrix Spreadsheet & Discipline Permissions',
+    highlights: [
+      'Added a spreadsheet-style Meet Registration grid under Coach Command → Compete (with Athletes on the vertical axis, Events on the top axis, primary-discipline cell highlighting, and interactive checkboxes).',
+      'Added discipline-scoped coaching permissions so event coaches assign entries in their assigned disciplines while the Head Coach can assign across all track & XC events.',
+      'Added Upcoming vs. Archived meet partitioning with copy-from-meet support, one-click Copy Table (TSV for Sheets/Excel), and .CSV registration matrix export.',
+    ],
+  },
+  {
     version: '1.18.0',
     date: '2026-12-07',
     title: 'Compact Monthly Plan View, Opt-In Strides & 400m/800m Mid-Distance',

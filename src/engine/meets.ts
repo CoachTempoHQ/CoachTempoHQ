@@ -1,4 +1,12 @@
-import type { Athlete, EventRsvp, TeamEvent } from '../types/domain';
+import type {
+  Athlete,
+  Coach,
+  DisciplineId,
+  EventRsvp,
+  TeamEvent,
+  TrainingBand,
+} from '../types/domain';
+import { ALL_DISCIPLINES, getAthleteDisciplines } from '../lib/disciplines';
 
 export const INDOOR_TRACK_EVENTS = ['3200m', '1600m', '800m', '4x800m', 'DMR'] as const;
 export const OUTDOOR_TRACK_EVENTS = ['3200m', '1600m', '800m', '4x800m'] as const;
@@ -95,4 +103,372 @@ export function generateMeetReportCsv(
   }
 
   return lines.join('\n');
+}
+
+const EVENT_DISCIPLINE_OVERRIDES: Record<string, DisciplineId[]> = {
+  '55m': ['sprints'],
+  '60m': ['sprints'],
+  '100m': ['sprints'],
+  '200m': ['sprints'],
+  '300m': ['sprints'],
+  '400m': ['sprints', 'mid_distance'],
+  '55mh': ['hurdles'],
+  '60mh': ['hurdles'],
+  '100mh': ['hurdles'],
+  '110mh': ['hurdles'],
+  '200mh': ['hurdles'],
+  '300mh': ['hurdles'],
+  '400mh': ['hurdles'],
+  '800m': ['mid_distance', 'distance'],
+  '1500m': ['distance'],
+  '1600m': ['distance'],
+  '1 mile': ['distance'],
+  'mile': ['distance'],
+  '2 mile': ['distance'],
+  '3000m': ['distance'],
+  '3200m': ['distance'],
+  '5000m': ['distance'],
+  '5k': ['distance'],
+  '10k': ['distance'],
+  'varsity 5k': ['distance'],
+  'jv 5k': ['distance'],
+  'freshman/soph 5k': ['distance'],
+  '4x100m': ['sprints'],
+  '4x200m': ['sprints'],
+  '4x400m': ['sprints', 'mid_distance'],
+  '4x800m': ['mid_distance', 'distance'],
+  dmr: ['distance'],
+  smr: ['sprints', 'mid_distance'],
+};
+
+/** Resolve which track/XC disciplines own a given meet event name. */
+export function getEventDisciplines(eventName: string): DisciplineId[] {
+  const normalized = eventName.trim().toLowerCase();
+  if (!normalized || normalized === 'invite / meet') return [];
+
+  const direct = EVENT_DISCIPLINE_OVERRIDES[normalized];
+  if (direct) return [...direct];
+
+  const matched: DisciplineId[] = [];
+  for (const meta of ALL_DISCIPLINES) {
+    if (meta.defaultEvents.some((ev) => ev.trim().toLowerCase() === normalized)) {
+      matched.push(meta.id);
+    }
+  }
+  if (matched.length > 0) return matched;
+
+  if (/hurdle|\b\d+mh\b/i.test(normalized)) return ['hurdles'];
+  if (/4x100|4x200|\b55m\b|\b60m\b|\b100m\b|\b200m\b/i.test(normalized)) return ['sprints'];
+  if (/4x400|\b400m\b/i.test(normalized)) return ['sprints', 'mid_distance'];
+  if (/4x800|\b800m\b/i.test(normalized)) return ['mid_distance', 'distance'];
+  if (/1500m|1600m|mile|3000m|3200m|5000m|5k|10k|dmr|\bxc\b/i.test(normalized)) {
+    return ['distance'];
+  }
+  return [];
+}
+
+/** True when the coach acts as Head Coach or has full cross-discipline access. */
+export function isHeadOrFullAccessCoach(
+  coach: Coach | null | undefined,
+  enabledDisciplines: DisciplineId[] = ['distance'],
+  isAdmin = false
+): boolean {
+  if (isAdmin || !coach) return true;
+  const role = coach.roleTitle ?? '';
+  if (/\bhead\b/i.test(role) && /\bcoach\b/i.test(role)) return true;
+  if (!coach.disciplines || coach.disciplines.length === 0) return true;
+  if (enabledDisciplines.length === 0) return true;
+  return enabledDisciplines.every((d) => coach.disciplines!.includes(d));
+}
+
+/** Return the list of disciplines this coach is permitted to assign entries for. */
+export function getCoachEditableDisciplines(
+  coach: Coach | null | undefined,
+  enabledDisciplines: DisciplineId[] = ['distance'],
+  isAdmin = false
+): DisciplineId[] {
+  const activeEnabled: DisciplineId[] =
+    enabledDisciplines.length > 0
+      ? enabledDisciplines
+      : ['sprints', 'hurdles', 'mid_distance', 'distance'];
+  if (isHeadOrFullAccessCoach(coach, enabledDisciplines, isAdmin)) {
+    return [...activeEnabled];
+  }
+  return (coach?.disciplines ?? []).filter((d) => activeEnabled.includes(d));
+}
+
+/** True if the coach is allowed to toggle registration for the given event. */
+export function canCoachEditEvent(
+  eventName: string,
+  coach: Coach | null | undefined,
+  enabledDisciplines: DisciplineId[] = ['distance'],
+  isAdmin = false
+): boolean {
+  if (isHeadOrFullAccessCoach(coach, enabledDisciplines, isAdmin)) return true;
+  const eventDisciplines = getEventDisciplines(eventName);
+  if (eventDisciplines.length === 0) return true;
+  const editable = new Set(getCoachEditableDisciplines(coach, enabledDisciplines, isAdmin));
+  return eventDisciplines.some((d) => editable.has(d));
+}
+
+/** True when the event belongs to the athlete's predominantly assigned discipline area. */
+export function isAthletePrimaryEvent(
+  athlete: Pick<Athlete, 'trainingGroup' | 'disciplines'>,
+  eventName: string,
+  bands: TrainingBand[]
+): boolean {
+  const eventDisciplines = getEventDisciplines(eventName);
+  if (eventDisciplines.length === 0) return false;
+  const athleteDisciplines = getAthleteDisciplines(athlete, bands);
+  return eventDisciplines.some((d) => athleteDisciplines.includes(d));
+}
+
+/** Resolve ordered, deduplicated event columns for the Meet Registration matrix. */
+export function resolveMeetRegistrationEvents(
+  event: TeamEvent | null | undefined,
+  enabledEvents: string[] = [],
+  existingRsvps: EventRsvp[] = [],
+  includeAllEnabled = false
+): string[] {
+  const seen = new Set<string>();
+  const ordered: string[] = [];
+  const push = (name: string) => {
+    const clean = name.trim();
+    if (!clean || seen.has(clean)) return;
+    seen.add(clean);
+    ordered.push(clean);
+  };
+
+  if (event?.eventsOffered && event.eventsOffered.length > 0) {
+    event.eventsOffered.forEach(push);
+    if (includeAllEnabled) {
+      enabledEvents.forEach(push);
+    }
+  } else if (enabledEvents.length > 0) {
+    enabledEvents.forEach(push);
+  } else if (event) {
+    const defaults = event.isIndoor ? INDOOR_TRACK_EVENTS : OUTDOOR_TRACK_EVENTS;
+    defaults.forEach(push);
+  }
+
+  for (const rsvp of existingRsvps) {
+    if (event && rsvp.eventId !== event.id) continue;
+    for (const reg of rsvp.registeredEvents) {
+      push(reg);
+    }
+  }
+
+  return ordered;
+}
+
+/** Partition events into upcoming (>= todayIso) and archived (< todayIso) lists. */
+export function partitionEventsByArchive(
+  events: TeamEvent[],
+  todayIso: string
+): { upcoming: TeamEvent[]; archived: TeamEvent[] } {
+  const upcoming: TeamEvent[] = [];
+  const archived: TeamEvent[] = [];
+
+  for (const evt of events) {
+    if (evt.eventDate < todayIso) {
+      archived.push(evt);
+    } else {
+      upcoming.push(evt);
+    }
+  }
+
+  upcoming.sort((a, b) => a.eventDate.localeCompare(b.eventDate) || a.title.localeCompare(b.title));
+  archived.sort((a, b) => b.eventDate.localeCompare(a.eventDate) || a.title.localeCompare(b.title));
+
+  return { upcoming, archived };
+}
+
+export interface CopyMeetRegistrationsParams {
+  sourceEventId: string;
+  targetEventId: string;
+  rsvps: EventRsvp[];
+  athletes: Athlete[];
+  coach: Coach | null | undefined;
+  enabledDisciplines?: DisciplineId[];
+  isAdmin?: boolean;
+  targetEventNames?: string[];
+  nowIso?: string;
+}
+
+export interface CopyMeetRegistrationsResult {
+  updatedRsvps: EventRsvp[];
+  copiedAthletesCount: number;
+  copiedEntriesCount: number;
+  skippedLockedEventsCount: number;
+}
+
+/**
+ * Copy registrations from one meet into another while strictly respecting the
+ * active coach's discipline permissions (untouched disciplines on the target stay intact).
+ */
+export function copyMeetRegistrations({
+  sourceEventId,
+  targetEventId,
+  rsvps,
+  athletes,
+  coach,
+  enabledDisciplines = ['distance'],
+  isAdmin = false,
+  targetEventNames,
+  nowIso = new Date().toISOString(),
+}: CopyMeetRegistrationsParams): CopyMeetRegistrationsResult {
+  if (!sourceEventId || !targetEventId || sourceEventId === targetEventId) {
+    return {
+      updatedRsvps: [],
+      copiedAthletesCount: 0,
+      copiedEntriesCount: 0,
+      skippedLockedEventsCount: 0,
+    };
+  }
+
+  const targetAllowedSet = targetEventNames ? new Set(targetEventNames) : null;
+  const sourceByAthlete = new Map<string, EventRsvp>();
+  const targetByAthlete = new Map<string, EventRsvp>();
+
+  for (const rsvp of rsvps) {
+    if (rsvp.eventId === sourceEventId) sourceByAthlete.set(rsvp.athleteId, rsvp);
+    if (rsvp.eventId === targetEventId) targetByAthlete.set(rsvp.athleteId, rsvp);
+  }
+
+  const athleteIds = new Set<string>(athletes.map((a) => a.id));
+  sourceByAthlete.forEach((_, id) => athleteIds.add(id));
+  targetByAthlete.forEach((_, id) => athleteIds.add(id));
+
+  const updatedRsvps: EventRsvp[] = [];
+  let copiedAthletesCount = 0;
+  let copiedEntriesCount = 0;
+  let skippedLockedEventsCount = 0;
+
+  for (const athleteId of athleteIds) {
+    const sourceRsvp = sourceByAthlete.get(athleteId);
+    const targetRsvp = targetByAthlete.get(athleteId);
+    if (!sourceRsvp && !targetRsvp) continue;
+
+    const editableFromSource: string[] = [];
+    for (const ev of sourceRsvp?.registeredEvents ?? []) {
+      if (targetAllowedSet && !targetAllowedSet.has(ev)) continue;
+      if (!canCoachEditEvent(ev, coach, enabledDisciplines, isAdmin)) {
+        skippedLockedEventsCount += 1;
+        continue;
+      }
+      if (!editableFromSource.includes(ev)) {
+        editableFromSource.push(ev);
+      }
+    }
+
+    const preservedFromTarget = (targetRsvp?.registeredEvents ?? []).filter(
+      (ev) => !canCoachEditEvent(ev, coach, enabledDisciplines, isAdmin)
+    );
+
+    const mergedEvents = Array.from(new Set([...preservedFromTarget, ...editableFromSource]));
+    const prevEvents = targetRsvp?.registeredEvents ?? [];
+    const changed =
+      mergedEvents.length !== prevEvents.length ||
+      mergedEvents.some((ev, i) => ev !== prevEvents[i]);
+
+    if (!changed) continue;
+    if (!targetRsvp && mergedEvents.length === 0) continue;
+
+    if (editableFromSource.length > 0) {
+      copiedAthletesCount += 1;
+      copiedEntriesCount += editableFromSource.length;
+    }
+
+    updatedRsvps.push({
+      id: targetRsvp?.id ?? `rsvp-${targetEventId}-${athleteId}`,
+      eventId: targetEventId,
+      athleteId,
+      rsvpStatus:
+        mergedEvents.length > 0
+          ? !targetRsvp?.rsvpStatus ||
+            targetRsvp.rsvpStatus === 'Pending' ||
+            targetRsvp.rsvpStatus === 'Not Attending' ||
+            targetRsvp.rsvpStatus === 'not_going'
+            ? 'Attending'
+            : targetRsvp.rsvpStatus
+          : targetRsvp?.rsvpStatus ?? 'Pending',
+      transportMode: targetRsvp?.transportMode ?? 'Team Bus',
+      registeredEvents: mergedEvents,
+      guestCount: targetRsvp?.guestCount ?? 0,
+      notes: targetRsvp?.notes ?? '',
+      updatedAt: nowIso,
+    });
+  }
+
+  return {
+    updatedRsvps,
+    copiedAthletesCount,
+    copiedEntriesCount,
+    skippedLockedEventsCount,
+  };
+}
+
+function escapeDelimitedCell(value: string, delimiter: ',' | '\t'): string {
+  if (delimiter === '\t') {
+    return value.replace(/[\t\r\n]+/g, ' ');
+  }
+  if (/[",\r\n]/.test(value)) {
+    return `"${value.replace(/"/g, '""')}"`;
+  }
+  return value;
+}
+
+export interface GenerateMatrixCsvParams {
+  athletes: Athlete[];
+  eventNames: string[];
+  rsvps: EventRsvp[];
+  bands?: TrainingBand[];
+  delimiter?: ',' | '\t';
+}
+
+/**
+ * Generate a spreadsheet-ready CSV or TSV matrix of meet registrations
+ * (athletes as rows, events as columns, X in checked cells, and a TOTAL footer).
+ */
+export function generateMeetRegistrationMatrixCsv({
+  athletes,
+  eventNames,
+  rsvps,
+  bands = [],
+  delimiter = ',',
+}: GenerateMatrixCsvParams): string {
+  const bandNameById = new Map(bands.map((b) => [b.id, b.name]));
+  const rsvpByAthlete = new Map(rsvps.map((r) => [r.athleteId, r]));
+  const columnCounts = eventNames.map(() => 0);
+
+  const header = ['Athlete', 'Group', 'Gender', ...eventNames, 'Total Events', 'RSVP'];
+  const rows: string[][] = [header];
+
+  let grandTotal = 0;
+  for (const athlete of athletes) {
+    const rsvp = rsvpByAthlete.get(athlete.id);
+    const registered = new Set(rsvp?.registeredEvents ?? []);
+    const marks = eventNames.map((ev, idx) => {
+      if (registered.has(ev)) {
+        columnCounts[idx] += 1;
+        return 'X';
+      }
+      return '';
+    });
+    const athleteTotal = marks.filter((m) => m === 'X').length;
+    grandTotal += athleteTotal;
+    const groupLabel = bandNameById.get(athlete.trainingGroup) ?? athlete.trainingGroup;
+    rows.push([
+      athlete.displayName,
+      groupLabel,
+      athlete.gender,
+      ...marks,
+      String(athleteTotal),
+      rsvp?.rsvpStatus ?? 'Pending',
+    ]);
+  }
+
+  rows.push(['TOTAL', '', '', ...columnCounts.map(String), String(grandTotal), '']);
+
+  return rows.map((row) => row.map((cell) => escapeDelimitedCell(cell, delimiter)).join(delimiter)).join('\n');
 }

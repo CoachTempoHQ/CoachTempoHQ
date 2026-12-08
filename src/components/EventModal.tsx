@@ -18,7 +18,16 @@ interface EventModalProps {
   onSave: (event: TeamEvent) => void;
 }
 
-const RELAY_SLOTS = ['Girls 4x800m', 'Boys 4x800m', 'Girls DMR', 'Boys DMR'];
+const RELAY_SLOTS = [
+  'Girls 4x100m',
+  'Boys 4x100m',
+  'Girls 4x400m',
+  'Boys 4x400m',
+  'Girls 4x800m',
+  'Boys 4x800m',
+  'Girls DMR',
+  'Boys DMR',
+];
 
 export function EventModal({
   open,
@@ -55,7 +64,11 @@ export function EventModal({
         busTime: '',
         raceSchedule: '',
         isIndoor: false,
-        eventsOffered: isAdult ? [] : ['3200m', '1600m', '800m', '4x800m'],
+        eventsOffered: isAdult
+          ? []
+          : enabledEvents && enabledEvents.length > 0
+            ? [...enabledEvents]
+            : ['3200m', '1600m', '800m', '4x800m'],
         relayRosters: {},
         notes: '',
       });

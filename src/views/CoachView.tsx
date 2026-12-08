@@ -7,6 +7,7 @@ import {
   CalendarRange,
   Check,
   CheckCheck,
+  ClipboardCheck,
   Copy,
   Flag,
   KeyRound,
@@ -52,6 +53,7 @@ import { AdultWeeklyPlanner } from '../components/coach/AdultWeeklyPlanner';
 import { ResultsManagerPanel } from '../components/coach/ResultsManagerPanel';
 import { RosterManagerPanel } from '../components/coach/RosterManagerPanel';
 import { AnnouncementsManagerPanel } from '../components/coach/AnnouncementsManagerPanel';
+import { MeetRegistrationSheet } from '../components/coach/MeetRegistrationSheet';
 import { EventsView } from './EventsView';
 
 export type CoachSubtab = 'home' | 'plan' | 'team' | 'compete';
@@ -60,7 +62,9 @@ interface CoachViewProps {
   season: Season | null;
   seasons: Season[];
   athletes: Athlete[];
+  allAthletes?: Athlete[];
   coaches?: Coach[];
+  currentCoach?: Coach | null;
   memberProfiles?: ProgramMemberProfile[];
   currentUserId?: string | null;
   workouts: Workout[];
@@ -109,6 +113,7 @@ interface CoachViewProps {
   onSaveWeekBatch: (workouts: Workout[], label?: string) => void;
   onSaveResults: (batch: RaceResult[]) => void;
   onSaveRsvp?: (rsvp: EventRsvp) => void;
+  onSaveRsvpsBatch?: (rsvps: EventRsvp[], message?: string) => void;
   onOpenNewEvent?: () => void;
   onEditEvent?: (evt: TeamEvent) => void;
   onUpdateAthlete: (athlete: Athlete) => void;
@@ -129,7 +134,9 @@ export function CoachView({
   season,
   seasons,
   athletes,
+  allAthletes,
   coaches = [],
+  currentCoach = null,
   memberProfiles = [],
   currentUserId = null,
   workouts,
@@ -173,6 +180,7 @@ export function CoachView({
   onSaveWeekBatch,
   onSaveResults,
   onSaveRsvp,
+  onSaveRsvpsBatch,
   onOpenNewEvent,
   onEditEvent,
   onUpdateAthlete,
@@ -200,7 +208,10 @@ export function CoachView({
     nonce: number;
   } | null>(null);
   const [teamSection, setTeamSection] = useState<'roster' | 'accountability'>('roster');
-  const [competeSection, setCompeteSection] = useState<'results' | 'meets'>('results');
+  const [competeSection, setCompeteSection] = useState<'registration' | 'meets' | 'results'>(() =>
+    coachingMode === 'high_school' && onSaveRsvp ? 'registration' : 'results'
+  );
+  const [selectedRegistrationMeetId, setSelectedRegistrationMeetId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [groupFilter, setGroupFilter] = useState<string>('ALL');
   const [genderFilter, setGenderFilter] = useState<'ALL' | 'F' | 'M'>('ALL');
@@ -875,28 +886,54 @@ export function CoachView({
         </div>
       )}
 
-      {/* Pillar 4: Compete (Results & Import + Meets & Relays) */}
+      {/* Pillar 4: Compete (Meet Registration + Meets & Relays + Results & Import) */}
       {subtab === 'compete' && (
         <div className="space-y-4">
-          {onSaveRsvp && onOpenNewEvent && onEditEvent && (athletes.length > 0 || currentAthlete) &&
+          {onSaveRsvp && onOpenNewEvent && onEditEvent && (allAthletes?.length || athletes.length > 0 || currentAthlete) &&
             renderSectionToggle(competeSection, setCompeteSection, [
-              { id: 'results', label: 'Results & Import', icon: Trophy },
+              { id: 'registration', label: 'Meet Registration', icon: ClipboardCheck },
               { id: 'meets', label: 'Meets & Relays', icon: Flag },
+              { id: 'results', label: 'Results & Import', icon: Trophy },
             ])}
 
-          {competeSection === 'meets' && onSaveRsvp && onOpenNewEvent && onEditEvent && (currentAthlete ?? athletes[0]) ? (
-            <EventsView
-              athlete={currentAthlete ?? athletes[0]}
+          {competeSection === 'registration' && onSaveRsvp ? (
+            <MeetRegistrationSheet
+              events={events}
+              eventRsvps={eventRsvps}
               athletes={athletes}
+              allAthletes={allAthletes}
+              todayIso={todayIso}
+              currentCoach={currentCoach}
+              isAdmin={isAdmin}
+              enabledDisciplines={enabledDisciplines}
+              enabledEvents={enabledEvents}
+              trainingBands={allTrainingBands ?? trainingBands}
+              coachingMode={coachingMode}
+              teamName={teamName}
+              initialMeetId={selectedRegistrationMeetId}
+              onSaveRsvp={onSaveRsvp}
+              onSaveRsvpsBatch={onSaveRsvpsBatch}
+              onOpenNewEvent={onOpenNewEvent}
+              onEditEvent={onEditEvent}
+            />
+          ) : competeSection === 'meets' && onSaveRsvp && onOpenNewEvent && onEditEvent && (currentAthlete ?? allAthletes?.[0] ?? athletes[0]) ? (
+            <EventsView
+              athlete={(currentAthlete ?? allAthletes?.[0] ?? athletes[0])!}
+              athletes={allAthletes && allAthletes.length > 0 ? allAthletes : athletes}
               events={events}
               eventRsvps={eventRsvps}
               isCoach={true}
+              todayIso={todayIso}
               coachingMode={coachingMode}
-              trainingBands={trainingBands}
+              trainingBands={allTrainingBands ?? trainingBands}
               teamName={teamName}
               onSaveRsvp={onSaveRsvp}
               onOpenNewEvent={onOpenNewEvent}
               onEditEvent={onEditEvent}
+              onOpenRegistration={(meetId) => {
+                setSelectedRegistrationMeetId(meetId);
+                setCompeteSection('registration');
+              }}
             />
           ) : (
             <ResultsManagerPanel

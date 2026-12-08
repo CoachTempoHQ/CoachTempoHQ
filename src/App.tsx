@@ -1100,6 +1100,31 @@ export default function App() {
     showToast('Meet RSVP saved!');
   };
 
+  const handleSaveEventRsvpsBatch = (batch: EventRsvp[], message?: string) => {
+    if (batch.length === 0) return;
+    const byKey = new Map<string, EventRsvp>();
+    for (const r of dataset.eventRsvps) {
+      byKey.set(`${r.eventId}::${r.athleteId}`, r);
+    }
+    for (const r of batch) {
+      byKey.set(`${r.eventId}::${r.athleteId}`, r);
+    }
+    const nextDataset: AppDataset = { ...dataset, eventRsvps: Array.from(byKey.values()) };
+    setDataset(nextDataset);
+    persistLocalBundle(nextDataset);
+
+    if (isSupabaseConfigured && session?.user) {
+      let queue = enqueueSyncOp({ type: 'upsert_event_rsvp', payload: batch[0] });
+      for (let i = 1; i < batch.length; i += 1) {
+        queue = enqueueSyncOp({ type: 'upsert_event_rsvp', payload: batch[i] });
+      }
+      setPendingOpsCount(queue.length);
+      syncAfterQueue();
+    }
+
+    showToast(message ?? `Saved ${batch.length} meet registrations!`);
+  };
+
   const handleSaveResultsBatch = (batch: RaceResult[]) => {
     if (batch.length === 0) return;
     const stampedBatch = batch.map((r) => ({
@@ -2136,6 +2161,7 @@ export default function App() {
             events={programEvents}
             eventRsvps={dataset.eventRsvps}
             isCoach={isCoach}
+            todayIso={todayIso}
             trainingBands={teamSettings.trainingBands}
             coachingMode={teamSettings.coachingMode}
             teamName={teamSettings.teamName}
@@ -2173,7 +2199,9 @@ export default function App() {
               season={activeSeason}
               seasons={programSeasons}
               athletes={scopedCoachAthletes}
+              allAthletes={programAthletes}
               coaches={programCoaches}
+              currentCoach={currentCoachRecord}
               memberProfiles={programMemberProfiles}
               currentUserId={userProfile?.userId ?? null}
               workouts={seasonWorkouts}
@@ -2222,6 +2250,7 @@ export default function App() {
               onSaveWeekBatch={handleApplyWorkoutsBatch}
               onSaveResults={handleSaveResultsBatch}
               onSaveRsvp={handleSaveEventRsvp}
+              onSaveRsvpsBatch={handleSaveEventRsvpsBatch}
               onOpenNewEvent={() => setEventModalState({ open: true, event: null })}
               onEditEvent={(evt) => setEventModalState({ open: true, event: evt })}
               onUpdateAthlete={handleUpdateAthlete}
