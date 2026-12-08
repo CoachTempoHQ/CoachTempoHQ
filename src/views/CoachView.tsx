@@ -3,6 +3,7 @@ import {
   Activity,
   AlertTriangle,
   BarChart3,
+  CalendarDays,
   CalendarRange,
   Check,
   CheckCheck,
@@ -46,6 +47,7 @@ import { RunnerBodyMapSvg } from '../components/RunnerBodyMapSvg';
 import { AccountabilityMatrix } from '../components/coach/AccountabilityMatrix';
 import { TracksideSplitSheet } from '../components/coach/TracksideSplitSheet';
 import { WeeklyWorkoutPlanner } from '../components/coach/WeeklyWorkoutPlanner';
+import { MonthlyPlanCalendar } from '../components/coach/MonthlyPlanCalendar';
 import { AdultWeeklyPlanner } from '../components/coach/AdultWeeklyPlanner';
 import { ResultsManagerPanel } from '../components/coach/ResultsManagerPanel';
 import { RosterManagerPanel } from '../components/coach/RosterManagerPanel';
@@ -191,7 +193,12 @@ export function CoachView({
     isAdultMode && status === 'OYO Completed' ? 'Completed' : status;
   const [subtab, setSubtab] = useState<CoachSubtab>(activeSubtab ?? initialSubtab ?? 'home');
   const [homeSection, setHomeSection] = useState<'feed' | 'announcements'>(initialHomeView ?? 'feed');
-  const [planSection, setPlanSection] = useState<'planner' | 'splits'>('planner');
+  const [planSection, setPlanSection] = useState<'planner' | 'monthly' | 'splits'>('planner');
+  const [monthlyJump, setMonthlyJump] = useState<{
+    weekNum: number;
+    openDate?: string;
+    nonce: number;
+  } | null>(null);
   const [teamSection, setTeamSection] = useState<'roster' | 'accountability'>('roster');
   const [competeSection, setCompeteSection] = useState<'results' | 'meets'>('results');
   const [searchTerm, setSearchTerm] = useState('');
@@ -218,9 +225,14 @@ export function CoachView({
       setHomeSection(initialHomeView);
     }
     if (initialPlannerWeek != null || initialPlannerDate) {
+      setMonthlyJump(null);
       setPlanSection('planner');
     }
   }, [initialSubtab, initialHomeView, initialPlannerWeek, initialPlannerDate, navNonce, onChangeSubtab]);
+
+  const effectivePlannerWeek = monthlyJump ? monthlyJump.weekNum : initialPlannerWeek;
+  const effectivePlannerDate = monthlyJump ? (monthlyJump.openDate ?? null) : initialPlannerDate;
+  const effectivePlannerNonce = monthlyJump ? monthlyJump.nonce : navNonce;
 
   const handleSelectSubtab = (next: CoachSubtab) => {
     setSubtab(next);
@@ -740,11 +752,12 @@ export function CoachView({
         </div>
       )}
 
-      {/* Pillar 2: Plan (Weekly Planner + Trackside Splits) */}
+      {/* Pillar 2: Plan (Weekly Planner + Monthly Calendar + Trackside Splits) */}
       {subtab === 'plan' && (
         <div className="space-y-4">
           {renderSectionToggle(planSection, setPlanSection, [
-            { id: 'planner', label: 'Weekly Planner', icon: CalendarRange },
+            { id: 'planner', label: 'Weekly', icon: CalendarRange },
+            { id: 'monthly', label: 'Monthly', icon: CalendarDays },
             { id: 'splits', label: 'Trackside Splits', icon: BarChart3 },
           ])}
 
@@ -761,8 +774,8 @@ export function CoachView({
                 planTemplates={planTemplates}
                 todayIso={todayIso}
                 trainingBands={trainingBands}
-                initialWeekNum={initialPlannerWeek}
-                navNonce={navNonce}
+                initialWeekNum={effectivePlannerWeek}
+                navNonce={effectivePlannerNonce}
                 onSaveWeekBatch={onSaveWeekBatch}
                 onSaveTemplate={onSaveTemplate}
               />
@@ -784,13 +797,29 @@ export function CoachView({
                 scopedDisciplines={scopedDisciplines}
                 practiceLocations={practiceLocations}
                 practiceTimes={practiceTimes}
-                initialWeekNum={initialPlannerWeek}
-                initialOpenDate={initialPlannerDate}
-                navNonce={navNonce}
+                initialWeekNum={effectivePlannerWeek}
+                initialOpenDate={effectivePlannerDate}
+                navNonce={effectivePlannerNonce}
                 onSaveWeekBatch={onSaveWeekBatch}
                 onSaveTemplate={onSaveTemplate}
               />
             )
+          ) : planSection === 'monthly' ? (
+            <MonthlyPlanCalendar
+              season={season}
+              workouts={isAdultMode ? allWorkouts : workouts}
+              events={events}
+              athletes={athletes}
+              results={results}
+              vdotTable={vdotTable}
+              todayIso={todayIso}
+              trainingBands={trainingBands}
+              coachingMode={coachingMode}
+              onOpenWeekInPlanner={(weekNum, openDate) => {
+                setMonthlyJump({ weekNum, openDate, nonce: Date.now() });
+                setPlanSection('planner');
+              }}
+            />
           ) : (
             <TracksideSplitSheet
               athletes={athletes}

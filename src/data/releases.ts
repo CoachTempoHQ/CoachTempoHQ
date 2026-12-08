@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.18.0',
+    date: '2026-12-07',
+    title: 'Compact Monthly Plan View, Opt-In Strides & 400m/800m Mid-Distance',
+    highlights: [
+      'Added a compact Monthly calendar toggle under Coach Command → Plan with color-coded training blocks (Aerobic, Quality/Speed, Meets), weekly volume rollups, group/athlete filters, quick-peek day previews, and 1-click jump straight into the Weekly Planner.',
+      'Removed automatic daily strides defaults so Strides are explicitly opt-in per day (None | Add Strides) inside Day Settings, Schedule cards, and Watch exports.',
+      'Updated Mid-Distance defaults and preset band labels cleanly to 400m & 800m.',
+    ],
+  },
+  {
     version: '1.17.0',
     date: '2026-12-07',
     title: 'Coach Workspace Pillars, Unified Planner & Multi-Discipline Polish',
