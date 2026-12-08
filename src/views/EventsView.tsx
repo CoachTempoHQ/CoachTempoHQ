@@ -1,8 +1,12 @@
 import { useMemo, useState } from 'react';
 import {
+  Archive,
   Bus,
   Calendar,
   CalendarPlus,
+  ChevronDown,
+  ChevronRight,
+  ClipboardCheck,
   Download,
   Edit3,
   Flag,
@@ -17,7 +21,11 @@ import type {
   TeamEvent,
   TrainingBand,
 } from '../types/domain';
-import { generateEventIcs, generateMeetReportCsv } from '../engine/meets';
+import {
+  generateEventIcs,
+  generateMeetReportCsv,
+  partitionEventsByArchive,
+} from '../engine/meets';
 import { getBandDisplayName, getBandPillProps } from '../lib/groupColors';
 import { DEFAULT_TRAINING_BANDS } from '../lib/teamSettings';
 
@@ -27,12 +35,14 @@ interface EventsViewProps {
   events: TeamEvent[];
   eventRsvps: EventRsvp[];
   isCoach: boolean;
+  todayIso?: string;
   coachingMode?: CoachingMode;
   trainingBands?: TrainingBand[];
   teamName?: string;
   onSaveRsvp: (rsvp: EventRsvp) => void;
   onOpenNewEvent: () => void;
   onEditEvent: (evt: TeamEvent) => void;
+  onOpenRegistration?: (meetId: string) => void;
 }
 
 export function EventsView({
@@ -41,16 +51,19 @@ export function EventsView({
   events,
   eventRsvps,
   isCoach,
+  todayIso = new Date().toISOString().slice(0, 10),
   coachingMode = 'high_school',
   trainingBands = DEFAULT_TRAINING_BANDS,
   teamName,
   onSaveRsvp,
   onOpenNewEvent,
   onEditEvent,
+  onOpenRegistration,
 }: EventsViewProps) {
   const isAdult = coachingMode === 'adult';
   const [expandedGridId, setExpandedGridId] = useState<string | null>(null);
   const [runnerFilter, setRunnerFilter] = useState<string>('ALL');
+  const [showArchived, setShowArchived] = useState(false);
 
   const athleteMap = useMemo(() => {
     const map = new Map<string, Athlete>();
@@ -68,6 +81,11 @@ export function EventsView({
     });
     return [...list].sort((a, b) => a.eventDate.localeCompare(b.eventDate));
   }, [events, isAdult, isCoach, runnerFilter, athlete.id]);
+
+  const { upcoming: upcomingEvents, archived: archivedEvents } = useMemo(
+    () => partitionEventsByArchive(sortedEvents, todayIso),
+    [sortedEvents, todayIso]
+  );
 
   const myRsvpMap = useMemo(() => {
     const map = new Map<string, EventRsvp>();
@@ -145,7 +163,7 @@ export function EventsView({
         </div>
       </div>
 
-      {sortedEvents.length === 0 ? (
+      {upcomingEvents.length === 0 && archivedEvents.length === 0 ? (
         <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-8 text-center text-sm text-[var(--text-muted)]">
           {isAdult
             ? 'No goal races scheduled yet. Add a target race to track countdowns!'
@@ -153,7 +171,12 @@ export function EventsView({
         </div>
       ) : (
         <div className="space-y-4">
-          {sortedEvents.map((evt) => {
+          {upcomingEvents.length === 0 && archivedEvents.length > 0 && (
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-6 text-center text-xs text-[var(--text-muted)]">
+              No upcoming events scheduled. Expand Archived Events below to review past meets.
+            </div>
+          )}
+          {upcomingEvents.map((evt) => {
             const myRsvp = myRsvpMap.get(evt.id);
             const rsvpsForEvt = eventRsvps.filter((r) => r.eventId === evt.id);
             const attendingCount = rsvpsForEvt.filter((r) => r.rsvpStatus === 'Attending').length;
@@ -247,6 +270,16 @@ export function EventsView({
                         className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold"
                       >
                         <Edit3 className="w-3.5 h-3.5" /> Edit
+                      </button>
+                    )}
+
+                    {isCoach && !isAdult && evt.eventType === 'Meet' && onOpenRegistration && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenRegistration(evt.id)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[var(--brand-accent)]/50 bg-[var(--gold-soft)] text-[var(--text-primary)] text-xs font-bold hover:border-[var(--brand-accent)]"
+                      >
+                        <ClipboardCheck className="w-3.5 h-3.5 text-[var(--brand-accent)]" /> Registration Sheet
                       </button>
                     )}
 
@@ -421,6 +454,101 @@ export function EventsView({
               </article>
             );
           })}
+
+          {archivedEvents.length > 0 && (
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setShowArchived((v) => !v)}
+                className="w-full flex items-center justify-between px-4 py-3 text-left hover:bg-[var(--bg-input)]/40 transition-colors"
+              >
+                <span className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-[var(--text-secondary)]">
+                  <Archive className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                  Archived / Past {isAdult ? 'Races' : 'Meets'} ({archivedEvents.length})
+                </span>
+                {showArchived ? (
+                  <ChevronDown className="w-4 h-4 text-[var(--text-muted)]" />
+                ) : (
+                  <ChevronRight className="w-4 h-4 text-[var(--text-muted)]" />
+                )}
+              </button>
+
+              {showArchived && (
+                <div className="border-t border-[var(--border-subtle)] divide-y divide-[var(--border-subtle)]">
+                  {archivedEvents.map((evt) => {
+                    const rsvpsForEvt = eventRsvps.filter((r) => r.eventId === evt.id);
+                    const enteredCount = rsvpsForEvt.filter(
+                      (r) => r.registeredEvents.length > 0
+                    ).length;
+                    return (
+                      <div
+                        key={evt.id}
+                        className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                      >
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold tabular-nums text-[var(--text-muted)]">
+                              {evt.eventDate}
+                            </span>
+                            <span className="font-bold text-[var(--text-primary)]">{evt.title}</span>
+                            <span className="px-2 py-0.5 rounded-full bg-[var(--bg-input)] text-[10px] font-semibold text-[var(--text-secondary)]">
+                              {evt.eventType}
+                            </span>
+                            {enteredCount > 0 && (
+                              <span className="text-[11px] font-semibold text-[var(--brand-accent)]">
+                                {enteredCount} entered
+                              </span>
+                            )}
+                          </div>
+                          {evt.location && (
+                            <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                              {evt.location}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {isCoach && !isAdult && evt.eventType === 'Meet' && onOpenRegistration && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenRegistration(evt.id)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] font-semibold hover:border-[var(--brand-accent)]"
+                            >
+                              <ClipboardCheck className="w-3.5 h-3.5 text-[var(--brand-accent)]" /> View Matrix
+                            </button>
+                          )}
+                          {isCoach && !isAdult && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                downloadFile(
+                                  `${evt.eventDate}-meet-report.csv`,
+                                  generateMeetReportCsv(evt, athletes, eventRsvps),
+                                  'text/csv;charset=utf-8'
+                                )
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] font-semibold"
+                            >
+                              <Download className="w-3.5 h-3.5 text-[var(--brand-accent)]" /> CSV
+                            </button>
+                          )}
+                          {isCoach && (
+                            <button
+                              type="button"
+                              onClick={() => onEditEvent(evt)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] font-semibold"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" /> Edit
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>

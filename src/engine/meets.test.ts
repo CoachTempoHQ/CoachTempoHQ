@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { generateEventIcs, generateMeetReportCsv } from './meets';
-import type { Athlete, EventRsvp, TeamEvent } from '../types/domain';
+import {
+  canCoachEditEvent,
+  copyMeetRegistrations,
+  generateEventIcs,
+  generateMeetRegistrationMatrixCsv,
+  generateMeetReportCsv,
+  getEventDisciplines,
+  isAthletePrimaryEvent,
+  isHeadOrFullAccessCoach,
+  partitionEventsByArchive,
+  resolveMeetRegistrationEvents,
+} from './meets';
+import { SPRINT_HURDLE_BAND_PRESETS } from '../lib/disciplines';
+import { DEFAULT_TRAINING_BANDS } from '../lib/teamSettings';
+import type { Athlete, Coach, DisciplineId, EventRsvp, TeamEvent } from '../types/domain';
 
 const sampleEvent: TeamEvent = {
   id: 'EVT-1',
@@ -78,5 +91,206 @@ describe('meets engine', () => {
     expect(rows[0]).toBe('Athlete,Gender,Group,RSVP,Transport,Registered Events,Guests,Notes');
     expect(rows[1]).toContain('Liam Gallagher,M,Blue,Attending,Team Bus,1600m; 4x800m,0,"Spike check needed, size 10"');
     expect(rows[2]).toContain('Maya Patel,F,Gold,Pending,,');
+  });
+
+  it('maps events to disciplines accurately including shared 400m/800m events', () => {
+    expect(getEventDisciplines('100mH')).toEqual(['hurdles']);
+    expect(getEventDisciplines('100m')).toEqual(['sprints']);
+    expect(getEventDisciplines('400m')).toEqual(['sprints', 'mid_distance']);
+    expect(getEventDisciplines('800m')).toEqual(['mid_distance', 'distance']);
+    expect(getEventDisciplines('3200m')).toEqual(['distance']);
+  });
+
+  it('scopes coach editing permissions by assigned disciplines while granting Head Coach full access', () => {
+    const enabled: DisciplineId[] = ['sprints', 'hurdles', 'mid_distance', 'distance'];
+    const headCoach: Coach = {
+      id: 'C-HEAD',
+      firstName: 'Mark',
+      lastName: 'Saunders',
+      displayName: 'Mark Saunders',
+      roleTitle: 'Head Coach',
+      isActive: true,
+      disciplines: ['distance'],
+    };
+    const hurdlesCoach: Coach = {
+      id: 'C-HURDLES',
+      firstName: 'Devon',
+      lastName: 'Lane',
+      displayName: 'Devon Lane',
+      roleTitle: 'Hurdles Coach',
+      isActive: true,
+      disciplines: ['hurdles'],
+      disciplineLocked: true,
+    };
+    const distanceCoach: Coach = {
+      id: 'C-DIST',
+      firstName: 'Alex',
+      lastName: 'Reed',
+      displayName: 'Alex Reed',
+      roleTitle: 'Assistant Distance Coach',
+      isActive: true,
+      disciplines: ['distance'],
+    };
+
+    expect(isHeadOrFullAccessCoach(headCoach, enabled)).toBe(true);
+    expect(isHeadOrFullAccessCoach(hurdlesCoach, enabled)).toBe(false);
+
+    expect(canCoachEditEvent('100mH', headCoach, enabled)).toBe(true);
+    expect(canCoachEditEvent('1600m', headCoach, enabled)).toBe(true);
+    expect(canCoachEditEvent('100m', headCoach, enabled)).toBe(true);
+
+    expect(canCoachEditEvent('100mH', hurdlesCoach, enabled)).toBe(true);
+    expect(canCoachEditEvent('1600m', hurdlesCoach, enabled)).toBe(false);
+    expect(canCoachEditEvent('1600m', hurdlesCoach, enabled, true)).toBe(true);
+
+    expect(canCoachEditEvent('800m', distanceCoach, enabled)).toBe(true);
+    expect(canCoachEditEvent('1600m', distanceCoach, enabled)).toBe(true);
+    expect(canCoachEditEvent('100mH', distanceCoach, enabled)).toBe(false);
+  });
+
+  it('identifies primary event alignment from athlete discipline bands', () => {
+    const bands = [...DEFAULT_TRAINING_BANDS, ...SPRINT_HURDLE_BAND_PRESETS];
+    const hurdler: Athlete = {
+      ...sampleAthletes[0],
+      id: 'ATH-H',
+      trainingGroup: 'Hurdles',
+      disciplines: ['hurdles'],
+    };
+    const distanceRunner: Athlete = {
+      ...sampleAthletes[1],
+      id: 'ATH-D',
+      trainingGroup: 'Gold',
+    };
+
+    expect(isAthletePrimaryEvent(hurdler, '110mH', bands)).toBe(true);
+    expect(isAthletePrimaryEvent(hurdler, '3200m', bands)).toBe(false);
+    expect(isAthletePrimaryEvent(distanceRunner, '1600m', bands)).toBe(true);
+    expect(isAthletePrimaryEvent(distanceRunner, '100m', bands)).toBe(false);
+  });
+
+  it('partitions upcoming and archived meets and resolves ordered matrix columns', () => {
+    const pastMeet: TeamEvent = { ...sampleEvent, id: 'EVT-PAST', eventDate: '2027-04-01', title: 'Early Bird' };
+    const olderPast: TeamEvent = { ...sampleEvent, id: 'EVT-OLD', eventDate: '2027-03-15', title: 'Season Opener' };
+    const nextMeet: TeamEvent = { ...sampleEvent, id: 'EVT-NEXT', eventDate: '2027-04-17', title: 'Twilight' };
+    const laterMeet: TeamEvent = { ...sampleEvent, id: 'EVT-LATER', eventDate: '2027-05-02', title: 'Sectionals' };
+
+    const { upcoming, archived } = partitionEventsByArchive(
+      [laterMeet, olderPast, nextMeet, pastMeet],
+      '2027-04-17'
+    );
+    expect(upcoming.map((e) => e.id)).toEqual(['EVT-NEXT', 'EVT-LATER']);
+    expect(archived.map((e) => e.id)).toEqual(['EVT-PAST', 'EVT-OLD']);
+
+    const cols = resolveMeetRegistrationEvents(
+      sampleEvent,
+      ['100m', '1600m', '3200m', '4x800m'],
+      [
+        {
+          id: 'R1',
+          eventId: 'EVT-1',
+          athleteId: 'ATH-1',
+          rsvpStatus: 'Attending',
+          transportMode: 'Team Bus',
+          registeredEvents: ['1600m', '110mH'],
+          guestCount: 0,
+          notes: '',
+          updatedAt: '2027-04-15T12:00:00Z',
+        },
+      ]
+    );
+    expect(cols).toEqual(['1600m', '3200m', '4x800m', '110mH']);
+  });
+
+  it('copies meet registrations while preserving events owned by other discipline coaches', () => {
+    const enabled: DisciplineId[] = ['sprints', 'hurdles', 'mid_distance', 'distance'];
+    const distanceCoach: Coach = {
+      id: 'C-DIST',
+      firstName: 'Alex',
+      lastName: 'Reed',
+      displayName: 'Alex Reed',
+      roleTitle: 'Distance Coach',
+      isActive: true,
+      disciplines: ['distance'],
+    };
+
+    const existingRsvps: EventRsvp[] = [
+      {
+        id: 'RSVP-SRC-1',
+        eventId: 'EVT-SRC',
+        athleteId: 'ATH-1',
+        rsvpStatus: 'Attending',
+        transportMode: 'Team Bus',
+        registeredEvents: ['1600m', '4x800m', '110mH'],
+        guestCount: 0,
+        notes: '',
+        updatedAt: '2027-04-10T12:00:00Z',
+      },
+      {
+        id: 'RSVP-TGT-1',
+        eventId: 'EVT-TGT',
+        athleteId: 'ATH-1',
+        rsvpStatus: 'Pending',
+        transportMode: 'Team Bus',
+        registeredEvents: ['300mH'],
+        guestCount: 0,
+        notes: '',
+        updatedAt: '2027-04-12T12:00:00Z',
+      },
+    ];
+
+    const result = copyMeetRegistrations({
+      sourceEventId: 'EVT-SRC',
+      targetEventId: 'EVT-TGT',
+      rsvps: existingRsvps,
+      athletes: sampleAthletes,
+      coach: distanceCoach,
+      enabledDisciplines: enabled,
+      nowIso: '2027-04-16T12:00:00Z',
+    });
+
+    expect(result.copiedAthletesCount).toBe(1);
+    expect(result.copiedEntriesCount).toBe(2);
+    expect(result.skippedLockedEventsCount).toBe(1);
+    expect(result.updatedRsvps[0].registeredEvents).toEqual(['300mH', '1600m', '4x800m']);
+    expect(result.updatedRsvps[0].rsvpStatus).toBe('Attending');
+  });
+
+  it('exports registration spreadsheet matrix as CSV and TSV with TOTAL row', () => {
+    const bands = [...DEFAULT_TRAINING_BANDS];
+    const rsvps: EventRsvp[] = [
+      {
+        id: 'R-1',
+        eventId: 'EVT-1',
+        athleteId: 'ATH-1',
+        rsvpStatus: 'Attending',
+        transportMode: 'Team Bus',
+        registeredEvents: ['1600m', '4x800m'],
+        guestCount: 0,
+        notes: '',
+        updatedAt: '2027-04-14T12:00:00Z',
+      },
+    ];
+
+    const csv = generateMeetRegistrationMatrixCsv({
+      athletes: sampleAthletes,
+      eventNames: ['1600m', '3200m', '4x800m'],
+      rsvps,
+      bands,
+      delimiter: ',',
+    });
+    const csvLines = csv.split('\n');
+    expect(csvLines[0]).toBe('Athlete,Group,Gender,1600m,3200m,4x800m,Total Events,RSVP');
+    expect(csvLines[1]).toBe('Liam Gallagher,Blue,M,X,,X,2,Attending');
+    expect(csvLines[2]).toBe('Maya Patel,Gold,F,,,,0,Pending');
+    expect(csvLines[3]).toBe('TOTAL,,,1,0,1,2,');
+
+    const tsv = generateMeetRegistrationMatrixCsv({
+      athletes: sampleAthletes,
+      eventNames: ['1600m', '3200m', '4x800m'],
+      rsvps,
+      bands,
+      delimiter: '\t',
+    });
+    expect(tsv.split('\n')[1]).toBe('Liam Gallagher\tBlue\tM\tX\t\tX\t2\tAttending');
   });
 });
