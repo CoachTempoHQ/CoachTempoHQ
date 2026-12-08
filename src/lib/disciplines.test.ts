@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { Athlete, Coach, TrainingBand, Workout } from '../types/domain';
+import type { Athlete, Coach, TeamSettings, TrainingBand, Workout } from '../types/domain';
 import {
+  buildSprintHurdleSetupPatch,
   filterAthletesByDisciplines,
   filterBandsByDisciplines,
   getAthleteDisciplines,
@@ -8,6 +9,7 @@ import {
   getDefaultEventsForDisciplines,
   getDefaultWorkoutTypesForDisciplines,
   mergeScopedWorkoutSave,
+  needsSprintHurdleDefaults,
   resolveDisciplineDayDetails,
   resolveWorkoutTemplate,
 } from './disciplines';
@@ -277,5 +279,51 @@ describe('multi-discipline & coach scoping helpers', () => {
         },
       ])
     ).toBe('freeform');
+  });
+
+  it('detects missing Sprint/Hurdle defaults and builds a 1-click setup patch without dropping custom types', () => {
+    const baseSettings: TeamSettings = {
+      coachingMode: 'high_school',
+      teamName: 'Cathedral Track & XC',
+      teamSubtitle: 'Track & Field',
+      primaryColor: '#0B1D3A',
+      accentColor: '#C8A951',
+      logoType: 'icon',
+      logoIcon: 'Shield',
+      logoDataUrl: null,
+      enabledDisciplines: ['distance', 'sprints', 'hurdles'],
+      trainingBands: [{ id: 'Blue', name: 'Blue', color: '#2563EB' }],
+      workoutTypes: [
+        {
+          id: 'custom-hill-sprints',
+          label: 'Hill Sprints',
+          template: 'reps_sets',
+          enabled: false,
+          disciplines: ['sprints'],
+          isCustom: true,
+        },
+      ],
+      hiddenRoutineIds: ['routine-sprint-dynamic-wu', 'routine-barefoot'],
+    };
+
+    expect(needsSprintHurdleDefaults(baseSettings)).toBe(true);
+
+    const patch = buildSprintHurdleSetupPatch(baseSettings, ['distance', 'sprints', 'hurdles']);
+    expect(patch.trainingBands?.some((b) => b.id === 'ShortSprints')).toBe(true);
+    expect(patch.trainingBands?.some((b) => b.id === 'Hurdles')).toBe(true);
+    expect(patch.enabledEvents).toContain('100m');
+    expect(patch.enabledEvents).toContain('110mH');
+    expect(patch.workoutTypes?.some((w) => w.id === 'custom-hill-sprints')).toBe(true);
+    expect(patch.workoutTypes?.some((w) => w.label === 'Block Starts / Accel' && w.enabled)).toBe(
+      true
+    );
+    expect(patch.hiddenRoutineIds).toEqual(['routine-barefoot']);
+
+    expect(
+      needsSprintHurdleDefaults({
+        ...baseSettings,
+        ...patch,
+      })
+    ).toBe(false);
   });
 });

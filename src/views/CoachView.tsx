@@ -95,6 +95,8 @@ interface CoachViewProps {
   practiceLocations?: string[];
   practiceTimes?: string[];
   isAdmin?: boolean;
+  activeSubtab?: CoachSubtab;
+  onChangeSubtab?: (next: CoachSubtab) => void;
   initialSubtab?: CoachSubtab;
   initialPlannerWeek?: number | null;
   navNonce?: number;
@@ -150,6 +152,8 @@ export function CoachView({
   practiceLocations,
   practiceTimes,
   isAdmin = false,
+  activeSubtab,
+  onChangeSubtab,
   initialSubtab,
   initialPlannerWeek,
   navNonce,
@@ -174,7 +178,7 @@ export function CoachView({
     isAdultMode && flag === 'Pain - Need Trainer' ? 'Pain / Injured' : flag;
   const formatCompletionLabel = (status: string) =>
     isAdultMode && status === 'OYO Completed' ? 'Completed' : status;
-  const [subtab, setSubtab] = useState<CoachSubtab>(initialSubtab ?? 'watchlist');
+  const [subtab, setSubtab] = useState<CoachSubtab>(activeSubtab ?? initialSubtab ?? 'watchlist');
   const [searchTerm, setSearchTerm] = useState('');
   const [groupFilter, setGroupFilter] = useState<string>('ALL');
   const [genderFilter, setGenderFilter] = useState<'ALL' | 'F' | 'M'>('ALL');
@@ -184,10 +188,22 @@ export function CoachView({
   const [digestCopied, setDigestCopied] = useState(false);
 
   useEffect(() => {
+    if (activeSubtab) {
+      setSubtab(activeSubtab);
+    }
+  }, [activeSubtab]);
+
+  useEffect(() => {
     if (initialSubtab && navNonce != null) {
       setSubtab(initialSubtab);
+      onChangeSubtab?.(initialSubtab);
     }
-  }, [initialSubtab, navNonce]);
+  }, [initialSubtab, navNonce, onChangeSubtab]);
+
+  const handleSelectSubtab = (next: CoachSubtab) => {
+    setSubtab(next);
+    onChangeSubtab?.(next);
+  };
 
   const athleteMap = useMemo(() => {
     const map = new Map<string, Athlete>();
@@ -278,88 +294,72 @@ export function CoachView({
     },
   ];
 
+  const showDisciplineScope =
+    !isAdultMode &&
+    Boolean(coachScopeControl) &&
+    (enabledDisciplines.length > 1 || enabledDisciplines.some((d) => d !== 'distance'));
+
   return (
     <div className="space-y-4">
-      {/* Coach Sub-navigation */}
-      <div className="print-hide rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-        {tabs.map((t) => {
-          const Icon = t.icon;
-          const active = subtab === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setSubtab(t.id)}
-              className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${
-                active
-                  ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] shadow-xs'
-                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface)]'
-              }`}
-            >
-              <Icon className={`w-3.5 h-3.5 ${active ? 'text-[var(--brand-accent)]' : ''}`} />
-              <span>{t.label}</span>
-              {t.badge != null && (
-                <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-[var(--rose)] text-white tabular-nums">
-                  {t.badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
+      {/* Coach Sub-navigation + Compact Inline Discipline Scope */}
+      <div className="print-hide rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0 flex-1">
+          {tabs.map((t) => {
+            const Icon = t.icon;
+            const active = subtab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => handleSelectSubtab(t.id)}
+                className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${
+                  active
+                    ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] shadow-xs'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface)]'
+                }`}
+              >
+                <Icon className={`w-3.5 h-3.5 ${active ? 'text-[var(--brand-accent)]' : ''}`} />
+                <span>{t.label}</span>
+                {t.badge != null && (
+                  <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-[var(--rose)] text-white tabular-nums">
+                    {t.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
 
-      {!isAdultMode &&
-        coachScopeControl &&
-        (enabledDisciplines.length > 1 || enabledDisciplines.some((d) => d !== 'distance')) && (
-          <div className="print-hide rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-bold text-[var(--text-muted)] uppercase text-[11px] tracking-wide">
-                Coach View Scope:
-              </span>
-              {(coachScopeControl.showAll && !coachScopeControl.isLocked
-                ? enabledDisciplines
-                : coachScopeControl.assignedDisciplines
-              ).map((d) => (
-                <span
-                  key={d}
-                  className="px-2 py-0.5 rounded-full bg-[var(--gold-soft)] border border-[var(--brand-accent)]/40 font-bold text-[var(--text-primary)]"
-                >
-                  {getDisciplineMeta(d).shortLabel}
-                </span>
-              ))}
-            </div>
+        {showDisciplineScope && coachScopeControl && (
+          <div className="flex items-center gap-1.5 shrink-0 pl-1 border-l border-[var(--border-subtle)]">
             {coachScopeControl.isLocked ? (
-              <span className="text-[11px] font-semibold text-[var(--text-muted)]">
-                Locked to assigned discipline(s)
+              <span
+                title="Locked to assigned discipline(s)"
+                className="px-2.5 py-1 rounded-lg bg-[var(--gold-soft)] border border-[var(--brand-accent)]/40 text-[11px] font-bold text-[var(--text-primary)]"
+              >
+                {coachScopeControl.assignedDisciplines
+                  .map((d) => getDisciplineMeta(d).shortLabel)
+                  .join(' + ')}
               </span>
             ) : (
-              <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-0.5 gap-0.5">
-                <button
-                  type="button"
-                  onClick={() => coachScopeControl.onToggleShowAll(false)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
-                    !coachScopeControl.showAll
-                      ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
-                      : 'text-[var(--text-secondary)]'
-                  }`}
-                >
-                  My Disciplines
-                </button>
-                <button
-                  type="button"
-                  onClick={() => coachScopeControl.onToggleShowAll(true)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
-                    coachScopeControl.showAll
-                      ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
-                      : 'text-[var(--text-secondary)]'
-                  }`}
-                >
-                  All Team ({enabledDisciplines.length})
-                </button>
-              </div>
+              <select
+                aria-label="Coach discipline scope"
+                value={coachScopeControl.showAll ? 'all' : 'mine'}
+                onChange={(e) => coachScopeControl.onToggleShowAll(e.target.value === 'all')}
+                className="px-2.5 py-1.5 rounded-xl border border-[var(--brand-accent)]/40 bg-[var(--gold-soft)] text-[11px] font-bold text-[var(--text-primary)]"
+              >
+                <option value="mine">
+                  My Scope:{' '}
+                  {coachScopeControl.assignedDisciplines
+                    .map((d) => getDisciplineMeta(d).shortLabel)
+                    .join(' + ')}
+                </option>
+                <option value="all">All Team ({enabledDisciplines.length} groups)</option>
+              </select>
             )}
           </div>
         )}
+      </div>
 
       {/* Subtab 1: Watchlist & Logs */}
       {subtab === 'watchlist' && (

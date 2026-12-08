@@ -587,3 +587,102 @@ export function mergeScopedWorkoutSave(params: {
     disciplineDetails: nextDetails,
   };
 }
+
+const BUILTIN_SPRINT_HURDLE_ROUTINE_IDS = new Set([
+  'routine-sprint-dynamic-wu',
+  'routine-sprint-wickets',
+  'routine-hurdle-mobility',
+  'routine-block-starts',
+  'routine-plyo-bounding',
+  'routine-sprint-cooldown',
+]);
+
+function getExpectedPresetBandsForDisciplines(disciplines: DisciplineId[]): TrainingBand[] {
+  const discSet = new Set(disciplines);
+  const presets = SPRINT_HURDLE_BAND_PRESETS.filter((b) =>
+    discSet.has(b.discipline ?? 'sprints')
+  );
+  if (discSet.has('mid_distance')) {
+    presets.push(MID_DISTANCE_BAND_PRESET);
+  }
+  return presets;
+}
+
+export function needsSprintHurdleDefaults(
+  settings: Pick<
+    TeamSettings,
+    'coachingMode' | 'enabledDisciplines' | 'trainingBands' | 'workoutTypes'
+  >
+): boolean {
+  if (settings.coachingMode === 'adult') return false;
+  const enabled = getEnabledDisciplines(settings);
+  if (!enabled.includes('sprints') && !enabled.includes('hurdles')) {
+    return false;
+  }
+  const existingIds = new Set(settings.trainingBands.map((b) => b.id.toLowerCase()));
+  const expectedBands = SPRINT_HURDLE_BAND_PRESETS.filter((b) =>
+    enabled.includes(b.discipline ?? 'sprints')
+  );
+  const missingBand = expectedBands.some((b) => !existingIds.has(b.id.toLowerCase()));
+  const activeWorkouts = getActiveWorkoutTypes(settings);
+  const hasRepsSets = activeWorkouts.some((w) => w.template === 'reps_sets');
+  return missingBand || !hasRepsSets;
+}
+
+/**
+ * One-click helper to populate Sprint/Hurdle preset bands, race events, workout types,
+ * and unhide built-in Sprint/Hurdle routines without clobbering existing custom data.
+ */
+export function buildSprintHurdleSetupPatch(
+  current: TeamSettings,
+  disciplines?: DisciplineId[]
+): Partial<TeamSettings> {
+  const discs =
+    disciplines && disciplines.length > 0 ? disciplines : getEnabledDisciplines(current);
+
+  // 1. Add missing preset bands for enabled disciplines
+  const expectedBands = getExpectedPresetBandsForDisciplines(discs);
+  const existingBandIds = new Set(current.trainingBands.map((b) => b.id.toLowerCase()));
+  const nextBands = [
+    ...current.trainingBands.map((b) => ({ ...b })),
+    ...expectedBands
+      .filter((p) => !existingBandIds.has(p.id.toLowerCase()))
+      .map((b) => ({ ...b })),
+  ];
+
+  // 2. Merge default events for enabled disciplines
+  const defaultEvents = getDefaultEventsForDisciplines(discs);
+  const mergedEventSet = new Set([...(current.enabledEvents ?? []), ...defaultEvents]);
+  const nextEvents = ALL_EVENT_OPTIONS.filter((evt) => mergedEventSet.has(evt));
+
+  // 3. Merge built-in workout types for enabled disciplines while preserving custom types
+  const existingTypes =
+    current.workoutTypes && current.workoutTypes.length > 0
+      ? current.workoutTypes
+      : getDefaultWorkoutTypesForDisciplines(['distance']);
+  const defaultsForDiscs = getDefaultWorkoutTypesForDisciplines(discs);
+  const defaultMap = new Map(defaultsForDiscs.map((wt) => [wt.id, wt]));
+  const existingIds = new Set(existingTypes.map((wt) => wt.id));
+
+  const nextWorkoutTypes: TenantWorkoutType[] = [
+    ...existingTypes.map((wt) =>
+      defaultMap.has(wt.id) ? { ...wt, enabled: true } : { ...wt }
+    ),
+    ...defaultsForDiscs
+      .filter((wt) => !existingIds.has(wt.id))
+      .map((wt) => ({ ...wt, disciplines: [...wt.disciplines] })),
+  ];
+
+  // 4. Ensure built-in sprint/hurdle routines are not hidden
+  const nextHidden =
+    current.hiddenRoutineIds && current.hiddenRoutineIds.length > 0
+      ? current.hiddenRoutineIds.filter((id) => !BUILTIN_SPRINT_HURDLE_ROUTINE_IDS.has(id))
+      : undefined;
+
+  return {
+    trainingBands: nextBands,
+    enabledEvents: nextEvents,
+    workoutTypes: nextWorkoutTypes,
+    ...(nextHidden !== undefined ? { hiddenRoutineIds: nextHidden } : {}),
+  };
+}

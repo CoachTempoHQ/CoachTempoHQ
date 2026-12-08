@@ -5,7 +5,7 @@ import {
   Bell,
   Image as ImageIcon,
   Layers,
-  Lock,
+  LogOut,
   MapPin,
   Moon,
   Navigation,
@@ -15,6 +15,9 @@ import {
   Save,
   Search,
   Settings as SettingsIcon,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
   Sun,
   Trash2,
   Upload,
@@ -39,11 +42,13 @@ import {
   DEFAULT_WORKOUT_TYPES,
   MID_DISTANCE_BAND_PRESET,
   SPRINT_HURDLE_BAND_PRESETS,
+  buildSprintHurdleSetupPatch,
   doesBandAutoCascade,
   getBandDiscipline,
   getDefaultEventsForDisciplines,
   getDefaultWorkoutTypesForDisciplines,
   getEnabledDisciplines,
+  needsSprintHurdleDefaults,
 } from '../lib/disciplines';
 import {
   ADULT_COHORT_PRESETS,
@@ -101,7 +106,13 @@ interface SettingsViewProps {
     bandReassignments: Record<string, string>
   ) => void;
   onSaveSeason?: (season: Season) => void;
+  onOpenWhatsNew?: () => void;
+  onSignOut?: () => void;
+  isSignedIn?: boolean;
+  userEmail?: string;
 }
+
+type SettingsSubtab = 'account' | 'branding' | 'training' | 'admin';
 
 const DEFAULT_NEW_BAND_NAMES = [
   'Purple',
@@ -150,7 +161,14 @@ export function SettingsView({
   onSaveUserWeatherOverride,
   onSaveSettings,
   onSaveSeason,
+  onOpenWhatsNew,
+  onSignOut,
+  isSignedIn = false,
+  userEmail = '',
 }: SettingsViewProps) {
+  const [settingsTab, setSettingsTab] = useState<SettingsSubtab>(() =>
+    canEditTeamSettings ? 'branding' : 'account'
+  );
   const [draft, setDraft] = useState<TeamSettings>(() => cloneSettings(settings));
   const [bandReassignments, setBandReassignments] = useState<Record<string, string>>({});
   const [expandedColorBandId, setExpandedColorBandId] = useState<string | null>(null);
@@ -632,10 +650,26 @@ export function SettingsView({
   const previewAccent = normalizeHexColor(draft.accentColor, '#C8A951');
   const previewPrimary = normalizeHexColor(draft.primaryColor, '#0B1D3A');
   const previewOnAccent = getContrastTextColor(previewAccent);
+  const showSprintSetupCard =
+    draft.coachingMode !== 'adult' && needsSprintHurdleDefaults(draft);
+
+  const visibleTabs: { id: SettingsSubtab; label: string; icon: typeof SlidersHorizontal }[] = [
+    { id: 'account', label: 'My App', icon: SlidersHorizontal },
+    ...(canEditTeamSettings
+      ? [
+          { id: 'branding' as const, label: 'Program & Branding', icon: Palette },
+          { id: 'training' as const, label: 'Training Setup', icon: Layers },
+        ]
+      : []),
+    ...(isAdmin ? [{ id: 'admin' as const, label: 'Platform Admin', icon: ShieldCheck }] : []),
+  ];
+  const activeSettingsTab: SettingsSubtab = visibleTabs.some((t) => t.id === settingsTab)
+    ? settingsTab
+    : visibleTabs[0].id;
 
   return (
-    <div className="space-y-4">
-      {/* Page Title & Sticky Action Bar */}
+    <div className={`space-y-4 ${canEditTeamSettings && isDirty ? 'pb-16' : ''}`}>
+      {/* Page Title & Action Bar */}
       <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <div
@@ -644,9 +678,13 @@ export function SettingsView({
             <SettingsIcon className="w-5 h-5 text-[var(--brand-accent)]" />
           </div>
           <div>
-            <h2 className="text-base font-bold">Team &amp; App Settings</h2>
+            <h2 className="text-base font-bold">
+              {canEditTeamSettings ? 'Team & App Settings' : 'My App Settings'}
+            </h2>
             <p className="text-xs text-[var(--text-muted)]">
-              Customize team branding, logo, colors, and training color bands.{' '}
+              {canEditTeamSettings
+                ? 'Customize branding, disciplines, workouts, routines, and personal preferences.'
+                : 'Appearance, notifications, forecast location, and account controls.'}{' '}
               <span className="font-medium">
                 Powered by {PLATFORM_NAME} &bull; v{LATEST_RELEASE.version}
               </span>
@@ -654,7 +692,7 @@ export function SettingsView({
           </div>
         </div>
 
-        {canEditTeamSettings && (
+        {canEditTeamSettings && (activeSettingsTab === 'branding' || activeSettingsTab === 'training') && (
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -678,22 +716,32 @@ export function SettingsView({
         )}
       </div>
 
-      {!canEditTeamSettings && (
-        <div className="rounded-2xl border border-[var(--amber)]/40 bg-[var(--amber-soft)] p-3.5 flex items-start gap-2.5 text-xs">
-          <Lock className="w-4 h-4 text-[var(--amber)] shrink-0 mt-0.5" />
-          <div>
-            <p className="font-bold text-[var(--text-primary)]">
-              Coaches manage team-wide branding and training bands
-            </p>
-            <p className="text-[var(--text-secondary)] mt-0.5">
-              You can set your personal Weather Location and Light/Dark theme below. Sign in with a
-              coach account to customize team colors, logo, or training groups.
-            </p>
-          </div>
+      {/* Settings Sub-Navigation */}
+      {visibleTabs.length > 1 && (
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          {visibleTabs.map((tab) => {
+            const Icon = tab.icon;
+            const active = activeSettingsTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setSettingsTab(tab.id)}
+                className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${
+                  active
+                    ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] shadow-xs'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface)]'
+                }`}
+              >
+                <Icon className={`w-3.5 h-3.5 ${active ? 'text-[var(--brand-accent)]' : ''}`} />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
         </div>
       )}
 
-      {/* Live Preview Card */}
+      {activeSettingsTab === 'branding' && canEditTeamSettings && (
       <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-xs font-bold uppercase tracking-wide text-[var(--text-muted)]">
@@ -766,7 +814,10 @@ export function SettingsView({
           })}
         </div>
       </section>
+      )}
 
+      {activeSettingsTab === 'account' && (
+      <>
       {onSwitchDemoProgram && demoProgramId && (
         <section className="rounded-2xl border border-[var(--brand-accent)]/40 bg-[var(--gold-soft)] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -995,8 +1046,50 @@ export function SettingsView({
         </section>
       )}
 
-      {/* Brand Identity, Coaching Mode & Colors */}
+      {/* App Version, What's New & Account */}
+      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="text-sm font-bold">
+            {PLATFORM_NAME} &bull; v{LATEST_RELEASE.version}
+          </h3>
+          <p className="text-xs text-[var(--text-muted)]">
+            {isSignedIn && userEmail
+              ? `Signed in as ${userEmail}`
+              : 'Release history and account controls on this device.'}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenWhatsNew && (
+            <button
+              type="button"
+              onClick={onOpenWhatsNew}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-semibold"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+              What&apos;s New
+            </button>
+          )}
+          {isSignedIn && onSignOut && (
+            <button
+              type="button"
+              onClick={onSignOut}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--rose)]/35 bg-[var(--rose-soft)] text-[var(--rose)] text-xs font-bold"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Sign Out
+            </button>
+          )}
+        </div>
+      </section>
+      </>
+      )}
+
+      {/* Brand Identity, Coaching Mode & Colors / Training Setup */}
+      {(activeSettingsTab === 'branding' || activeSettingsTab === 'training') && canEditTeamSettings && (
       <fieldset disabled={!canEditTeamSettings} className="space-y-4 disabled:opacity-75">
+        {activeSettingsTab === 'branding' && (
+        <>
         <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
           <div>
             <h3 className="text-sm font-bold uppercase tracking-wide text-[var(--text-secondary)]">
@@ -1309,8 +1402,12 @@ export function SettingsView({
             </div>
           </div>
         </section>
+        </>
+        )}
 
-        {/* Disciplines, Events & Customizable Workout Types (High School Track / XC) */}
+        {/* Disciplines, Events, Workout Types, Routines & Color Bands (Training Setup Tab) */}
+        {activeSettingsTab === 'training' && (
+        <>
         {draft.coachingMode !== 'adult' && (
           <>
             <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-4">
@@ -1379,6 +1476,33 @@ export function SettingsView({
                 </div>
               </div>
             </section>
+
+            {showSprintSetupCard && (
+              <section className="rounded-2xl border-2 border-[var(--brand-accent)]/60 bg-[var(--gold-soft)] p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5 min-w-0 flex-1">
+                  <p className="text-xs font-bold uppercase tracking-wide text-[var(--text-primary)] flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-[var(--brand-accent)] shrink-0" />
+                    Recommended Sprint &amp; Hurdle Setup Ready
+                  </p>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    Add Sprint/Hurdle color bands (non-cascading), sprint events, workout types (Sets/Reps/% PR), and built-in warmups in one click.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      ...buildSprintHurdleSetupPatch(prev, draftDisciplines),
+                    }))
+                  }
+                  className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold shadow-xs"
+                >
+                  <Plus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                  Apply Sprint/Hurdle Defaults
+                </button>
+              </section>
+            )}
 
             <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1935,8 +2059,11 @@ export function SettingsView({
             </div>
           )}
         </section>
+        </>
+        )}
 
-        {/* Local Weather & Practice Location Presets */}
+        {/* Local Weather & Practice Location Presets (Branding Tab) */}
+        {activeSettingsTab === 'branding' && (
         <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-4 shadow-xs">
           <div className="flex items-center gap-2">
             <MapPin className="w-5 h-5 text-[var(--brand-accent)]" />
@@ -2048,9 +2175,11 @@ export function SettingsView({
             </div>
           )}
         </section>
+        )}
       </fieldset>
+      )}
 
-      {canEditTeamSettings && onSaveSeason && (
+      {activeSettingsTab === 'branding' && canEditTeamSettings && onSaveSeason && (
         <SeasonManagerPanel
           seasons={seasons}
           coachingMode={draft.coachingMode}
@@ -2058,11 +2187,39 @@ export function SettingsView({
         />
       )}
 
-      {isAdmin && (
+      {activeSettingsTab === 'admin' && isAdmin && (
         <AdminProgramsPanel
           currentProgramId={settings.programId ?? null}
           currentUserId={currentUserId}
         />
+      )}
+
+      {canEditTeamSettings && isDirty && (
+        <div className="fixed bottom-[68px] inset-x-0 z-20 px-4 pointer-events-none">
+          <div className="max-w-3xl mx-auto pointer-events-auto rounded-2xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-2 border-[var(--brand-accent)] px-4 py-2.5 shadow-xl flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-bold">Unsaved team settings</span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setDraft(cloneSettings(settings));
+                  setBandReassignments({});
+                }}
+                className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-semibold"
+              >
+                Discard
+              </button>
+              <button
+                type="button"
+                onClick={handleSave}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--brand-accent)] text-[var(--brand-on-accent)] text-xs font-extrabold"
+              >
+                <Save className="w-3.5 h-3.5" />
+                Save Changes
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
