@@ -143,4 +143,19 @@ describe('teamSettings & dynamic group colors', () => {
     ).toBe('Cathedral Distance Hub — Irish Cross Country & Distance Track | TempoHQ');
     expect(formatPlatformDocumentTitle('TM Distance')).toBe('TM Distance | TempoHQ');
   });
+
+  it('sanitizes and preserves per-meet-type event defaults on TeamSettings', () => {
+    const clean = sanitizeTeamSettings({
+      meetEventDefaults: {
+        xc: [' Varsity ', 'Varsity', 'JV'],
+        indoor_track: ['60m', '60mH', '3200m'],
+        outdoor_track: ['100m', '1600m', '4x400m'],
+      },
+    });
+    expect(clean.meetEventDefaults).toEqual({
+      xc: ['Varsity', 'JV'],
+      indoor_track: ['60m', '60mH', '3200m'],
+      outdoor_track: ['100m', '1600m', '4x400m'],
+    });
+  });
 });

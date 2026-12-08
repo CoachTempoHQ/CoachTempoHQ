@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.20.0',
+    date: '2026-12-08',
+    title: 'Meet Type Formats (XC, Indoor & Outdoor) & Indiana Standard Defaults',
+    highlights: [
+      'Added explicit Meet Types (Outdoor Track, Indoor Track, XC Meet) in the Meet Editor with Indiana (IHSAA & HSR) standard default events (XC defaults strictly to Varsity and JV).',
+      'Added a Meet Type Default Events customizer in Settings → Training Setup so programs can tailor and reset Indiana defaults per meet format.',
+      'Added per-meet event customization (toggle catalog events or add custom races/relays) cleanly synchronized between Settings, the Meet Editor, and the Meet Registration matrix.',
+    ],
+  },
+  {
     version: '1.19.0',
     date: '2026-12-08',
     title: 'Meet Registration Matrix Spreadsheet & Discipline Permissions',

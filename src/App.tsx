@@ -2219,6 +2219,7 @@ export default function App() {
               allTrainingBands={teamSettings.trainingBands}
               enabledDisciplines={enabledDisciplines}
               enabledEvents={enabledEvents}
+              meetEventDefaults={teamSettings.meetEventDefaults}
               workoutTypes={activeWorkoutTypes}
               scopedDisciplines={activeCoachDisciplines}
               coachScopeControl={{
@@ -2482,6 +2483,8 @@ export default function App() {
             defaultDate={todayIso}
             coachingMode={teamSettings.coachingMode}
             enabledEvents={enabledEvents}
+            meetEventDefaults={teamSettings.meetEventDefaults}
+            activeSeasonSport={activeSeason?.sport}
             currentAthleteId={currentAthlete.id}
             isCoach={isCoach}
             onClose={() => setEventModalState({ open: false, event: null })}

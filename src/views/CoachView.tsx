@@ -25,6 +25,7 @@ import type {
   CoachingMode,
   DisciplineId,
   EventRsvp,
+  MeetEventDefaults,
   PlanTemplate,
   ProgramMemberProfile,
   RaceResult,
@@ -82,6 +83,7 @@ interface CoachViewProps {
   allTrainingBands?: TrainingBand[];
   enabledDisciplines?: DisciplineId[];
   enabledEvents?: string[];
+  meetEventDefaults?: MeetEventDefaults;
   workoutTypes?: TenantWorkoutType[];
   scopedDisciplines?: DisciplineId[];
   coachScopeControl?: {
@@ -154,6 +156,7 @@ export function CoachView({
   allTrainingBands,
   enabledDisciplines = ['distance'],
   enabledEvents,
+  meetEventDefaults,
   workoutTypes,
   scopedDisciplines,
   coachScopeControl,
@@ -907,6 +910,7 @@ export function CoachView({
               isAdmin={isAdmin}
               enabledDisciplines={enabledDisciplines}
               enabledEvents={enabledEvents}
+              meetEventDefaults={meetEventDefaults}
               trainingBands={allTrainingBands ?? trainingBands}
               coachingMode={coachingMode}
               teamName={teamName}

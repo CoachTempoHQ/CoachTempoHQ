@@ -1,7 +1,19 @@
 import { useEffect, useState } from 'react';
-import { CalendarPlus, Users, X } from 'lucide-react';
-import type { Athlete, CoachingMode, TeamEvent } from '../types/domain';
-import { INDOOR_TRACK_EVENTS, OUTDOOR_TRACK_EVENTS, XC_MEET_EVENTS } from '../engine/meets';
+import { CalendarPlus, Plus, RotateCcw, Users, X } from 'lucide-react';
+import type {
+  Athlete,
+  CoachingMode,
+  MeetEventDefaults,
+  MeetType,
+  SeasonSport,
+  TeamEvent,
+} from '../types/domain';
+import {
+  MEET_EVENT_CATALOG,
+  getDefaultEventsForMeetType,
+  getMeetTypeLabel,
+  resolveEventMeetType,
+} from '../engine/meets';
 import { ADULT_RACE_DISTANCES } from '../engine/cellFormatter';
 
 interface EventModalProps {
@@ -12,13 +24,26 @@ interface EventModalProps {
   defaultDate: string;
   coachingMode?: CoachingMode;
   enabledEvents?: string[];
+  meetEventDefaults?: MeetEventDefaults;
+  activeSeasonSport?: SeasonSport;
   currentAthleteId?: string | null;
   isCoach?: boolean;
   onClose: () => void;
   onSave: (event: TeamEvent) => void;
 }
 
-const RELAY_SLOTS = [
+const INDOOR_RELAY_SLOTS = [
+  'Girls 4x200m',
+  'Boys 4x200m',
+  'Girls 4x400m',
+  'Boys 4x400m',
+  'Girls 4x800m',
+  'Boys 4x800m',
+  'Girls DMR',
+  'Boys DMR',
+];
+
+const OUTDOOR_RELAY_SLOTS = [
   'Girls 4x100m',
   'Boys 4x100m',
   'Girls 4x400m',
@@ -36,7 +61,8 @@ export function EventModal({
   athletes,
   defaultDate,
   coachingMode = 'high_school',
-  enabledEvents,
+  meetEventDefaults,
+  activeSeasonSport = 'Track',
   currentAthleteId,
   isCoach = true,
   onClose,
@@ -45,18 +71,26 @@ export function EventModal({
   const isAdult = coachingMode === 'adult';
   const [draft, setDraft] = useState<TeamEvent | null>(null);
   const [activeRelaySlot, setActiveRelaySlot] = useState<string>('Girls 4x800m');
+  const [customEventInput, setCustomEventInput] = useState('');
 
   useEffect(() => {
     if (!open) return;
     if (initialEvent) {
-      setDraft({ ...initialEvent });
+      const resolvedType = resolveEventMeetType(initialEvent);
+      setDraft({
+        ...initialEvent,
+        meetType: resolvedType,
+        isIndoor: resolvedType === 'indoor_track',
+      });
     } else {
+      const defaultMeetType: MeetType = activeSeasonSport === 'XC' ? 'xc' : 'outdoor_track';
       setDraft({
         id: `EVT-${defaultDate}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
         seasonId,
         athleteId: isAdult ? (isCoach ? athletes[0]?.id ?? null : currentAthleteId ?? null) : null,
         eventDate: defaultDate,
         eventType: 'Meet',
+        meetType: defaultMeetType,
         title: '',
         raceDistance: isAdult ? 'Half Marathon' : '',
         goalTime: '',
@@ -64,19 +98,43 @@ export function EventModal({
         busTime: '',
         raceSchedule: '',
         isIndoor: false,
-        eventsOffered: isAdult
-          ? []
-          : enabledEvents && enabledEvents.length > 0
-            ? [...enabledEvents]
-            : ['3200m', '1600m', '800m', '4x800m'],
+        eventsOffered: isAdult ? [] : getDefaultEventsForMeetType(defaultMeetType, meetEventDefaults),
         relayRosters: {},
         notes: '',
       });
     }
     setActiveRelaySlot('Girls 4x800m');
-  }, [open, initialEvent, seasonId, defaultDate, isAdult, isCoach, athletes, currentAthleteId]);
+    setCustomEventInput('');
+  }, [
+    open,
+    initialEvent,
+    seasonId,
+    defaultDate,
+    isAdult,
+    isCoach,
+    athletes,
+    currentAthleteId,
+    activeSeasonSport,
+    meetEventDefaults,
+  ]);
 
   if (!open || !draft) return null;
+
+  const currentMeetType: MeetType = resolveEventMeetType(draft);
+  const relaySlots = currentMeetType === 'indoor_track' ? INDOOR_RELAY_SLOTS : OUTDOOR_RELAY_SLOTS;
+  const resolvedRelaySlot = relaySlots.includes(activeRelaySlot) ? activeRelaySlot : relaySlots[0];
+
+  const handleSelectMeetType = (nextType: MeetType) => {
+    setDraft((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        meetType: nextType,
+        isIndoor: nextType === 'indoor_track',
+        eventsOffered: getDefaultEventsForMeetType(nextType, meetEventDefaults),
+      };
+    });
+  };
 
   const toggleOffered = (evtName: string) => {
     setDraft((prev) => {
@@ -88,33 +146,53 @@ export function EventModal({
     });
   };
 
+  const handleAddCustomEvent = () => {
+    const clean = customEventInput.trim();
+    if (!clean) return;
+    setDraft((prev) => {
+      if (!prev) return prev;
+      if (prev.eventsOffered.includes(clean)) return prev;
+      return { ...prev, eventsOffered: [...prev.eventsOffered, clean] };
+    });
+    setCustomEventInput('');
+  };
+
   const toggleRelayAthlete = (athleteId: string) => {
     setDraft((prev) => {
       if (!prev) return prev;
-      const cur = prev.relayRosters[activeRelaySlot] ?? [];
+      const cur = prev.relayRosters[resolvedRelaySlot] ?? [];
       const next = cur.includes(athleteId)
         ? cur.filter((id) => id !== athleteId)
         : [...cur, athleteId];
       return {
         ...prev,
-        relayRosters: { ...prev.relayRosters, [activeRelaySlot]: next },
+        relayRosters: { ...prev.relayRosters, [resolvedRelaySlot]: next },
       };
     });
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isAdult && draft.eventType === 'Meet') {
+      onSave({
+        ...draft,
+        meetType: currentMeetType,
+        isIndoor: currentMeetType === 'indoor_track',
+      });
+      return;
+    }
     onSave(draft);
   };
 
+  const defaultForType = getDefaultEventsForMeetType(currentMeetType, meetEventDefaults);
   const eventSuggestions = Array.from(
     new Set([
-      ...(enabledEvents && enabledEvents.length > 0 ? enabledEvents : []),
-      ...(draft.isIndoor ? INDOOR_TRACK_EVENTS : OUTDOOR_TRACK_EVENTS),
-      ...XC_MEET_EVENTS,
+      ...defaultForType,
+      ...MEET_EVENT_CATALOG[currentMeetType],
+      ...draft.eventsOffered,
     ])
   );
-  const currentRelayList = draft.relayRosters[activeRelaySlot] ?? [];
+  const currentRelayList = draft.relayRosters[resolvedRelaySlot] ?? [];
   const activeAthletes = athletes
     .filter((a) => a.isActive)
     .sort((a, b) => a.lastName.localeCompare(b.lastName));
@@ -254,7 +332,7 @@ export function EventModal({
             </>
           ) : (
             <>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
                 Event Type
@@ -283,26 +361,40 @@ export function EventModal({
                 className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm"
               />
             </div>
-
-            <div className="col-span-2 sm:col-span-1 flex items-end">
-              <label className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={draft.isIndoor}
-                  onChange={(e) =>
-                    setDraft({
-                      ...draft,
-                      isIndoor: e.target.checked,
-                      eventsOffered: e.target.checked
-                        ? [...INDOOR_TRACK_EVENTS]
-                        : [...OUTDOOR_TRACK_EVENTS],
-                    })
-                  }
-                />
-                Indoor Track
-              </label>
-            </div>
           </div>
+
+          {draft.eventType === 'Meet' && (
+            <div>
+              <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5">
+                Meet Format / Type
+              </label>
+              <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-1">
+                {(
+                  [
+                    { id: 'outdoor_track', label: 'Outdoor Track' },
+                    { id: 'indoor_track', label: 'Indoor Track' },
+                    { id: 'xc', label: 'XC Meet' },
+                  ] as const
+                ).map((opt) => {
+                  const active = currentMeetType === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => handleSelectMeetType(opt.id)}
+                      className={`py-2 px-2.5 rounded-lg text-xs font-bold transition ${
+                        active
+                          ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] shadow-xs'
+                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
@@ -361,10 +453,33 @@ export function EventModal({
 
           {draft.eventType === 'Meet' && (
             <>
-              <div>
-                <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5">
-                  Events Offered for Registration
-                </label>
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-xs font-semibold text-[var(--text-secondary)]">
+                    Events Offered for This Meet ({draft.eventsOffered.length})
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraft((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              eventsOffered: getDefaultEventsForMeetType(
+                                currentMeetType,
+                                meetEventDefaults
+                              ),
+                            }
+                          : prev
+                      )
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-[11px] font-semibold"
+                  >
+                    <RotateCcw className="w-3 h-3" /> Reset to {getMeetTypeLabel(currentMeetType)}{' '}
+                    Defaults
+                  </button>
+                </div>
+
                 <div className="flex flex-wrap gap-1.5">
                   {eventSuggestions.map((evt) => {
                     const active = draft.eventsOffered.includes(evt);
@@ -373,10 +488,10 @@ export function EventModal({
                         key={evt}
                         type="button"
                         onClick={() => toggleOffered(evt)}
-                        className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${
+                        className={`px-2.5 py-1 rounded-full text-xs font-semibold border transition ${
                           active
                             ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-[var(--brand-primary)]'
-                            : 'bg-[var(--bg-input)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
+                            : 'bg-[var(--bg-input)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--brand-accent)]'
                         }`}
                       >
                         {evt}
@@ -384,51 +499,80 @@ export function EventModal({
                     );
                   })}
                 </div>
+
+                <div className="flex items-center gap-2 pt-1">
+                  <input
+                    type="text"
+                    value={customEventInput}
+                    onChange={(e) => setCustomEventInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddCustomEvent();
+                      }
+                    }}
+                    placeholder={
+                      currentMeetType === 'xc'
+                        ? 'Add custom division (e.g. Open 5K)...'
+                        : 'Add custom event (e.g. Freshman 1600m, SMR)...'
+                    }
+                    className="flex-1 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddCustomEvent}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-bold"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-[var(--brand-accent)]" /> Add
+                  </button>
+                </div>
               </div>
 
-              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-3.5 space-y-2.5">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="inline-flex items-center gap-1 text-xs font-bold text-[var(--text-secondary)] mr-1">
-                    <Users className="w-3.5 h-3.5 text-[var(--brand-accent)]" /> Relay Builder:
-                  </span>
-                  {RELAY_SLOTS.map((slot) => (
-                    <button
-                      key={slot}
-                      type="button"
-                      onClick={() => setActiveRelaySlot(slot)}
-                      className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${
-                        activeRelaySlot === slot
-                          ? 'bg-[var(--brand-accent)] text-[var(--brand-on-accent)] border-[var(--brand-accent)]'
-                          : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
-                      }`}
-                    >
-                      {slot} ({(draft.relayRosters[slot] ?? []).length})
-                    </button>
-                  ))}
-                </div>
-
-                <div className="max-h-36 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                  {activeAthletes.map((a) => {
-                    const picked = currentRelayList.includes(a.id);
-                    const legIdx = currentRelayList.indexOf(a.id);
-                    return (
+              {currentMeetType !== 'xc' && (
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1 text-xs font-bold text-[var(--text-secondary)] mr-1">
+                      <Users className="w-3.5 h-3.5 text-[var(--brand-accent)]" /> Relay Builder:
+                    </span>
+                    {relaySlots.map((slot) => (
                       <button
-                        key={a.id}
+                        key={slot}
                         type="button"
-                        onClick={() => toggleRelayAthlete(a.id)}
-                        className={`px-2.5 py-1.5 rounded-lg text-xs text-left border truncate ${
-                          picked
-                            ? 'bg-[var(--gold-soft)] border-[var(--brand-accent)] font-bold'
-                            : 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                        onClick={() => setActiveRelaySlot(slot)}
+                        className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${
+                          resolvedRelaySlot === slot
+                            ? 'bg-[var(--brand-accent)] text-[var(--brand-on-accent)] border-[var(--brand-accent)]'
+                            : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
                         }`}
                       >
-                        {picked ? `#${legIdx + 1} ` : ''}
-                        {a.displayName}
+                        {slot} ({(draft.relayRosters[slot] ?? []).length})
                       </button>
-                    );
-                  })}
+                    ))}
+                  </div>
+
+                  <div className="max-h-36 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                    {activeAthletes.map((a) => {
+                      const picked = currentRelayList.includes(a.id);
+                      const legIdx = currentRelayList.indexOf(a.id);
+                      return (
+                        <button
+                          key={a.id}
+                          type="button"
+                          onClick={() => toggleRelayAthlete(a.id)}
+                          className={`px-2.5 py-1.5 rounded-lg text-xs text-left border truncate ${
+                            picked
+                              ? 'bg-[var(--gold-soft)] border-[var(--brand-accent)] font-bold'
+                              : 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          {picked ? `#${legIdx + 1} ` : ''}
+                          {a.displayName}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
+              )}
             </>
           )}
             </>

@@ -460,6 +460,7 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
       athlete_id: e.athleteId ?? null,
       race_distance: e.raceDistance ?? '',
       goal_time: e.goalTime ?? '',
+      meet_type: e.meetType ?? null,
       ...(e.programId ? { program_id: e.programId } : {}),
     };
     const { error } = await sb.from('events').upsert(fullEventRow, { onConflict: 'id' });
@@ -708,6 +709,7 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
       practice_times: s.practiceTimes ?? null,
       enabled_disciplines: s.enabledDisciplines ?? null,
       enabled_events: s.enabledEvents ?? null,
+      meet_event_defaults: s.meetEventDefaults ?? null,
       workout_types: s.workoutTypes ?? null,
       custom_routines: s.customRoutines ?? null,
       hidden_routine_ids: s.hiddenRoutineIds ?? null,
@@ -1335,6 +1337,10 @@ export async function pullCloudDataset(userId: string): Promise<{
     busTime: r.bus_time ?? '',
     raceSchedule: r.race_schedule ?? '',
     isIndoor: Boolean(r.is_indoor),
+    meetType:
+      r.meet_type === 'xc' || r.meet_type === 'indoor_track' || r.meet_type === 'outdoor_track'
+        ? r.meet_type
+        : undefined,
     eventsOffered: Array.isArray(r.events_offered) ? r.events_offered : [],
     relayRosters:
       r.relay_rosters && typeof r.relay_rosters === 'object'
@@ -1441,6 +1447,7 @@ export async function pullCloudDataset(userId: string): Promise<{
       practice_times?: string[] | null;
       enabled_disciplines?: DisciplineId[] | null;
       enabled_events?: string[] | null;
+      meet_event_defaults?: TeamSettings['meetEventDefaults'] | null;
       workout_types?: TenantWorkoutType[] | null;
       custom_routines?: Routine[] | null;
       hidden_routine_ids?: string[] | null;
@@ -1468,6 +1475,10 @@ export async function pullCloudDataset(userId: string): Promise<{
         ? sRow.enabled_disciplines
         : undefined,
       enabledEvents: Array.isArray(sRow.enabled_events) ? sRow.enabled_events : undefined,
+      meetEventDefaults:
+        sRow.meet_event_defaults && typeof sRow.meet_event_defaults === 'object'
+          ? (sRow.meet_event_defaults as TeamSettings['meetEventDefaults'])
+          : undefined,
       workoutTypes: Array.isArray(sRow.workout_types) ? sRow.workout_types : undefined,
       customRoutines: Array.isArray(sRow.custom_routines) ? sRow.custom_routines : undefined,
       hiddenRoutineIds: Array.isArray(sRow.hidden_routine_ids)

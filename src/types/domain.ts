@@ -6,6 +6,13 @@ export type TeamLogoIconId = 'Award' | 'Flame' | 'Shield' | 'Trophy' | 'Zap' | '
 export type CoachingMode = 'high_school' | 'adult';
 
 export type DisciplineId = 'sprints' | 'hurdles' | 'mid_distance' | 'distance';
+export type MeetType = 'outdoor_track' | 'indoor_track' | 'xc';
+
+export interface MeetEventDefaults {
+  xc: string[];
+  indoor_track: string[];
+  outdoor_track: string[];
+}
 export type WorkoutInputTemplate =
   | 'duration'
   | 'wu_main_cd'
@@ -50,6 +57,7 @@ export interface TeamSettings {
   trainingBands: TrainingBand[];
   enabledDisciplines?: DisciplineId[];
   enabledEvents?: string[];
+  meetEventDefaults?: MeetEventDefaults;
   workoutTypes?: TenantWorkoutType[];
   customRoutines?: Routine[];
   hiddenRoutineIds?: string[];
@@ -484,6 +492,7 @@ export interface TeamEvent {
   athleteId?: string | null;
   eventDate: string;
   eventType: 'Meet' | 'Team Event';
+  meetType?: MeetType;
   title: string;
   raceDistance?: string;
   goalTime?: string;

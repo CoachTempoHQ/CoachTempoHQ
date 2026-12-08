@@ -18,6 +18,7 @@ import type {
   CoachingMode,
   DisciplineId,
   EventRsvp,
+  MeetEventDefaults,
   TeamEvent,
   TrainingBand,
 } from '../../types/domain';
@@ -27,9 +28,11 @@ import {
   generateMeetRegistrationMatrixCsv,
   getCoachEditableDisciplines,
   getEventDisciplines,
+  getMeetTypeLabel,
   isAthletePrimaryEvent,
   isHeadOrFullAccessCoach,
   partitionEventsByArchive,
+  resolveEventMeetType,
   resolveMeetRegistrationEvents,
 } from '../../engine/meets';
 import {
@@ -50,6 +53,7 @@ interface MeetRegistrationSheetProps {
   isAdmin?: boolean;
   enabledDisciplines?: DisciplineId[];
   enabledEvents?: string[];
+  meetEventDefaults?: MeetEventDefaults;
   trainingBands?: TrainingBand[];
   coachingMode?: CoachingMode;
   teamName?: string;
@@ -70,6 +74,7 @@ export function MeetRegistrationSheet({
   isAdmin = false,
   enabledDisciplines = ['distance'],
   enabledEvents = [],
+  meetEventDefaults,
   trainingBands = DEFAULT_TRAINING_BANDS,
   coachingMode = 'high_school',
   initialMeetId = null,
@@ -176,15 +181,18 @@ export function MeetRegistrationSheet({
     return map;
   }, [meetRsvps]);
 
+  const selectedMeetType = selectedMeet ? resolveEventMeetType(selectedMeet) : 'outdoor_track';
+
   const eventColumns = useMemo(
     () =>
       resolveMeetRegistrationEvents(
         selectedMeet,
         enabledEvents,
         meetRsvps,
-        includeAllProgramEvents
+        includeAllProgramEvents,
+        meetEventDefaults
       ),
-    [selectedMeet, enabledEvents, meetRsvps, includeAllProgramEvents]
+    [selectedMeet, enabledEvents, meetRsvps, includeAllProgramEvents, meetEventDefaults]
   );
 
   const visibleAthletes = useMemo(() => {
@@ -467,7 +475,7 @@ export function MeetRegistrationSheet({
                 type="button"
                 onClick={() => onEditEvent(selectedMeet)}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                title="Edit meet details & offered events"
+                title="Change meet type or add/remove events for this meet"
               >
                 <Settings2 className="w-3.5 h-3.5" /> Meet Events
               </button>
@@ -559,7 +567,7 @@ export function MeetRegistrationSheet({
 
             {selectedMeet && (
               <span className="text-[var(--text-muted)]">
-                {selectedMeet.location} · {selectedMeet.isIndoor ? 'Indoor' : 'Outdoor'} ·{' '}
+                {selectedMeet.location} · {getMeetTypeLabel(selectedMeetType)} ·{' '}
                 <strong className="text-[var(--text-primary)]">{visibleAthletes.length}</strong> athletes shown ·{' '}
                 <strong className="text-[var(--text-primary)]">{grandTotalEntries}</strong> entries
               </span>
@@ -684,7 +692,7 @@ export function MeetRegistrationSheet({
             Entered Only
           </label>
 
-          {enabledEvents.length > 0 && (
+          {enabledEvents.length > 0 && selectedMeetType !== 'xc' && (
             <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text-secondary)] cursor-pointer select-none">
               <input
                 type="checkbox"
