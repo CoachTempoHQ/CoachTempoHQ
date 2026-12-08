@@ -8,6 +8,7 @@ import type {
   WorkoutInputTemplate,
 } from '../types/domain';
 import { VALID_DISCIPLINE_IDS } from './disciplines';
+import { sanitizeMeetEventDefaults } from '../engine/meets';
 import {
   PLATFORM_BRAND_ACCENT,
   PLATFORM_BRAND_PRIMARY,
@@ -346,6 +347,8 @@ export function sanitizeTeamSettings(
       )
     : undefined;
 
+  const meetEventDefaults = sanitizeMeetEventDefaults(raw.meetEventDefaults);
+
   const workoutTypes: TenantWorkoutType[] | undefined = Array.isArray(raw.workoutTypes)
     ? raw.workoutTypes
         .filter((item): item is TenantWorkoutType => Boolean(item && typeof item === 'object'))
@@ -408,6 +411,7 @@ export function sanitizeTeamSettings(
         : DEFAULT_TRAINING_BANDS.map((b) => ({ ...b })),
     ...(enabledDisciplines && enabledDisciplines.length > 0 ? { enabledDisciplines } : {}),
     ...(enabledEvents ? { enabledEvents } : {}),
+    ...(meetEventDefaults ? { meetEventDefaults } : {}),
     ...(workoutTypes && workoutTypes.length > 0 ? { workoutTypes } : {}),
     ...(customRoutines && customRoutines.length > 0 ? { customRoutines } : {}),
     ...(hiddenRoutineIds && hiddenRoutineIds.length > 0 ? { hiddenRoutineIds } : {}),

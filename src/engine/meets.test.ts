@@ -1,15 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_MEET_EVENT_DEFAULTS,
+  INDIANA_INDOOR_TRACK_DEFAULTS,
+  INDIANA_OUTDOOR_TRACK_DEFAULTS,
+  INDIANA_XC_DEFAULTS,
   canCoachEditEvent,
   copyMeetRegistrations,
   generateEventIcs,
   generateMeetRegistrationMatrixCsv,
   generateMeetReportCsv,
+  getDefaultEventsForMeetType,
   getEventDisciplines,
   isAthletePrimaryEvent,
   isHeadOrFullAccessCoach,
   partitionEventsByArchive,
+  resolveEventMeetType,
+  resolveMeetEventDefaults,
   resolveMeetRegistrationEvents,
+  sanitizeMeetEventDefaults,
 } from './meets';
 import { SPRINT_HURDLE_BAND_PRESETS } from '../lib/disciplines';
 import { DEFAULT_TRAINING_BANDS } from '../lib/teamSettings';
@@ -292,5 +300,111 @@ describe('meets engine', () => {
       delimiter: '\t',
     });
     expect(tsv.split('\n')[1]).toBe('Liam Gallagher\tBlue\tM\tX\t\tX\t2\tAttending');
+  });
+
+  it('provides Indiana IHSAA / HSR standard defaults per meet type', () => {
+    expect([...INDIANA_XC_DEFAULTS]).toEqual(['Varsity', 'JV']);
+    expect(INDIANA_INDOOR_TRACK_DEFAULTS).toEqual([
+      '60m',
+      '60mH',
+      '3200m',
+      '4x200m',
+      '4x400m',
+      '4x800m',
+      'DMR',
+      'High Jump',
+      'Long Jump',
+      'Pole Vault',
+      'Shot Put',
+    ]);
+    expect(INDIANA_OUTDOOR_TRACK_DEFAULTS).toEqual([
+      '100m',
+      '200m',
+      '400m',
+      '800m',
+      '1600m',
+      '3200m',
+      '100mH',
+      '110mH',
+      '300mH',
+      '4x100m',
+      '4x400m',
+      '4x800m',
+      'High Jump',
+      'Long Jump',
+      'Pole Vault',
+      'Shot Put',
+      'Discus',
+    ]);
+    expect(DEFAULT_MEET_EVENT_DEFAULTS.xc).toEqual(['Varsity', 'JV']);
+  });
+
+  it('infers MeetType cleanly from explicit type, legacy isIndoor flag, or XC markers', () => {
+    expect(resolveEventMeetType({ meetType: 'xc', isIndoor: false, eventsOffered: ['100m'] })).toBe('xc');
+    expect(resolveEventMeetType({ isIndoor: true, eventsOffered: [] })).toBe('indoor_track');
+    expect(resolveEventMeetType({ isIndoor: false, eventsOffered: ['Varsity', 'JV'] })).toBe('xc');
+    expect(
+      resolveEventMeetType({ isIndoor: false, title: 'Cathedral XC Invitational', eventsOffered: [] })
+    ).toBe('xc');
+    expect(
+      resolveEventMeetType({ isIndoor: false, eventsOffered: ['100m', '1600m'], title: 'Dual' })
+    ).toBe('outdoor_track');
+  });
+
+  it('sanitizes and resolves tenant-customized meet event defaults', () => {
+    expect(sanitizeMeetEventDefaults(null)).toBeUndefined();
+    const sanitized = sanitizeMeetEventDefaults({
+      xc: [' Varsity ', 'JV', 'Varsity', ''],
+      indoor_track: ['60m', '3200m', '60m'],
+    });
+    expect(sanitized).toEqual({
+      xc: ['Varsity', 'JV'],
+      indoor_track: ['60m', '3200m'],
+      outdoor_track: [...INDIANA_OUTDOOR_TRACK_DEFAULTS],
+    });
+    const resolved = resolveMeetEventDefaults({ meetEventDefaults: sanitized });
+    expect(getDefaultEventsForMeetType('indoor_track', resolved)).toEqual(['60m', '3200m']);
+    expect(getDefaultEventsForMeetType('xc', resolved)).toEqual(['Varsity', 'JV']);
+  });
+
+  it('allows Distance coach to edit XC Varsity/JV while restricting field events to Head Coach', () => {
+    const enabled: DisciplineId[] = ['sprints', 'hurdles', 'mid_distance', 'distance'];
+    const headCoach: Coach = {
+      id: 'C-HEAD',
+      firstName: 'Mark',
+      lastName: 'Saunders',
+      displayName: 'Mark Saunders',
+      roleTitle: 'Head Coach',
+      isActive: true,
+      disciplines: ['distance'],
+    };
+    const distanceCoach: Coach = {
+      id: 'C-DIST',
+      firstName: 'Alex',
+      lastName: 'Reed',
+      displayName: 'Alex Reed',
+      roleTitle: 'Distance Coach',
+      isActive: true,
+      disciplines: ['distance'],
+    };
+
+    expect(canCoachEditEvent('Varsity', distanceCoach, enabled)).toBe(true);
+    expect(canCoachEditEvent('JV', distanceCoach, enabled)).toBe(true);
+    expect(canCoachEditEvent('High Jump', distanceCoach, enabled)).toBe(false);
+    expect(canCoachEditEvent('High Jump', headCoach, enabled)).toBe(true);
+  });
+
+  it('resolves empty eventsOffered from meetType and custom meetEventDefaults', () => {
+    const emptyXcMeet: TeamEvent = {
+      ...sampleEvent,
+      id: 'EVT-XC',
+      meetType: 'xc',
+      isIndoor: false,
+      eventsOffered: [],
+    };
+    const cols = resolveMeetRegistrationEvents(emptyXcMeet, ['100m', '200m', '1600m'], [], true, {
+      xc: ['Varsity', 'JV'],
+    });
+    expect(cols).toEqual(['Varsity', 'JV']);
   });
 });

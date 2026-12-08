@@ -3,6 +3,7 @@ import {
   ArrowDown,
   ArrowUp,
   Bell,
+  CalendarPlus,
   Check,
   Edit3,
   Image as ImageIcon,
@@ -27,6 +28,8 @@ import {
 import type {
   Athlete,
   DisciplineId,
+  MeetEventDefaults,
+  MeetType,
   Routine,
   Season,
   TeamSettings,
@@ -52,6 +55,12 @@ import {
   getEnabledDisciplines,
   needsSprintHurdleDefaults,
 } from '../lib/disciplines';
+import {
+  DEFAULT_MEET_EVENT_DEFAULTS,
+  MEET_EVENT_CATALOG,
+  getDefaultEventsForMeetType,
+  resolveMeetEventDefaults,
+} from '../engine/meets';
 import {
   ADULT_COHORT_PRESETS,
   ALLOWED_LOGO_ICONS,
@@ -132,6 +141,15 @@ function cloneSettings(s: TeamSettings): TeamSettings {
     trainingBands: s.trainingBands.map((b) => ({ ...b })),
     ...(s.enabledDisciplines ? { enabledDisciplines: [...s.enabledDisciplines] } : {}),
     ...(s.enabledEvents ? { enabledEvents: [...s.enabledEvents] } : {}),
+    ...(s.meetEventDefaults
+      ? {
+          meetEventDefaults: {
+            xc: [...s.meetEventDefaults.xc],
+            indoor_track: [...s.meetEventDefaults.indoor_track],
+            outdoor_track: [...s.meetEventDefaults.outdoor_track],
+          },
+        }
+      : {}),
     ...(s.workoutTypes
       ? { workoutTypes: s.workoutTypes.map((wt) => ({ ...wt, disciplines: [...wt.disciplines] })) }
       : {}),
@@ -186,6 +204,8 @@ export function SettingsView({
     useState<WorkoutInputTemplate>('reps_sets');
   const [newWorkoutIntensity, setNewWorkoutIntensity] = useState('90');
   const [newWorkoutDisciplines, setNewWorkoutDisciplines] = useState<DisciplineId[]>([]);
+  const [activeMeetDefaultType, setActiveMeetDefaultType] = useState<MeetType>('outdoor_track');
+  const [newMeetDefaultEvent, setNewMeetDefaultEvent] = useState('');
   const [easyStepInput, setEasyStepInput] = useState<string>(() => {
     const s = getUniformBandStep(settings.trainingBands, false);
     return s != null ? String(s) : '';
@@ -1539,6 +1559,154 @@ export function SettingsView({
               </div>
             </section>
 
+            {(() => {
+              const resolvedMeetDefaults: MeetEventDefaults = resolveMeetEventDefaults(draft);
+              const activeDefaultsList = getDefaultEventsForMeetType(
+                activeMeetDefaultType,
+                resolvedMeetDefaults
+              );
+              const catalogEvents = Array.from(
+                new Set([
+                  ...MEET_EVENT_CATALOG[activeMeetDefaultType],
+                  ...activeDefaultsList,
+                ])
+              );
+              const setMeetDefaultList = (nextList: string[]) => {
+                setDraft((prev) => {
+                  const base = resolveMeetEventDefaults(prev);
+                  return {
+                    ...prev,
+                    meetEventDefaults: {
+                      ...base,
+                      [activeMeetDefaultType]: nextList,
+                    },
+                  };
+                });
+              };
+              const toggleMeetDefaultEvent = (evtName: string) => {
+                if (activeDefaultsList.includes(evtName)) {
+                  setMeetDefaultList(activeDefaultsList.filter((e) => e !== evtName));
+                } else {
+                  setMeetDefaultList([...activeDefaultsList, evtName]);
+                }
+              };
+              const addCustomMeetDefaultEvent = () => {
+                const clean = newMeetDefaultEvent.trim();
+                if (!clean) return;
+                if (!activeDefaultsList.includes(clean)) {
+                  setMeetDefaultList([...activeDefaultsList, clean]);
+                }
+                setNewMeetDefaultEvent('');
+              };
+              const meetTabs: { id: MeetType; label: string }[] = [
+                { id: 'outdoor_track', label: 'Outdoor Track (IHSAA)' },
+                { id: 'indoor_track', label: 'Indoor Track (HSR)' },
+                { id: 'xc', label: 'XC Meet' },
+              ];
+
+              return (
+                <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3.5">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-bold uppercase tracking-wide text-[var(--text-secondary)] flex items-center gap-1.5">
+                        <CalendarPlus className="w-4 h-4 text-[var(--brand-accent)]" />
+                        Meet Type Default Events (Indiana Standards)
+                      </h3>
+                      <p className="text-xs text-[var(--text-muted)]">
+                        Customize the default events pre-filled when coaches create an Outdoor Track,
+                        Indoor Track, or XC Meet. Coaches can still add/remove events per meet.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setMeetDefaultList([...DEFAULT_MEET_EVENT_DEFAULTS[activeMeetDefaultType]])
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-[11px] font-semibold"
+                    >
+                      <RotateCcw className="w-3 h-3" /> Reset to Indiana Defaults
+                    </button>
+                  </div>
+
+                  <div className="inline-flex flex-wrap rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-1 gap-1">
+                    {meetTabs.map((tab) => {
+                      const count = getDefaultEventsForMeetType(
+                        tab.id,
+                        resolvedMeetDefaults
+                      ).length;
+                      const active = activeMeetDefaultType === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setActiveMeetDefaultType(tab.id)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                            active
+                              ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
+                              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          {tab.label} ({count})
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="space-y-2">
+                    <span className="block text-[11px] font-bold uppercase tracking-wide text-[var(--text-muted)]">
+                      Click to toggle default events ({activeDefaultsList.length} selected)
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {catalogEvents.map((evt) => {
+                        const active = activeDefaultsList.includes(evt);
+                        return (
+                          <button
+                            key={evt}
+                            type="button"
+                            onClick={() => toggleMeetDefaultEvent(evt)}
+                            className={`px-2.5 py-1 rounded-full text-xs font-semibold border transition ${
+                              active
+                                ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-[var(--brand-primary)]'
+                                : 'bg-[var(--bg-input)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--brand-accent)]'
+                            }`}
+                          >
+                            {evt}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <input
+                      type="text"
+                      value={newMeetDefaultEvent}
+                      onChange={(e) => setNewMeetDefaultEvent(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          addCustomMeetDefaultEvent();
+                        }
+                      }}
+                      placeholder={
+                        activeMeetDefaultType === 'xc'
+                          ? 'Add custom XC race (e.g. Freshman/Soph)...'
+                          : 'Add custom event (e.g. SMR, Triple Jump)...'
+                      }
+                      className="flex-1 min-w-[200px] px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={addCustomMeetDefaultEvent}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold"
+                    >
+                      <Plus className="w-3.5 h-3.5 text-[var(--brand-accent)]" /> Add Event
+                    </button>
+                  </div>
+                </section>
+              );
+            })()}
+
             {showSprintSetupCard && (
               <section className="rounded-2xl border-2 border-[var(--brand-accent)]/60 bg-[var(--gold-soft)] p-4 flex flex-wrap items-center justify-between gap-3">
                 <div className="space-y-0.5 min-w-0 flex-1">
@@ -1573,7 +1741,8 @@ export function SettingsView({
                     Workout Types ({draftWorkoutTypes.filter((w) => w.enabled).length} active)
                   </h3>
                   <p className="text-xs text-[var(--text-muted)]">
-                    Check, edit, reorder, or add workout types that appear in Weekly Planner dropdowns.
+                    CalendarPlus,
+  Check, edit, reorder, or add workout types that appear in Weekly Planner dropdowns.
                   </p>
                 </div>
                 <button

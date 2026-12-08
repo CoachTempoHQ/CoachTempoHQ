@@ -3,14 +3,89 @@ import type {
   Coach,
   DisciplineId,
   EventRsvp,
+  MeetEventDefaults,
+  MeetType,
   TeamEvent,
+  TeamSettings,
   TrainingBand,
 } from '../types/domain';
 import { ALL_DISCIPLINES, getAthleteDisciplines } from '../lib/disciplines';
 
-export const INDOOR_TRACK_EVENTS = ['3200m', '1600m', '800m', '4x800m', 'DMR'] as const;
-export const OUTDOOR_TRACK_EVENTS = ['3200m', '1600m', '800m', '4x800m'] as const;
-export const XC_MEET_EVENTS = ['Varsity 5K', 'JV 5K', 'Freshman/Soph 5K'] as const;
+export const INDIANA_XC_DEFAULTS = ['Varsity', 'JV'] as const;
+export const INDIANA_INDOOR_TRACK_DEFAULTS = [
+  '60m',
+  '60mH',
+  '3200m',
+  '4x200m',
+  '4x400m',
+  '4x800m',
+  'DMR',
+  'High Jump',
+  'Long Jump',
+  'Pole Vault',
+  'Shot Put',
+] as const;
+export const INDIANA_OUTDOOR_TRACK_DEFAULTS = [
+  '100m',
+  '200m',
+  '400m',
+  '800m',
+  '1600m',
+  '3200m',
+  '100mH',
+  '110mH',
+  '300mH',
+  '4x100m',
+  '4x400m',
+  '4x800m',
+  'High Jump',
+  'Long Jump',
+  'Pole Vault',
+  'Shot Put',
+  'Discus',
+] as const;
+
+export const INDOOR_TRACK_EVENTS = INDIANA_INDOOR_TRACK_DEFAULTS;
+export const OUTDOOR_TRACK_EVENTS = INDIANA_OUTDOOR_TRACK_DEFAULTS;
+export const XC_MEET_EVENTS = INDIANA_XC_DEFAULTS;
+
+export const DEFAULT_MEET_EVENT_DEFAULTS: MeetEventDefaults = {
+  xc: [...INDIANA_XC_DEFAULTS],
+  indoor_track: [...INDIANA_INDOOR_TRACK_DEFAULTS],
+  outdoor_track: [...INDIANA_OUTDOOR_TRACK_DEFAULTS],
+};
+
+export const MEET_TYPE_LABELS: Record<MeetType, string> = {
+  outdoor_track: 'Outdoor Track',
+  indoor_track: 'Indoor Track',
+  xc: 'XC Meet',
+};
+
+export const MEET_EVENT_CATALOG: Record<MeetType, readonly string[]> = {
+  xc: ['Varsity', 'JV'],
+  indoor_track: [
+    ...INDIANA_INDOOR_TRACK_DEFAULTS,
+    '200m',
+    '400m',
+    '800m',
+    '1600m',
+    '1 Mile',
+    '4x100m',
+    'SMR',
+    'Weight Throw',
+    'Triple Jump',
+  ],
+  outdoor_track: [
+    ...INDIANA_OUTDOOR_TRACK_DEFAULTS,
+    '1 Mile',
+    '400mH',
+    '4x200m',
+    'DMR',
+    'SMR',
+    'Triple Jump',
+    '3000m',
+  ],
+};
 
 function escapeIcsText(val: string): string {
   return val
@@ -130,6 +205,10 @@ const EVENT_DISCIPLINE_OVERRIDES: Record<string, DisciplineId[]> = {
   '5000m': ['distance'],
   '5k': ['distance'],
   '10k': ['distance'],
+  varsity: ['distance'],
+  jv: ['distance'],
+  'freshman/soph': ['distance'],
+  'open 5k': ['distance'],
   'varsity 5k': ['distance'],
   'jv 5k': ['distance'],
   'freshman/soph 5k': ['distance'],
@@ -206,12 +285,103 @@ export function canCoachEditEvent(
 ): boolean {
   if (isHeadOrFullAccessCoach(coach, enabledDisciplines, isAdmin)) return true;
   const eventDisciplines = getEventDisciplines(eventName);
-  if (eventDisciplines.length === 0) return true;
+  if (eventDisciplines.length === 0) return false;
   const editable = new Set(getCoachEditableDisciplines(coach, enabledDisciplines, isAdmin));
   return eventDisciplines.some((d) => editable.has(d));
 }
 
-/** True when the event belongs to the athlete's predominantly assigned discipline area. */
+const VALID_MEET_TYPES = new Set<MeetType>(['outdoor_track', 'indoor_track', 'xc']);
+const XC_EVENT_MARKER_SET = new Set([
+  'varsity',
+  'jv',
+  'varsity 5k',
+  'jv 5k',
+  '5k',
+  'freshman/soph 5k',
+]);
+const TRACK_ONLY_EVENT_MARKER =
+  /\b(60m|100m|200m|400m|800m|1600m|3200m|60mh|100mh|110mh|300mh|400mh|4x100|4x200|4x400|4x800|dmr|smr|hurdle|jump|vault|shot|discus|throw)\b/i;
+
+/** Infer or return the explicit MeetType for any TeamEvent (legacy-safe). */
+export function resolveEventMeetType(
+  event: Partial<Pick<TeamEvent, 'meetType' | 'isIndoor' | 'eventsOffered' | 'title'>> | null | undefined
+): MeetType {
+  if (event?.meetType && VALID_MEET_TYPES.has(event.meetType)) {
+    return event.meetType;
+  }
+  if (event?.isIndoor) return 'indoor_track';
+  const offered = (event?.eventsOffered ?? []).map((e) => e.trim()).filter(Boolean);
+  const hasTrackMarker = offered.some((e) => TRACK_ONLY_EVENT_MARKER.test(e));
+  const hasXcMarker = offered.some((e) => XC_EVENT_MARKER_SET.has(e.toLowerCase()));
+  if ((hasXcMarker && !hasTrackMarker) || /\bxc\b|cross country/i.test(event?.title ?? '')) {
+    return 'xc';
+  }
+  return 'outdoor_track';
+}
+
+export function getMeetTypeLabel(meetType: MeetType): string {
+  return MEET_TYPE_LABELS[meetType];
+}
+
+function sanitizeEventList(raw: unknown, fallback: readonly string[]): string[] {
+  if (!Array.isArray(raw)) return [...fallback];
+  const seen = new Set<string>();
+  const cleaned: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    cleaned.push(trimmed);
+  }
+  return cleaned;
+}
+
+/** Sanitize tenant-customizable meet defaults; returns undefined when unset. */
+export function sanitizeMeetEventDefaults(raw: unknown): MeetEventDefaults | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const record = raw as Record<string, unknown>;
+  return {
+    xc: sanitizeEventList(record.xc, DEFAULT_MEET_EVENT_DEFAULTS.xc),
+    indoor_track: sanitizeEventList(record.indoor_track, DEFAULT_MEET_EVENT_DEFAULTS.indoor_track),
+    outdoor_track: sanitizeEventList(record.outdoor_track, DEFAULT_MEET_EVENT_DEFAULTS.outdoor_track),
+  };
+}
+
+/** Resolve full MeetEventDefaults object with Indiana fallbacks per meet type. */
+export function resolveMeetEventDefaults(
+  settings?: Pick<TeamSettings, 'meetEventDefaults'> | null
+): MeetEventDefaults {
+  const custom = settings?.meetEventDefaults;
+  return {
+    xc:
+      custom?.xc && Array.isArray(custom.xc)
+        ? [...custom.xc]
+        : [...DEFAULT_MEET_EVENT_DEFAULTS.xc],
+    indoor_track:
+      custom?.indoor_track && Array.isArray(custom.indoor_track)
+        ? [...custom.indoor_track]
+        : [...DEFAULT_MEET_EVENT_DEFAULTS.indoor_track],
+    outdoor_track:
+      custom?.outdoor_track && Array.isArray(custom.outdoor_track)
+        ? [...custom.outdoor_track]
+        : [...DEFAULT_MEET_EVENT_DEFAULTS.outdoor_track],
+  };
+}
+
+/** Return the ordered default events list for a specific MeetType. */
+export function getDefaultEventsForMeetType(
+  meetType: MeetType,
+  defaults?: Partial<MeetEventDefaults> | null
+): string[] {
+  const list = defaults?.[meetType];
+  if (Array.isArray(list)) {
+    return [...list];
+  }
+  return [...DEFAULT_MEET_EVENT_DEFAULTS[meetType]];
+}
+
+/** True when the athlete belongs to the event's primary discipline area. */
 export function isAthletePrimaryEvent(
   athlete: Pick<Athlete, 'trainingGroup' | 'disciplines'>,
   eventName: string,
@@ -228,7 +398,8 @@ export function resolveMeetRegistrationEvents(
   event: TeamEvent | null | undefined,
   enabledEvents: string[] = [],
   existingRsvps: EventRsvp[] = [],
-  includeAllEnabled = false
+  includeAllEnabled = false,
+  meetEventDefaults?: Partial<MeetEventDefaults> | null
 ): string[] {
   const seen = new Set<string>();
   const ordered: string[] = [];
@@ -239,16 +410,20 @@ export function resolveMeetRegistrationEvents(
     ordered.push(clean);
   };
 
+  const meetType = event ? resolveEventMeetType(event) : 'outdoor_track';
+
   if (event?.eventsOffered && event.eventsOffered.length > 0) {
     event.eventsOffered.forEach(push);
-    if (includeAllEnabled) {
+    if (includeAllEnabled && meetType !== 'xc') {
+      enabledEvents.forEach(push);
+    }
+  } else if (event) {
+    getDefaultEventsForMeetType(meetType, meetEventDefaults).forEach(push);
+    if (includeAllEnabled && meetType !== 'xc') {
       enabledEvents.forEach(push);
     }
   } else if (enabledEvents.length > 0) {
     enabledEvents.forEach(push);
-  } else if (event) {
-    const defaults = event.isIndoor ? INDOOR_TRACK_EVENTS : OUTDOOR_TRACK_EVENTS;
-    defaults.forEach(push);
   }
 
   for (const rsvp of existingRsvps) {

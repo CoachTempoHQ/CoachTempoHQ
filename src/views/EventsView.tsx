@@ -24,7 +24,9 @@ import type {
 import {
   generateEventIcs,
   generateMeetReportCsv,
+  getMeetTypeLabel,
   partitionEventsByArchive,
+  resolveEventMeetType,
 } from '../engine/meets';
 import { getBandDisplayName, getBandPillProps } from '../lib/groupColors';
 import { DEFAULT_TRAINING_BANDS } from '../lib/teamSettings';
@@ -202,7 +204,11 @@ export function EventsView({
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-[var(--brand-primary)] text-[var(--brand-accent)]">
-                        {isAdult ? evt.raceDistance || 'Goal Race' : `${evt.eventType}${evt.isIndoor ? ' • Indoor' : ''}`}
+                        {isAdult
+                          ? evt.raceDistance || 'Goal Race'
+                          : evt.eventType === 'Meet'
+                            ? `${evt.eventType} • ${getMeetTypeLabel(resolveEventMeetType(evt))}`
+                            : evt.eventType}
                       </span>
                       {isAdult && evt.goalTime && (
                         <span className="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-[var(--gold-soft)] text-[var(--brand-primary)] dark:text-[var(--brand-accent)] tabular-nums">
