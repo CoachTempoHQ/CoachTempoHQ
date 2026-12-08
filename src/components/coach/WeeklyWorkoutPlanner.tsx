@@ -139,6 +139,13 @@ export function WeeklyWorkoutPlanner({
           })),
     [workoutTypes]
   );
+  const scopedWorkoutTypes = useMemo<TenantWorkoutType[]>(() => {
+    if (!scopedDisciplines || scopedDisciplines.length === 0) return activeWorkoutTypes;
+    const filtered = activeWorkoutTypes.filter((wt) =>
+      wt.disciplines.some((d) => scopedDisciplines.includes(d))
+    );
+    return filtered.length > 0 ? filtered : activeWorkoutTypes;
+  }, [activeWorkoutTypes, scopedDisciplines]);
   const easyStep = useMemo(() => getUniformBandStep(trainingBands, false), [trainingBands]);
   const longStep = useMemo(() => getUniformBandStep(trainingBands, true), [trainingBands]);
   const weekOptions = useMemo(
@@ -646,7 +653,7 @@ export function WeeklyWorkoutPlanner({
                         {(() => {
                           const catLabels = Array.from(
                             new Set([
-                              ...activeWorkoutTypes.map((wt) => wt.label),
+                              ...scopedWorkoutTypes.map((wt) => wt.label),
                               w.workoutCategory,
                             ])
                           );
@@ -813,7 +820,7 @@ export function WeeklyWorkoutPlanner({
                               enabledEvents && enabledEvents.length > 0 ? enabledEvents : undefined
                             }
                             workoutTypes={workoutTypes}
-                            availableCategories={activeWorkoutTypes}
+                            availableCategories={scopedWorkoutTypes}
                             overrideCategory={rx?.workoutCategory ?? null}
                             bandDiscipline={
                               isPrimaryBand
@@ -966,7 +973,7 @@ export function WeeklyWorkoutPlanner({
         day={activeDrawerDay}
         routines={routines}
         trainingBands={trainingBands}
-        workoutTypes={activeWorkoutTypes}
+        workoutTypes={scopedWorkoutTypes}
         scopedDisciplines={scopedDisciplines}
         practiceLocations={practiceLocations}
         practiceTimes={practiceTimes}

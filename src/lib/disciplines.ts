@@ -365,6 +365,15 @@ export function resolveWorkoutTemplate(
   workoutTypes?: TenantWorkoutType[]
 ): WorkoutInputTemplate {
   const canonical = normalizeWorkoutCategory(category);
+  const rawNorm = (category ?? '').trim().toLowerCase();
+  const canonNorm = canonical.trim().toLowerCase();
+
+  const customMatch = workoutTypes?.find((wt) => {
+    const labelNorm = wt.label.trim().toLowerCase();
+    return labelNorm === rawNorm || labelNorm === canonNorm;
+  });
+  if (customMatch) return customMatch.template;
+
   if (canonical === 'Off') return 'off';
   if (canonical === 'Race / Meet') return 'race';
   if (canonical === 'Recovery / XT') return 'recovery';
@@ -378,14 +387,8 @@ export function resolveWorkoutTemplate(
     return 'reps_sets';
   }
 
-  const normalized = canonical.trim().toLowerCase();
-  const customMatch = workoutTypes?.find(
-    (wt) => wt.label.trim().toLowerCase() === normalized
-  );
-  if (customMatch) return customMatch.template;
-
   const builtInMatch = DEFAULT_WORKOUT_TYPES.find(
-    (wt) => wt.label.trim().toLowerCase() === normalized
+    (wt) => wt.label.trim().toLowerCase() === canonNorm
   );
   if (builtInMatch) return builtInMatch.template;
 
