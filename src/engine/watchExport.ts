@@ -8,7 +8,6 @@ import type {
 } from '../types/domain';
 import {
   type BandOrderInput,
-  getAutoStridesForWeek,
   resolveGroupPrescription,
 } from './schedule';
 import { deriveRoadRaceTimesAndPaces, formatSeconds } from './vdot';
@@ -403,7 +402,7 @@ export function buildWatchStepsForCathedralWorkout(
       );
     }
 
-    const strides = workout.stridesRx || getAutoStridesForWeek(workout.weekNum, workout.workoutCategory);
+    const strides = workout.stridesRx.trim();
     const strideSpec = strides.match(/(\d+)\s*x\s*(\d+)\s*(?:s|sec|seconds)/i);
     if (strideSpec) {
       nodes.push({

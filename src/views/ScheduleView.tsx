@@ -30,7 +30,6 @@ import {
   POSTSEASON_GROUPS,
   computeNextGoalRaceCountdown,
   computeSeasonPhase,
-  getAutoStridesForWeek,
   resolveGroupPrescription,
 } from '../engine/schedule';
 import { INDIVIDUAL_RX_KEY, resolveAdultWorkoutPrescription } from '../engine/adultPlanner';
@@ -317,8 +316,7 @@ export function ScheduleView({
               { ...w, workoutCategory: effectiveCategory, primaryPaceZone: dayDetails.primaryPaceZone },
               vdotEntry
             );
-            const strides =
-              dayDetails.stridesRx || getAutoStridesForWeek(w.weekNum, effectiveCategory);
+            const strides = dayDetails.stridesRx.trim();
             const flowBlocks = resolvePracticeFlow({
               routines: dayDetails.routines,
               practiceFlow: dayDetails.practiceFlow,

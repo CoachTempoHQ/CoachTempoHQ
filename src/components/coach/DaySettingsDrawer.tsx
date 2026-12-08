@@ -131,9 +131,11 @@ export function DaySettingsDrawer({
 
   const showRepDistanceField =
     w.workoutCategory === 'Intervals' || w.workoutCategory === 'Race / Meet';
-  const autoStrides = getAutoStridesForWeek(w.weekNum, w.workoutCategory);
-  const showStridesSection = Boolean(autoStrides) || Boolean(w.stridesRx);
-  const strideParsed = parseStrideSpec(w.stridesRx || autoStrides);
+  const suggestedStrides =
+    getAutoStridesForWeek(w.weekNum, 'Easy / Base Run') || '4 x 20 seconds at 5k effort';
+  const hasStrides = Boolean(w.stridesRx.trim());
+  const showStridesSection = w.workoutCategory !== 'Off' || hasStrides;
+  const strideParsed = parseStrideSpec(w.stridesRx || suggestedStrides);
 
   const getStepTimeUnit = (stepId: string, durationSec: number): 'min' | 'sec' => {
     const overridden = stepTimeUnitOverride[stepId];
@@ -393,7 +395,7 @@ export function DaySettingsDrawer({
             )}
           </div>
 
-          {/* Numeric Strides Override (only shown on Easy / Long / Premeet / Progression / PPM) */}
+          {/* Opt-in Strides Control */}
           {showStridesSection && (
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-3 space-y-2">
               <div className="flex items-center justify-between gap-2">
@@ -403,33 +405,37 @@ export function DaySettingsDrawer({
                     type="button"
                     onClick={() => patchWorkout({ stridesRx: '' })}
                     className={`px-2.5 py-1 ${
-                      !w.stridesRx
+                      !hasStrides
                         ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
                         : 'bg-[var(--bg-card)] text-[var(--text-secondary)]'
                     }`}
                   >
-                    Auto (Wk {w.weekNum})
+                    None
                   </button>
                   <button
                     type="button"
-                    onClick={() =>
-                      patchWorkout({
-                        stridesRx: `${strideParsed.reps} x ${strideParsed.seconds} seconds at ${strideParsed.effort}`,
-                      })
-                    }
+                    onClick={() => {
+                      if (!hasStrides) {
+                        patchWorkout({
+                          stridesRx: `${strideParsed.reps} x ${strideParsed.seconds} seconds at ${strideParsed.effort}`,
+                        });
+                      }
+                    }}
                     className={`px-2.5 py-1 ${
-                      Boolean(w.stridesRx)
+                      hasStrides
                         ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
                         : 'bg-[var(--bg-card)] text-[var(--text-secondary)]'
                     }`}
                   >
-                    Custom #
+                    Add Strides
                   </button>
                 </div>
               </div>
 
-              {!w.stridesRx ? (
-                <p className="text-xs text-[var(--text-muted)]">{autoStrides}</p>
+              {!hasStrides ? (
+                <p className="text-xs text-[var(--text-muted)]">
+                  No strides scheduled. Click &ldquo;Add Strides&rdquo; to include them for this day.
+                </p>
               ) : (
                 <div className="flex flex-wrap items-center gap-1.5 text-xs">
                   <input
@@ -486,7 +492,7 @@ export function DaySettingsDrawer({
             routines={w.routines}
             practiceFlow={w.practiceFlow}
             hasWorkout={w.workoutCategory !== 'Off'}
-            hasStrides={Boolean(autoStrides || w.stridesRx)}
+            hasStrides={hasStrides}
             availableRoutines={routines}
             scopedDisciplines={scopedDisciplines}
             onChange={({ routines: nextRoutines, practiceFlow: nextFlow }) =>

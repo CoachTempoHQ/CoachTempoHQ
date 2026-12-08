@@ -65,13 +65,23 @@ describe('Watch export engine (.fit & Intervals.icu)', () => {
     expect(sig).toBe('.FIT');
   });
 
-  it('compiles Easy + Strides into Intervals.icu DSL with VDOT pace targets', () => {
+  it('compiles Easy + Strides into Intervals.icu DSL with VDOT pace targets, and omits strides when empty', () => {
     const vdot52 = getVdotEntry(52, VDOT_TABLE);
     const dsl = compileCathedralWorkoutToIntervalsDsl(EASY_STRIDES_WORKOUT, 'Blue', vdot52);
     expect(dsl).toContain('40m');
     expect(dsl).toContain('7:42-8:41/mi Pace');
     expect(dsl).toContain('Strides 4x');
     expect(dsl).toContain('20s');
+
+    const easyNoStrides: Workout = {
+      ...EASY_STRIDES_WORKOUT,
+      id: 'W-EASY-NO-STRIDES',
+      stridesRx: '',
+    };
+    expect(buildWatchStepsForCathedralWorkout(easyNoStrides, 'Blue', vdot52)).toHaveLength(1);
+    expect(compileCathedralWorkoutToIntervalsDsl(easyNoStrides, 'Blue', vdot52)).not.toContain(
+      'Strides'
+    );
   });
 
   it('compiles structured Tempo and Fartlek fields directly into Watch steps', () => {
