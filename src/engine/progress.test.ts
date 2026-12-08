@@ -198,4 +198,65 @@ describe('Progress analytics engine', () => {
     expect(sprintStats.careerMeters).toBe(1700);
     expect(sprintStats.highIntensityPct).toBe(58);
   });
+
+  it('normalizes hurdle variants (100mH/110mH/300mH/400mH vs H) into unified distance PRs', () => {
+    const results: RaceResult[] = [
+      {
+        id: 'HR-1',
+        raceDate: '2026-04-02',
+        seasonId: 'S1',
+        meetName: 'Dual Meet',
+        distance: '110mH',
+        athleteId: 'ATH-1',
+        formattedTime: '15.42',
+        timeSeconds: 15.42,
+        calculatedVdot: null,
+        teamPlace: 1,
+        isPr: true,
+        isSb: true,
+        countForVdot: false,
+        notes: '',
+      },
+      {
+        id: 'HR-2',
+        raceDate: '2026-04-16',
+        seasonId: 'S1',
+        meetName: 'City Meet',
+        distance: '110H',
+        athleteId: 'ATH-1',
+        formattedTime: '15.10',
+        timeSeconds: 15.1,
+        calculatedVdot: null,
+        teamPlace: 1,
+        isPr: true,
+        isSb: true,
+        countForVdot: false,
+        notes: '',
+      },
+      {
+        id: 'HR-3',
+        raceDate: '2026-04-16',
+        seasonId: 'S1',
+        meetName: 'City Meet',
+        distance: '300mH',
+        athleteId: 'ATH-1',
+        formattedTime: '40.85',
+        timeSeconds: 40.85,
+        calculatedVdot: null,
+        teamPlace: 2,
+        isPr: true,
+        isSb: true,
+        countForVdot: false,
+        notes: '',
+      },
+    ];
+
+    const prs = computeCourseAndDistancePrs(results, 'ATH-1');
+    const hurdle110 = prs.find((p) => p.distance === '110H');
+    const hurdle300 = prs.find((p) => p.distance === '300H');
+    expect(hurdle110?.bestTime).toBe('15.10');
+    expect(hurdle110?.meetName).toBe('City Meet');
+    expect(hurdle300?.bestTime).toBe('40.85');
+    expect(prs.filter((p) => p.distance.includes('110'))).toHaveLength(1);
+  });
 });

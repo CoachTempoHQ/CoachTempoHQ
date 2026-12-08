@@ -79,6 +79,7 @@ interface WeeklyWorkoutPlannerProps {
   practiceLocations?: string[];
   practiceTimes?: string[];
   initialWeekNum?: number | null;
+  initialOpenDate?: string | null;
   navNonce?: number;
   onSaveWeekBatch: (workouts: Workout[], label?: string) => void;
   onSaveTemplate: (tpl: PlanTemplate) => void;
@@ -110,6 +111,7 @@ export function WeeklyWorkoutPlanner({
   practiceLocations,
   practiceTimes,
   initialWeekNum,
+  initialOpenDate,
   navNonce,
   onSaveWeekBatch,
   onSaveTemplate,
@@ -156,16 +158,28 @@ export function WeeklyWorkoutPlanner({
   const [selectedCopyKey, setSelectedCopyKey] = useState<string>('');
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [drawerDayIndex, setDrawerDayIndex] = useState<number | null>(null);
+  const [showToolsBar, setShowToolsBar] = useState(false);
   const [showTemplateInput, setShowTemplateInput] = useState(false);
   const [templateName, setTemplateName] = useState('');
   const [showSavedTemplates, setShowSavedTemplates] = useState(false);
+  const pendingOpenDateRef = useRef<string | null>(initialOpenDate ?? null);
 
-  // Sync week selection when jumping directly from ScheduleView ("Plan Week")
+  // Sync week selection and optional target day drawer when jumping from ScheduleView
   useEffect(() => {
-    if (initialWeekNum != null && navNonce != null) {
-      setSelectedWeekNum(initialWeekNum);
+    if (navNonce == null) return;
+    if (initialOpenDate) {
+      pendingOpenDateRef.current = initialOpenDate;
     }
-  }, [initialWeekNum, navNonce]);
+    if (initialWeekNum != null && initialWeekNum !== selectedWeekNum) {
+      setSelectedWeekNum(initialWeekNum);
+    } else if (initialOpenDate) {
+      const idx = draftDays.findIndex((d) => d.date === initialOpenDate);
+      if (idx >= 0) {
+        setDrawerDayIndex(idx);
+        pendingOpenDateRef.current = null;
+      }
+    }
+  }, [initialWeekNum, initialOpenDate, navNonce, selectedWeekNum, draftDays]);
 
   const activeWeekMeta = useMemo(
     () =>
@@ -200,6 +214,13 @@ export function WeeklyWorkoutPlanner({
     });
     setDraftDays(nextDraft);
     setIsDirty(false);
+    if (pendingOpenDateRef.current) {
+      const matchIdx = nextDraft.findIndex((d) => d.date === pendingOpenDateRef.current);
+      setDrawerDayIndex(matchIdx >= 0 ? matchIdx : null);
+      pendingOpenDateRef.current = null;
+    } else if (weekChanged) {
+      setDrawerDayIndex(null);
+    }
     if (weekChanged) {
       setStatusNotice(null);
     }
@@ -368,32 +389,31 @@ export function WeeklyWorkoutPlanner({
               )}
             </div>
             <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-              Easy Runs auto-level <strong className="font-semibold">-3 min</strong> &amp; Long Runs{' '}
-              <strong className="font-semibold">-5 min</strong> from {leaderName} downward. Edit any
-              cell to override individually.
+              Easy &amp; Long Runs auto-level{' '}
+              {easyStep != null && longStep != null ? (
+                <>
+                  <strong className="font-semibold">-{easyStep} min easy</strong> &amp;{' '}
+                  <strong className="font-semibold">-{longStep} min long</strong> per band
+                </>
+              ) : (
+                'using your Settings band cutdowns'
+              )}{' '}
+              from {leaderName} downward; sprint/hurdle bands stay independent.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setShowPostseason((v) => !v)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
-                showPostseason
-                  ? 'bg-indigo-600 text-white border-indigo-600'
-                  : 'bg-[var(--bg-input)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
+              onClick={() => setShowToolsBar((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition ${
+                showToolsBar || showPostseason || showTemplateInput
+                  ? 'bg-[var(--gold-soft)] text-[var(--brand-primary)] dark:text-[var(--brand-accent)] border-[var(--brand-accent)]/50'
+                  : 'bg-[var(--bg-input)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--brand-accent)]'
               }`}
             >
-              Postseason (Varsity / JV)
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowTemplateInput((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-semibold"
-            >
-              <BookmarkPlus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
-              Save Template
+              <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+              Tools
             </button>
 
             <button
@@ -411,51 +431,53 @@ export function WeeklyWorkoutPlanner({
           </div>
         </div>
 
-        {/* Week Selector + Copy from Week X */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 pt-2 border-t border-[var(--border-subtle)]">
-          <div className="lg:col-span-6 flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => handleSelectWeek(Math.max(1, selectedWeekNum - 1))}
-              disabled={selectedWeekNum <= 1}
-              aria-label="Previous week"
-              className="p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] disabled:opacity-40"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
+        {/* Row 2: Week Selector Bar */}
+        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--border-subtle)]">
+          <button
+            type="button"
+            onClick={() => handleSelectWeek(Math.max(1, selectedWeekNum - 1))}
+            disabled={selectedWeekNum <= 1}
+            aria-label="Previous week"
+            className="p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] disabled:opacity-40"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
 
-            <select
-              value={selectedWeekNum}
-              onChange={(e) => handleSelectWeek(Number(e.target.value))}
-              aria-label="Target week"
-              className="flex-1 min-w-[200px] px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-bold"
-            >
-              {weekOptions.map((opt) => (
-                <option key={opt.weekNum} value={opt.weekNum}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+          <select
+            value={selectedWeekNum}
+            onChange={(e) => handleSelectWeek(Number(e.target.value))}
+            aria-label="Target week"
+            className="flex-1 min-w-[200px] sm:max-w-xs px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-bold"
+          >
+            {weekOptions.map((opt) => (
+              <option key={opt.weekNum} value={opt.weekNum}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
 
-            <button
-              type="button"
-              onClick={() => handleSelectWeek(selectedWeekNum + 1)}
-              aria-label="Next week"
-              className="p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)]"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
+          <button
+            type="button"
+            onClick={() => handleSelectWeek(selectedWeekNum + 1)}
+            aria-label="Next week"
+            className="p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)]"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
 
-            <button
-              type="button"
-              onClick={() => handleSelectWeek(defaultCurrentWeek + 1)}
-              className="px-3 py-2 rounded-xl border border-[var(--brand-accent)]/50 bg-[var(--gold-soft)] text-xs font-bold text-[var(--brand-primary)] dark:text-[var(--brand-accent)]"
-            >
-              Plan Next Week (Wk {defaultCurrentWeek + 1})
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => handleSelectWeek(defaultCurrentWeek + 1)}
+            className="px-3 py-2 rounded-xl border border-[var(--brand-accent)]/50 bg-[var(--gold-soft)] text-xs font-bold text-[var(--brand-primary)] dark:text-[var(--brand-accent)]"
+          >
+            Next Wk (Wk {defaultCurrentWeek + 1})
+          </button>
+        </div>
 
-          <div className="lg:col-span-6 flex flex-wrap items-center gap-1.5">
+        {/* Collapsible Tools Strip: Copy Week / Template, Save Template, Postseason */}
+        {(showToolsBar || showTemplateInput) && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-2 pt-2 border-t border-[var(--border-subtle)]">
+            <div className="lg:col-span-7 flex flex-wrap items-center gap-1.5">
             <select
               value={selectedCopyKey}
               onChange={(e) => setSelectedCopyKey(e.target.value)}
@@ -505,7 +527,31 @@ export function WeeklyWorkoutPlanner({
               Load Copy
             </button>
           </div>
-        </div>
+
+            <div className="lg:col-span-5 flex flex-wrap items-center lg:justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowTemplateInput((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-semibold"
+              >
+                <BookmarkPlus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                Save Template
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowPostseason((v) => !v)}
+                className={`px-3 py-2 rounded-xl text-xs font-bold border transition ${
+                  showPostseason
+                    ? 'bg-indigo-600 text-white border-indigo-600'
+                    : 'bg-[var(--bg-input)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
+                }`}
+              >
+                Postseason (Varsity / JV)
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Inline Save-As-Template form */}
         {showTemplateInput && (

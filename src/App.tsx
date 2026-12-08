@@ -3,7 +3,6 @@ import type { Session } from '@supabase/supabase-js';
 import {
   AlertTriangle,
   Ban,
-  BarChart3,
   Calendar,
   CalendarRange,
   CheckCircle2,
@@ -11,12 +10,13 @@ import {
   Eye,
   Flag,
   Gauge,
-  KeyRound,
   RefreshCw,
   Settings as SettingsIcon,
   ShieldAlert,
   ShieldCheck,
   TrendingUp,
+  Trophy,
+  Users,
   WifiOff,
 } from 'lucide-react';
 import { DEMO_PROGRAM_SETTINGS, buildDemoDataset } from './data/demoSeed';
@@ -138,9 +138,6 @@ const SettingsView = lazy(() =>
 );
 const WatchExportModal = lazy(() =>
   import('./components/WatchExportModal').then((m) => ({ default: m.WatchExportModal }))
-);
-const WorkoutEditorModal = lazy(() =>
-  import('./components/WorkoutEditorModal').then((m) => ({ default: m.WorkoutEditorModal }))
 );
 const EventModal = lazy(() =>
   import('./components/EventModal').then((m) => ({ default: m.EventModal }))
@@ -277,10 +274,6 @@ export default function App() {
     workout: Workout;
     group: AnyTrainingGroup;
   } | null>(null);
-  const [workoutEditorState, setWorkoutEditorState] = useState<{
-    open: boolean;
-    workout: Workout | null;
-  }>({ open: false, workout: null });
   const [eventModalState, setEventModalState] = useState<{
     open: boolean;
     event: TeamEvent | null;
@@ -288,9 +281,14 @@ export default function App() {
   const [coachNavIntent, setCoachNavIntent] = useState<{
     subtab: CoachSubtab;
     weekNum?: number | null;
+    openDate?: string;
+    homeView?: 'feed' | 'announcements';
     nonce: number;
   } | null>(null);
-  const [activeCoachSubtab, setActiveCoachSubtab] = useState<CoachSubtab>('watchlist');
+  const [activeCoachSubtab, setActiveCoachSubtab] = useState<CoachSubtab>('home');
+  const [athleteDisciplineFocus, setAthleteDisciplineFocus] = useState<
+    'auto' | 'sprint' | 'distance'
+  >('auto');
   const [showWhatsNew, setShowWhatsNew] = useState<boolean>(
     () => loadSeenReleaseVersion() !== LATEST_RELEASE.version
   );
@@ -762,6 +760,10 @@ export default function App() {
     [programAnnouncements, programAnnouncementReads, activeReadUserId, currentAthlete.trainingGroup, isCoach]
   );
 
+  useEffect(() => {
+    setAthleteDisciplineFocus('auto');
+  }, [currentAthlete.id]);
+
   const handleEnableNotifications = useCallback(async () => {
     const next = await requestNotificationPermission();
     setNotificationStatus(next);
@@ -945,31 +947,6 @@ export default function App() {
     }
 
     showToast(`Acknowledged ${logIds.length} alert${logIds.length === 1 ? '' : 's'}`);
-  };
-
-  const handleSaveWorkout = (saved: Workout) => {
-    const stampedWorkout: Workout = {
-      ...saved,
-      programId: saved.programId ?? activeProgramId,
-    };
-    const exists = dataset.workouts.some((w) => w.id === stampedWorkout.id);
-    const nextWorkouts = exists
-      ? dataset.workouts.map((w) => (w.id === stampedWorkout.id ? stampedWorkout : w))
-      : [...dataset.workouts, stampedWorkout];
-    nextWorkouts.sort((a, b) => a.workoutDate.localeCompare(b.workoutDate));
-
-    const nextDataset: AppDataset = { ...dataset, workouts: nextWorkouts };
-    setDataset(nextDataset);
-    persistLocalBundle(nextDataset);
-    setWorkoutEditorState({ open: false, workout: null });
-
-    if (isSupabaseConfigured && session?.user) {
-      const queue = enqueueSyncOp({ type: 'upsert_workout', payload: stampedWorkout });
-      setPendingOpsCount(queue.length);
-      syncAfterQueue();
-    }
-
-    showToast(exists ? 'Workout updated' : 'Workout created');
   };
 
   const handleApplyWorkoutsBatch = (batch: Workout[], toastLabel?: string) => {
@@ -2050,7 +2027,8 @@ export default function App() {
             onDismiss={(id) => upsertAnnouncementRead(id, true)}
             onEnableNotifications={() => void handleEnableNotifications()}
             onManageAnnouncements={() => {
-              setCoachNavIntent({ subtab: 'announcements', nonce: Date.now() });
+              setActiveCoachSubtab('home');
+              setCoachNavIntent({ subtab: 'home', homeView: 'announcements', nonce: Date.now() });
               setActiveTab('coach');
             }}
           />
@@ -2089,10 +2067,9 @@ export default function App() {
             coachingMode={teamSettings.coachingMode}
             weatherLocationLabel={resolvedWeather.location?.label ?? ''}
             isCoach={isCoach}
-            onAddWorkout={() => setWorkoutEditorState({ open: true, workout: null })}
-            onEditWorkout={(w) => setWorkoutEditorState({ open: true, workout: w })}
-            onOpenWeekPlanner={(weekNum) => {
-              setCoachNavIntent({ subtab: 'templates', weekNum, nonce: Date.now() });
+            onOpenWeekPlanner={(weekNum, openDate) => {
+              setActiveCoachSubtab('plan');
+              setCoachNavIntent({ subtab: 'plan', weekNum, openDate, nonce: Date.now() });
               setActiveTab('coach');
             }}
             onOpenRoutine={handleOpenRoutine}
@@ -2115,6 +2092,8 @@ export default function App() {
             athlete={currentAthlete}
             results={programResults}
             trainingBands={teamSettings.trainingBands}
+            focusMode={athleteDisciplineFocus}
+            onChangeFocusMode={setAthleteDisciplineFocus}
             onChangeVdotMode={handleChangeVdotMode}
           />
         )}
@@ -2129,6 +2108,8 @@ export default function App() {
             coachingMode={teamSettings.coachingMode}
             trainingBands={teamSettings.trainingBands}
             enabledEvents={enabledEvents}
+            focusMode={athleteDisciplineFocus}
+            onChangeFocusMode={setAthleteDisciplineFocus}
           />
         )}
 
@@ -2210,16 +2191,23 @@ export default function App() {
               practiceLocations={teamSettings.practiceLocations}
               practiceTimes={teamSettings.practiceTimes}
               isAdmin={isAdmin}
+              currentAthlete={currentAthlete}
+              eventRsvps={dataset.eventRsvps}
               activeSubtab={activeCoachSubtab}
               onChangeSubtab={setActiveCoachSubtab}
               initialSubtab={coachNavIntent?.subtab}
               initialPlannerWeek={coachNavIntent?.weekNum}
+              initialPlannerDate={coachNavIntent?.openDate ?? null}
+              initialHomeView={coachNavIntent?.homeView}
               navNonce={coachNavIntent?.nonce}
               onAcknowledgeInjuries={handleAcknowledgeInjuries}
               onSaveCoachFeedback={handleSaveCoachFeedback}
               onSaveTemplate={handleSavePlanTemplate}
               onSaveWeekBatch={handleApplyWorkoutsBatch}
               onSaveResults={handleSaveResultsBatch}
+              onSaveRsvp={handleSaveEventRsvp}
+              onOpenNewEvent={() => setEventModalState({ open: true, event: null })}
+              onEditEvent={(evt) => setEventModalState({ open: true, event: evt })}
               onUpdateAthlete={handleUpdateAthlete}
               onAddAthlete={handleAddAthlete}
               onSaveCoach={handleSaveCoach}
@@ -2289,17 +2277,17 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
-                setActiveCoachSubtab('watchlist');
+                setActiveCoachSubtab('home');
                 setActiveTab('coach');
               }}
               className={`relative flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 py-1.5 px-2 sm:px-4 rounded-xl text-[11px] sm:text-xs font-bold transition ${
-                activeTab === 'coach' && activeCoachSubtab === 'watchlist'
+                activeTab === 'coach' && activeCoachSubtab === 'home'
                   ? 'text-[var(--brand-primary)] dark:text-[var(--brand-accent)] bg-[var(--gold-soft)]'
                   : 'text-[var(--text-muted)]'
               }`}
             >
               <ShieldAlert className="w-4 h-4" />
-              <span>Watchlist</span>
+              <span>Home</span>
               {unackedCount > 0 && (
                 <span className="px-1.5 rounded-full text-[9px] font-bold bg-[var(--rose)] text-white tabular-nums">
                   {unackedCount}
@@ -2310,49 +2298,49 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
-                setActiveCoachSubtab('templates');
+                setActiveCoachSubtab('plan');
                 setActiveTab('coach');
               }}
               className={`flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 py-1.5 px-2 sm:px-4 rounded-xl text-[11px] sm:text-xs font-bold transition ${
-                activeTab === 'coach' && activeCoachSubtab === 'templates'
+                activeTab === 'coach' && activeCoachSubtab === 'plan'
                   ? 'text-[var(--brand-primary)] dark:text-[var(--brand-accent)] bg-[var(--gold-soft)]'
                   : 'text-[var(--text-muted)]'
               }`}
             >
               <CalendarRange className="w-4 h-4" />
-              <span>Planner</span>
+              <span>Plan</span>
             </button>
 
             <button
               type="button"
               onClick={() => {
-                setActiveCoachSubtab('accountability');
+                setActiveCoachSubtab('team');
                 setActiveTab('coach');
               }}
               className={`flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 py-1.5 px-2 sm:px-4 rounded-xl text-[11px] sm:text-xs font-bold transition ${
-                activeTab === 'coach' && activeCoachSubtab === 'accountability'
+                activeTab === 'coach' && activeCoachSubtab === 'team'
                   ? 'text-[var(--brand-primary)] dark:text-[var(--brand-accent)] bg-[var(--gold-soft)]'
                   : 'text-[var(--text-muted)]'
               }`}
             >
-              <BarChart3 className="w-4 h-4" />
-              <span>Splits</span>
+              <Users className="w-4 h-4" />
+              <span>Team</span>
             </button>
 
             <button
               type="button"
               onClick={() => {
-                setActiveCoachSubtab('roster');
+                setActiveCoachSubtab('compete');
                 setActiveTab('coach');
               }}
               className={`flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 py-1.5 px-2 sm:px-4 rounded-xl text-[11px] sm:text-xs font-bold transition ${
-                activeTab === 'coach' && activeCoachSubtab === 'roster'
+                activeTab === 'coach' && activeCoachSubtab === 'compete'
                   ? 'text-[var(--brand-primary)] dark:text-[var(--brand-accent)] bg-[var(--gold-soft)]'
                   : 'text-[var(--text-muted)]'
               }`}
             >
-              <KeyRound className="w-4 h-4" />
-              <span>Roster</span>
+              <Trophy className="w-4 h-4" />
+              <span>Compete</span>
             </button>
 
             <button
@@ -2439,27 +2427,6 @@ export default function App() {
       </nav>
 
       {/* Modals & Drawers */}
-      {workoutEditorState.open && isCoach && (
-        <Suspense fallback={null}>
-          <WorkoutEditorModal
-            open={workoutEditorState.open}
-            season={activeSeason}
-            seasonId={activeSeason?.id ?? 'season-2027-track'}
-            initialWorkout={workoutEditorState.workout}
-            existingWorkouts={seasonWorkouts}
-            routines={effectiveRoutines}
-            defaultDate={todayIso}
-            defaultWeekNum={seasonWorkouts[seasonWorkouts.length - 1]?.weekNum ?? 1}
-            trainingBands={teamSettings.trainingBands}
-            coachingMode={teamSettings.coachingMode}
-            practiceLocations={teamSettings.practiceLocations}
-            practiceTimes={teamSettings.practiceTimes}
-            onClose={() => setWorkoutEditorState({ open: false, workout: null })}
-            onSave={handleSaveWorkout}
-          />
-        </Suspense>
-      )}
-
       {eventModalState.open && (isCoach || isAdultMode) && (
         <Suspense fallback={null}>
           <EventModal

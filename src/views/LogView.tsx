@@ -151,7 +151,7 @@ export function LogView({
           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold"
         >
           <Plus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
-          {isAdult ? 'Log Ad-Hoc Run' : 'Log Ad-Hoc / OYO Run'}
+          {isAdult ? 'Log Ad-Hoc Run' : showSprintCards ? 'Log Workout / OYO' : 'Log Ad-Hoc / OYO Run'}
         </button>
       </div>
 

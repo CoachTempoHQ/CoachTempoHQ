@@ -7,6 +7,7 @@ import {
   Check,
   CheckCheck,
   Copy,
+  Flag,
   KeyRound,
   Megaphone,
   MessageSquare,
@@ -21,6 +22,7 @@ import type {
   Coach,
   CoachingMode,
   DisciplineId,
+  EventRsvp,
   PlanTemplate,
   ProgramMemberProfile,
   RaceResult,
@@ -48,14 +50,9 @@ import { AdultWeeklyPlanner } from '../components/coach/AdultWeeklyPlanner';
 import { ResultsManagerPanel } from '../components/coach/ResultsManagerPanel';
 import { RosterManagerPanel } from '../components/coach/RosterManagerPanel';
 import { AnnouncementsManagerPanel } from '../components/coach/AnnouncementsManagerPanel';
+import { EventsView } from './EventsView';
 
-export type CoachSubtab =
-  | 'watchlist'
-  | 'accountability'
-  | 'templates'
-  | 'results'
-  | 'roster'
-  | 'announcements';
+export type CoachSubtab = 'home' | 'plan' | 'team' | 'compete';
 
 interface CoachViewProps {
   season: Season | null;
@@ -95,16 +92,23 @@ interface CoachViewProps {
   practiceLocations?: string[];
   practiceTimes?: string[];
   isAdmin?: boolean;
+  currentAthlete?: Athlete;
+  eventRsvps?: EventRsvp[];
   activeSubtab?: CoachSubtab;
   onChangeSubtab?: (next: CoachSubtab) => void;
   initialSubtab?: CoachSubtab;
   initialPlannerWeek?: number | null;
+  initialPlannerDate?: string | null;
+  initialHomeView?: 'feed' | 'announcements';
   navNonce?: number;
   onAcknowledgeInjuries: (logIds: string[]) => void;
   onSaveCoachFeedback?: (logId: string, feedback: string) => void;
   onSaveTemplate: (tpl: PlanTemplate) => void;
   onSaveWeekBatch: (workouts: Workout[], label?: string) => void;
   onSaveResults: (batch: RaceResult[]) => void;
+  onSaveRsvp?: (rsvp: EventRsvp) => void;
+  onOpenNewEvent?: () => void;
+  onEditEvent?: (evt: TeamEvent) => void;
   onUpdateAthlete: (athlete: Athlete) => void;
   onAddAthlete?: (athlete: Athlete) => void;
   onSaveCoach?: (coach: Coach) => void;
@@ -152,16 +156,23 @@ export function CoachView({
   practiceLocations,
   practiceTimes,
   isAdmin = false,
+  currentAthlete,
+  eventRsvps = [],
   activeSubtab,
   onChangeSubtab,
   initialSubtab,
   initialPlannerWeek,
+  initialPlannerDate,
+  initialHomeView,
   navNonce,
   onAcknowledgeInjuries,
   onSaveCoachFeedback,
   onSaveTemplate,
   onSaveWeekBatch,
   onSaveResults,
+  onSaveRsvp,
+  onOpenNewEvent,
+  onEditEvent,
   onUpdateAthlete,
   onAddAthlete,
   onSaveCoach,
@@ -178,7 +189,11 @@ export function CoachView({
     isAdultMode && flag === 'Pain - Need Trainer' ? 'Pain / Injured' : flag;
   const formatCompletionLabel = (status: string) =>
     isAdultMode && status === 'OYO Completed' ? 'Completed' : status;
-  const [subtab, setSubtab] = useState<CoachSubtab>(activeSubtab ?? initialSubtab ?? 'watchlist');
+  const [subtab, setSubtab] = useState<CoachSubtab>(activeSubtab ?? initialSubtab ?? 'home');
+  const [homeSection, setHomeSection] = useState<'feed' | 'announcements'>(initialHomeView ?? 'feed');
+  const [planSection, setPlanSection] = useState<'planner' | 'splits'>('planner');
+  const [teamSection, setTeamSection] = useState<'roster' | 'accountability'>('roster');
+  const [competeSection, setCompeteSection] = useState<'results' | 'meets'>('results');
   const [searchTerm, setSearchTerm] = useState('');
   const [groupFilter, setGroupFilter] = useState<string>('ALL');
   const [genderFilter, setGenderFilter] = useState<'ALL' | 'F' | 'M'>('ALL');
@@ -194,11 +209,18 @@ export function CoachView({
   }, [activeSubtab]);
 
   useEffect(() => {
-    if (initialSubtab && navNonce != null) {
+    if (navNonce == null) return;
+    if (initialSubtab) {
       setSubtab(initialSubtab);
       onChangeSubtab?.(initialSubtab);
     }
-  }, [initialSubtab, navNonce, onChangeSubtab]);
+    if (initialHomeView) {
+      setHomeSection(initialHomeView);
+    }
+    if (initialPlannerWeek != null || initialPlannerDate) {
+      setPlanSection('planner');
+    }
+  }, [initialSubtab, initialHomeView, initialPlannerWeek, initialPlannerDate, navNonce, onChangeSubtab]);
 
   const handleSelectSubtab = (next: CoachSubtab) => {
     setSubtab(next);
@@ -277,22 +299,48 @@ export function CoachView({
 
   const tabs: { id: CoachSubtab; label: string; badge?: number; icon: typeof ShieldAlert }[] = [
     {
-      id: 'watchlist',
-      label: 'Watchlist & Logs',
+      id: 'home',
+      label: 'Home',
       badge: unackedInjuries.length > 0 ? unackedInjuries.length : undefined,
       icon: ShieldAlert,
     },
-    { id: 'accountability', label: 'Accountability & Splits', icon: BarChart3 },
-    { id: 'templates', label: 'Week Planner', icon: CalendarRange },
-    { id: 'results', label: 'Results', icon: Trophy },
-    { id: 'roster', label: 'Roster & Invites', icon: KeyRound },
-    {
-      id: 'announcements',
-      label: 'Announcements',
-      badge: pinnedAnnouncementsCount > 0 ? pinnedAnnouncementsCount : undefined,
-      icon: Megaphone,
-    },
+    { id: 'plan', label: 'Plan', icon: CalendarRange },
+    { id: 'team', label: 'Team', icon: Users },
+    { id: 'compete', label: 'Compete', icon: Trophy },
   ];
+
+  const renderSectionToggle = <T extends string>(
+    value: T,
+    onChange: (next: T) => void,
+    items: { id: T; label: string; icon: typeof ShieldAlert; badge?: number }[]
+  ) => (
+    <div className="print-hide inline-flex flex-wrap items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-1">
+      {items.map((item) => {
+        const Icon = item.icon;
+        const active = value === item.id;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => onChange(item.id)}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+              active
+                ? 'bg-[var(--gold-soft)] text-[var(--brand-primary)] dark:text-[var(--brand-accent)] border border-[var(--brand-accent)]/40'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] border border-transparent'
+            }`}
+          >
+            <Icon className="w-3.5 h-3.5" />
+            <span>{item.label}</span>
+            {item.badge != null && (
+              <span className="px-1.5 rounded-full text-[10px] font-bold bg-[var(--rose)] text-white tabular-nums">
+                {item.badge}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
 
   const showDisciplineScope =
     !isAdultMode &&
@@ -361,9 +409,36 @@ export function CoachView({
         )}
       </div>
 
-      {/* Subtab 1: Watchlist & Logs */}
-      {subtab === 'watchlist' && (
+      {/* Pillar 1: Home (Watchlist & Logs + Pinned Announcements) */}
+      {subtab === 'home' && (
         <div className="space-y-4">
+          {onSaveAnnouncement && onDeleteAnnouncement && renderSectionToggle(homeSection, setHomeSection, [
+            {
+              id: 'feed',
+              label: 'Watchlist & Logs',
+              icon: ShieldAlert,
+              badge: unackedInjuries.length > 0 ? unackedInjuries.length : undefined,
+            },
+            {
+              id: 'announcements',
+              label: 'Announcements',
+              icon: Megaphone,
+              badge: pinnedAnnouncementsCount > 0 ? pinnedAnnouncementsCount : undefined,
+            },
+          ])}
+
+          {homeSection === 'announcements' && onSaveAnnouncement && onDeleteAnnouncement ? (
+            <AnnouncementsManagerPanel
+              announcements={announcements}
+              announcementReads={announcementReads}
+              trainingBands={trainingBands}
+              coachingMode={coachingMode}
+              defaultAuthorName={coachDisplayName}
+              onSaveAnnouncement={onSaveAnnouncement}
+              onDeleteAnnouncement={onDeleteAnnouncement}
+            />
+          ) : (
+            <div className="space-y-4">
           <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -660,13 +735,106 @@ export function CoachView({
               </div>
             )}
           </section>
+            </div>
+          )}
         </div>
       )}
 
-      {/* Subtab 2: Accountability & Trackside Splits */}
-      {subtab === 'accountability' && (
+      {/* Pillar 2: Plan (Weekly Planner + Trackside Splits) */}
+      {subtab === 'plan' && (
         <div className="space-y-4">
-          <div className="print-hide">
+          {renderSectionToggle(planSection, setPlanSection, [
+            { id: 'planner', label: 'Weekly Planner', icon: CalendarRange },
+            { id: 'splits', label: 'Trackside Splits', icon: BarChart3 },
+          ])}
+
+          {planSection === 'planner' ? (
+            isAdultMode ? (
+              <AdultWeeklyPlanner
+                season={season}
+                allWorkouts={allWorkouts}
+                routines={routines}
+                vdotTable={vdotTable}
+                athletes={athletes}
+                results={results}
+                events={events}
+                planTemplates={planTemplates}
+                todayIso={todayIso}
+                trainingBands={trainingBands}
+                initialWeekNum={initialPlannerWeek}
+                navNonce={navNonce}
+                onSaveWeekBatch={onSaveWeekBatch}
+                onSaveTemplate={onSaveTemplate}
+              />
+            ) : (
+              <WeeklyWorkoutPlanner
+                season={season}
+                seasons={seasons}
+                allWorkouts={allWorkouts}
+                seasonWorkouts={workouts}
+                routines={routines}
+                vdotTable={vdotTable}
+                athletes={athletes}
+                results={results}
+                planTemplates={planTemplates}
+                todayIso={todayIso}
+                trainingBands={trainingBands}
+                workoutTypes={workoutTypes}
+                enabledEvents={enabledEvents}
+                scopedDisciplines={scopedDisciplines}
+                practiceLocations={practiceLocations}
+                practiceTimes={practiceTimes}
+                initialWeekNum={initialPlannerWeek}
+                initialOpenDate={initialPlannerDate}
+                navNonce={navNonce}
+                onSaveWeekBatch={onSaveWeekBatch}
+                onSaveTemplate={onSaveTemplate}
+              />
+            )
+          ) : (
+            <TracksideSplitSheet
+              athletes={athletes}
+              results={results}
+              activeSeasonId={activeSeasonId}
+              vdotTable={vdotTable}
+              trainingBands={trainingBands}
+              coachingMode={coachingMode}
+              scopedDisciplines={scopedDisciplines}
+            />
+          )}
+        </div>
+      )}
+
+      {/* Pillar 3: Team (Roster & Staff + 7-Day Accountability) */}
+      {subtab === 'team' && (
+        <div className="space-y-4">
+          {renderSectionToggle(teamSection, setTeamSection, [
+            { id: 'roster', label: 'Roster & Staff', icon: KeyRound },
+            { id: 'accountability', label: '7-Day Accountability', icon: Users },
+          ])}
+
+          {teamSection === 'roster' ? (
+            <RosterManagerPanel
+              athletes={athletes}
+              coaches={coaches}
+              memberProfiles={memberProfiles}
+              currentUserId={currentUserId}
+              results={results}
+              inviteCodes={inviteCodes}
+              activeSeasonId={activeSeasonId}
+              trainingBands={allTrainingBands ?? trainingBands}
+              enabledDisciplines={enabledDisciplines}
+              coachingMode={coachingMode}
+              teamName={teamName}
+              isAdmin={isAdmin}
+              onUpdateAthlete={onUpdateAthlete}
+              onAddAthlete={onAddAthlete}
+              onSaveCoach={onSaveCoach}
+              onPromoteAthleteToCoach={onPromoteAthleteToCoach}
+              onDemoteCoachToAthlete={onDemoteCoachToAthlete}
+              onSaveInviteCode={onSaveInviteCode}
+            />
+          ) : (
             <AccountabilityMatrix
               athletes={athletes}
               workoutLogs={workoutLogs}
@@ -674,113 +842,46 @@ export function CoachView({
               trainingBands={trainingBands}
               coachingMode={coachingMode}
             />
-          </div>
-          <TracksideSplitSheet
-            athletes={athletes}
-            results={results}
-            activeSeasonId={activeSeasonId}
-            vdotTable={vdotTable}
-            trainingBands={trainingBands}
-            coachingMode={coachingMode}
-            scopedDisciplines={scopedDisciplines}
-          />
+          )}
         </div>
       )}
 
-      {/* Subtab 3: Weekly Workout Planner Studio */}
-      {subtab === 'templates' && (
-        isAdultMode ? (
-          <AdultWeeklyPlanner
-            season={season}
-            allWorkouts={allWorkouts}
-            routines={routines}
-            vdotTable={vdotTable}
-            athletes={athletes}
-            results={results}
-            events={events}
-            planTemplates={planTemplates}
-            todayIso={todayIso}
-            trainingBands={trainingBands}
-            initialWeekNum={initialPlannerWeek}
-            navNonce={navNonce}
-            onSaveWeekBatch={onSaveWeekBatch}
-            onSaveTemplate={onSaveTemplate}
-          />
-        ) : (
-          <WeeklyWorkoutPlanner
-            season={season}
-            seasons={seasons}
-            allWorkouts={allWorkouts}
-            seasonWorkouts={workouts}
-            routines={routines}
-            vdotTable={vdotTable}
-            athletes={athletes}
-            results={results}
-            planTemplates={planTemplates}
-            todayIso={todayIso}
-            trainingBands={trainingBands}
-            workoutTypes={workoutTypes}
-            enabledEvents={enabledEvents}
-            scopedDisciplines={scopedDisciplines}
-            practiceLocations={practiceLocations}
-            practiceTimes={practiceTimes}
-            initialWeekNum={initialPlannerWeek}
-            navNonce={navNonce}
-            onSaveWeekBatch={onSaveWeekBatch}
-            onSaveTemplate={onSaveTemplate}
-          />
-        )
-      )}
+      {/* Pillar 4: Compete (Results & Import + Meets & Relays) */}
+      {subtab === 'compete' && (
+        <div className="space-y-4">
+          {onSaveRsvp && onOpenNewEvent && onEditEvent && (athletes.length > 0 || currentAthlete) &&
+            renderSectionToggle(competeSection, setCompeteSection, [
+              { id: 'results', label: 'Results & Import', icon: Trophy },
+              { id: 'meets', label: 'Meets & Relays', icon: Flag },
+            ])}
 
-      {/* Subtab 4: Results & Batch CSV Importer */}
-      {subtab === 'results' && (
-        <ResultsManagerPanel
-          athletes={athletes}
-          results={results}
-          vdotTable={vdotTable}
-          seasonId={activeSeasonId ?? season?.id ?? 'season-2027-track'}
-          todayIso={todayIso}
-          coachingMode={coachingMode}
-          enabledEvents={enabledEvents}
-          onSaveResults={onSaveResults}
-        />
-      )}
-
-      {/* Subtab 5: Roster & Team Invite Codes */}
-      {subtab === 'roster' && (
-        <RosterManagerPanel
-          athletes={athletes}
-          coaches={coaches}
-          memberProfiles={memberProfiles}
-          currentUserId={currentUserId}
-          results={results}
-          inviteCodes={inviteCodes}
-          activeSeasonId={activeSeasonId}
-          trainingBands={allTrainingBands ?? trainingBands}
-          enabledDisciplines={enabledDisciplines}
-          coachingMode={coachingMode}
-          teamName={teamName}
-          isAdmin={isAdmin}
-          onUpdateAthlete={onUpdateAthlete}
-          onAddAthlete={onAddAthlete}
-          onSaveCoach={onSaveCoach}
-          onPromoteAthleteToCoach={onPromoteAthleteToCoach}
-          onDemoteCoachToAthlete={onDemoteCoachToAthlete}
-          onSaveInviteCode={onSaveInviteCode}
-        />
-      )}
-
-      {/* Subtab 6: Pinned Announcements & Alerts */}
-      {subtab === 'announcements' && onSaveAnnouncement && onDeleteAnnouncement && (
-        <AnnouncementsManagerPanel
-          announcements={announcements}
-          announcementReads={announcementReads}
-          trainingBands={trainingBands}
-          coachingMode={coachingMode}
-          defaultAuthorName={coachDisplayName}
-          onSaveAnnouncement={onSaveAnnouncement}
-          onDeleteAnnouncement={onDeleteAnnouncement}
-        />
+          {competeSection === 'meets' && onSaveRsvp && onOpenNewEvent && onEditEvent && (currentAthlete ?? athletes[0]) ? (
+            <EventsView
+              athlete={currentAthlete ?? athletes[0]}
+              athletes={athletes}
+              events={events}
+              eventRsvps={eventRsvps}
+              isCoach={true}
+              coachingMode={coachingMode}
+              trainingBands={trainingBands}
+              teamName={teamName}
+              onSaveRsvp={onSaveRsvp}
+              onOpenNewEvent={onOpenNewEvent}
+              onEditEvent={onEditEvent}
+            />
+          ) : (
+            <ResultsManagerPanel
+              athletes={athletes}
+              results={results}
+              vdotTable={vdotTable}
+              seasonId={activeSeasonId ?? season?.id ?? 'season-2027-track'}
+              todayIso={todayIso}
+              coachingMode={coachingMode}
+              enabledEvents={enabledEvents}
+              onSaveResults={onSaveResults}
+            />
+          )}
+        </div>
       )}
     </div>
   );

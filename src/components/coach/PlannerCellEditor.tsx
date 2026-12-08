@@ -78,39 +78,58 @@ export function PlannerCellEditor({
   onChangeOverrideCategory,
 }: PlannerCellEditorProps) {
   const [showHurdlePanel, setShowHurdlePanel] = useState(false);
+  const [showTypeSelect, setShowTypeSelect] = useState(false);
   const displayGroup = groupLabel ?? group;
   const effectiveCategory = overrideCategory ?? prescription?.workoutCategory ?? category;
   const resolvedTemplate = resolveWorkoutTemplate(effectiveCategory, workoutTypes);
   const fields = parsePrescriptionToStructured(prescription, effectiveCategory, workoutTypes);
   const availableRaceDistances =
     raceDistances && raceDistances.length > 0 ? raceDistances : RACE_DISTANCES;
+  const isOverridden = Boolean(overrideCategory);
 
   const overrideSelector =
     availableCategories && availableCategories.length > 1 && onChangeOverrideCategory ? (
       <div className="flex items-center justify-between gap-1 pt-0.5">
-        <select
-          aria-label={`${displayGroup} workout type override`}
-          value={overrideCategory ?? ''}
-          onChange={(e) => {
-            const val = e.target.value;
-            onChangeOverrideCategory(val ? (val as WorkoutCategory) : null);
-          }}
-          className={`max-w-full px-1.5 py-0.5 rounded border text-[10px] font-semibold truncate ${
-            overrideCategory
-              ? 'border-[var(--brand-accent)] bg-[var(--gold-soft)] text-[var(--text-primary)]'
-              : 'border-transparent bg-transparent text-[var(--text-muted)] hover:border-[var(--border-subtle)]'
-          }`}
-          title="Override workout type for this band only"
-        >
-          <option value="">Day: {category}</option>
-          {availableCategories
-            .filter((wt) => wt.label !== category)
-            .map((wt) => (
-              <option key={wt.id} value={wt.label}>
-                {wt.label}
-              </option>
-            ))}
-        </select>
+        {isOverridden || showTypeSelect ? (
+          <select
+            aria-label={`${displayGroup} workout type override`}
+            value={overrideCategory ?? ''}
+            autoFocus={showTypeSelect && !isOverridden}
+            onBlur={() => {
+              if (!isOverridden) setShowTypeSelect(false);
+            }}
+            onChange={(e) => {
+              const val = e.target.value;
+              onChangeOverrideCategory(val ? (val as WorkoutCategory) : null);
+              if (!val) setShowTypeSelect(false);
+            }}
+            className={`max-w-full px-1.5 py-0.5 rounded border text-[10px] font-semibold truncate ${
+              isOverridden
+                ? 'border-[var(--brand-accent)] bg-[var(--gold-soft)] text-[var(--text-primary)]'
+                : 'border-[var(--border-subtle)] bg-[var(--bg-input)] text-[var(--text-secondary)]'
+            }`}
+            title="Override workout type for this band only"
+          >
+            <option value="">Day: {category}</option>
+            {availableCategories
+              .filter((wt) => wt.label !== category)
+              .map((wt) => (
+                <option key={wt.id} value={wt.label}>
+                  {wt.label}
+                </option>
+              ))}
+          </select>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setShowTypeSelect(true)}
+            aria-label={`Override workout type for ${displayGroup}`}
+            title="Override workout type for this band only"
+            className="text-[10px] font-semibold text-[var(--text-muted)] hover:text-[var(--brand-accent)] px-1 py-0.5 rounded transition"
+          >
+            · Type
+          </button>
+        )}
       </div>
     ) : null;
 

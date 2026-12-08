@@ -2,6 +2,17 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.17.0',
+    date: '2026-12-07',
+    title: 'Coach Workspace Pillars, Unified Planner & Multi-Discipline Polish',
+    highlights: [
+      'Consolidated Coach Command into 4 workspace pillars (Home, Plan, Team, Compete) synced with the 5-tab Coach Bottom Nav, including Meets & Relays management directly under Compete and Announcements inside Home.',
+      'Unified schedule editing by retiring the legacy single-day workout modal: clicking Edit on any Schedule card now deep-links straight into that day in the Weekly Planner.',
+      'Streamlined the Weekly Planner toolbar with a collapsible Tools bar (Copy Week, Save Template, Postseason) and compacted cell-level type override controls.',
+      'Synced the Sprint vs. Distance switcher across Paces & Progress views, surfaced Sprint Volume meters first in Workout Log for sprinters/hurdlers, and normalized hurdle event PRs across 100mH/110mH/300mH/400mH variants.',
+    ],
+  },
+  {
     version: '1.16.0',
     date: '2026-12-07',
     title: 'Tabbed Settings, Role-Aware Navigation & Decluttered Header',
