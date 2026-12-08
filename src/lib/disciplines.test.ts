@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Athlete, Coach, TeamSettings, TrainingBand, Workout } from '../types/domain';
 import {
+  MID_DISTANCE_BAND_PRESET,
   buildSprintHurdleSetupPatch,
   filterAthletesByDisciplines,
   filterBandsByDisciplines,
@@ -94,6 +95,12 @@ describe('multi-discipline & coach scoping helpers', () => {
     const events = getDefaultEventsForDisciplines(['sprints', 'hurdles']);
     expect(events).toEqual(expect.arrayContaining(['100m', '200m', '400m', '110mH', '300mH']));
     expect(events).not.toContain('5K');
+
+    const midDistEvents = getDefaultEventsForDisciplines(['mid_distance']);
+    expect(midDistEvents).toEqual(['400m', '800m', '4x400m', '4x800m']);
+    expect(midDistEvents).not.toContain('1600m');
+    expect(midDistEvents).not.toContain('1 Mile');
+    expect(MID_DISTANCE_BAND_PRESET.name).toBe('Mid-Distance (400/800)');
   });
 
   it('scopes coaches, bands, and crossover athletes cleanly by discipline', () => {

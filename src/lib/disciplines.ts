@@ -42,8 +42,8 @@ export const ALL_DISCIPLINES: DisciplineMeta[] = [
     id: 'mid_distance',
     label: 'Mid-Distance',
     shortLabel: 'Mid-D',
-    description: '800m, 1600m, 4x400m & 4x800m speed-endurance',
-    defaultEvents: ['400m', '800m', '1600m', '1 Mile', '4x400m', '4x800m'],
+    description: '400m & 800m speed-endurance, 4x400m & 4x800m relays',
+    defaultEvents: ['400m', '800m', '4x400m', '4x800m'],
   },
   {
     id: 'distance',
@@ -270,7 +270,7 @@ export const SPRINT_HURDLE_BAND_PRESETS: TrainingBand[] = [
 
 export const MID_DISTANCE_BAND_PRESET: TrainingBand = {
   id: 'MidDistance',
-  name: 'Mid-Distance (800/1600)',
+  name: 'Mid-Distance (400/800)',
   color: '#0891B2',
   discipline: 'mid_distance',
   autoCascade: false,
