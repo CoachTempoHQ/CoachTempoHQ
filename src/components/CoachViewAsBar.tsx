@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Eye } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Eye, ShieldCheck } from 'lucide-react';
 import type { Athlete, CoachingMode, TrainingBand } from '../types/domain';
 import { getBandDisplayName, getBandPillProps } from '../lib/groupColors';
 
@@ -6,9 +6,11 @@ interface CoachViewAsBarProps {
   athletes: Athlete[];
   selectedAthlete: Athlete;
   activeVdot: number;
+  badgeText?: string;
   trainingBands: TrainingBand[];
   coachingMode?: CoachingMode;
   onSelectAthlete: (athleteId: string) => void;
+  onBackToCoach?: () => void;
 }
 
 export function sortAthletesForViewAs(athletes: Athlete[]): Athlete[] {
@@ -25,9 +27,11 @@ export function CoachViewAsBar({
   athletes,
   selectedAthlete,
   activeVdot,
+  badgeText,
   trainingBands,
   coachingMode = 'high_school',
   onSelectAthlete,
+  onBackToCoach,
 }: CoachViewAsBarProps) {
   if (athletes.length === 0) return null;
 
@@ -105,8 +109,18 @@ export function CoachViewAsBar({
           {isAdult ? '' : ' Group'}
         </span>
         <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[var(--gold-soft)] border border-[var(--brand-accent)]/40 text-[var(--text-primary)] tabular-nums">
-          VDOT {activeVdot}
+          {badgeText ?? `VDOT ${activeVdot}`}
         </span>
+        {onBackToCoach && (
+          <button
+            type="button"
+            onClick={onBackToCoach}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-[11px] font-bold"
+          >
+            <ShieldCheck className="w-3 h-3 text-[var(--brand-accent)]" />
+            Coach Hub
+          </button>
+        )}
       </div>
     </div>
   );

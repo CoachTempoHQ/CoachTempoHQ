@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.16.0',
+    date: '2026-12-07',
+    title: 'Tabbed Settings, Role-Aware Navigation & Decluttered Header',
+    highlights: [
+      'Reorganized Settings into focused tabs (My App, Program & Branding, Training Setup, and Platform Admin) with a floating unsaved-changes Save/Discard bar and a 1-click Sprint & Hurdle Defaults setup helper.',
+      'Decluttered the top header and introduced role-aware Coach vs. Athlete bottom navigation with seamless View Athlete ↔ Coach Hub switching.',
+      'Collapsed the Coach Discipline Scope control inline into the Coach sub-nav bar and upgraded the athlete badge pill in View As to show Sprint PRs when applicable.',
+    ],
+  },
+  {
     version: '1.15.0',
     date: '2026-12-07',
     title: 'Sprint % PR Paces, Fly-Zone Splits & Sprint Volume Tracking (Phase 3)',
