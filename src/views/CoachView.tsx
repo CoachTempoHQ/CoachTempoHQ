@@ -1,19 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Activity,
-  AlertTriangle,
   BarChart3,
   CalendarDays,
   CalendarRange,
-  Check,
-  CheckCheck,
   ClipboardCheck,
-  Copy,
   Flag,
   KeyRound,
+  LayoutDashboard,
   Megaphone,
-  MessageSquare,
-  Search,
   ShieldAlert,
   Trophy,
   Users,
@@ -41,11 +35,8 @@ import type {
   WorkoutLog,
 } from '../types/domain';
 import { getDisciplineMeta } from '../lib/disciplines';
-import { aggregateTeamBodyPartSoreness } from '../engine/progress';
 import { generateWeeklyTeamDigest } from '../engine/coachTools';
-import { getBandDisplayName, getBandPillProps } from '../lib/groupColors';
 import { DEFAULT_TRAINING_BANDS } from '../lib/teamSettings';
-import { RunnerBodyMapSvg } from '../components/RunnerBodyMapSvg';
 import { AccountabilityMatrix } from '../components/coach/AccountabilityMatrix';
 import { TracksideSplitSheet } from '../components/coach/TracksideSplitSheet';
 import { WeeklyWorkoutPlanner } from '../components/coach/WeeklyWorkoutPlanner';
@@ -55,6 +46,7 @@ import { ResultsManagerPanel } from '../components/coach/ResultsManagerPanel';
 import { RosterManagerPanel } from '../components/coach/RosterManagerPanel';
 import { AnnouncementsManagerPanel } from '../components/coach/AnnouncementsManagerPanel';
 import { MeetRegistrationSheet } from '../components/coach/MeetRegistrationSheet';
+import { CoachHomeDashboard } from '../components/coach/CoachHomeDashboard';
 import { EventsView } from './EventsView';
 
 export type CoachSubtab = 'home' | 'plan' | 'team' | 'compete';
@@ -195,13 +187,7 @@ export function CoachView({
   onSaveAnnouncement,
   onDeleteAnnouncement,
 }: CoachViewProps) {
-  const [editingFeedbackId, setEditingFeedbackId] = useState<string | null>(null);
-  const [feedbackDraft, setFeedbackDraft] = useState('');
   const isAdultMode = coachingMode === 'adult';
-  const formatInjuryLabel = (flag: string) =>
-    isAdultMode && flag === 'Pain - Need Trainer' ? 'Pain / Injured' : flag;
-  const formatCompletionLabel = (status: string) =>
-    isAdultMode && status === 'OYO Completed' ? 'Completed' : status;
   const [subtab, setSubtab] = useState<CoachSubtab>(activeSubtab ?? initialSubtab ?? 'home');
   const [homeSection, setHomeSection] = useState<'feed' | 'announcements'>(initialHomeView ?? 'feed');
   const [planSection, setPlanSection] = useState<'planner' | 'monthly' | 'splits'>('planner');
@@ -215,12 +201,6 @@ export function CoachView({
     coachingMode === 'high_school' && onSaveRsvp ? 'registration' : 'results'
   );
   const [selectedRegistrationMeetId, setSelectedRegistrationMeetId] = useState<string | null>(null);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [groupFilter, setGroupFilter] = useState<string>('ALL');
-  const [genderFilter, setGenderFilter] = useState<'ALL' | 'F' | 'M'>('ALL');
-  const [injuryOnlyFilter, setInjuryOnlyFilter] = useState(false);
-  const [showBodyMap, setShowBodyMap] = useState(false);
-  const [bodyPartFilter, setBodyPartFilter] = useState<string | null>(null);
   const [digestCopied, setDigestCopied] = useState(false);
 
   useEffect(() => {
@@ -253,12 +233,6 @@ export function CoachView({
     onChangeSubtab?.(next);
   };
 
-  const athleteMap = useMemo(() => {
-    const map = new Map<string, Athlete>();
-    for (const a of athletes) map.set(a.id, a);
-    return map;
-  }, [athletes]);
-
   const unackedInjuries = useMemo(
     () =>
       workoutLogs
@@ -266,34 +240,6 @@ export function CoachView({
         .sort((a, b) => b.logDate.localeCompare(a.logDate)),
     [workoutLogs]
   );
-
-  const teamSorenessCounts = useMemo(
-    () => aggregateTeamBodyPartSoreness(workoutLogs, todayIso, 14),
-    [workoutLogs, todayIso]
-  );
-
-  const filteredLogs = useMemo(() => {
-    const q = searchTerm.trim().toLowerCase();
-    return workoutLogs
-      .filter((log) => {
-        const ath = athleteMap.get(log.athleteId);
-        if (groupFilter !== 'ALL' && log.trainingGroup !== groupFilter) return false;
-        if (genderFilter !== 'ALL' && ath?.gender !== genderFilter) return false;
-        if (injuryOnlyFilter && log.injuryFlag === 'None') return false;
-        if (
-          bodyPartFilter &&
-          !log.injuryBodyParts.some((p) => p.toLowerCase() === bodyPartFilter.toLowerCase())
-        ) {
-          return false;
-        }
-        if (q) {
-          const haystack = `${ath?.displayName ?? ''} ${log.notes} ${log.injuryBodyParts.join(' ')}`.toLowerCase();
-          if (!haystack.includes(q)) return false;
-        }
-        return true;
-      })
-      .sort((a, b) => b.logDate.localeCompare(a.logDate));
-  }, [workoutLogs, athleteMap, groupFilter, genderFilter, injuryOnlyFilter, bodyPartFilter, searchTerm]);
 
   const handleCopyDigest = async () => {
     const digest = generateWeeklyTeamDigest(
@@ -435,14 +381,14 @@ export function CoachView({
         )}
       </div>
 
-      {/* Pillar 1: Home (Watchlist & Logs + Pinned Announcements) */}
+      {/* Pillar 1: Home (Overview Snapshot Dashboard + Announcements Manager) */}
       {subtab === 'home' && (
         <div className="space-y-4">
           {onSaveAnnouncement && onDeleteAnnouncement && renderSectionToggle(homeSection, setHomeSection, [
             {
               id: 'feed',
-              label: 'Watchlist & Logs',
-              icon: ShieldAlert,
+              label: 'Overview',
+              icon: LayoutDashboard,
               badge: unackedInjuries.length > 0 ? unackedInjuries.length : undefined,
             },
             {
@@ -464,304 +410,48 @@ export function CoachView({
               onDeleteAnnouncement={onDeleteAnnouncement}
             />
           ) : (
-            <div className="space-y-4">
-          <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <ShieldAlert className="w-5 h-5 text-[var(--rose)]" />
-                <h2 className="text-sm font-bold uppercase tracking-wide">
-                  Active Injury &amp; Soreness Watchlist
-                </h2>
-                <span className="px-2 py-0.5 rounded-full text-xs font-bold tabular-nums bg-[var(--rose-soft)] text-[var(--rose)]">
-                  {unackedInjuries.length}
-                </span>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => void handleCopyDigest()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-semibold"
-                >
-                  {digestCopied ? (
-                    <Check className="w-3.5 h-3.5 text-[var(--emerald)]" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
-                  )}
-                  {digestCopied ? 'Digest Copied!' : 'Copy Weekly Digest'}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setShowBodyMap((v) => !v)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-semibold"
-                >
-                  <Activity className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
-                  {showBodyMap ? 'Hide Heat Map' : 'Team Heat Map'}
-                </button>
-
-                {unackedInjuries.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => onAcknowledgeInjuries(unackedInjuries.map((l) => l.id))}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold"
-                  >
-                    <CheckCheck className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
-                    Acknowledge &amp; Clear All
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {showBodyMap && (
-              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-3 space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-[var(--text-secondary)]">
-                    14-Day &amp; Unacknowledged Team Soreness Zones
-                  </span>
-                  {bodyPartFilter && (
-                    <button
-                      type="button"
-                      onClick={() => setBodyPartFilter(null)}
-                      className="text-xs font-semibold text-[#B8922E] underline"
-                    >
-                      Filter: {bodyPartFilter} (clear)
-                    </button>
-                  )}
-                </div>
-                <RunnerBodyMapSvg
-                  mode="heatmap"
-                  countsByPart={teamSorenessCounts}
-                  selectedParts={bodyPartFilter ? [bodyPartFilter] : []}
-                  onTogglePart={(part) =>
-                    setBodyPartFilter((prev) => (prev === part ? null : part))
-                  }
-                  compact
-                />
-              </div>
-            )}
-
-            {unackedInjuries.length === 0 ? (
-              <p className="text-xs text-[var(--emerald)] bg-[var(--emerald-soft)] px-3 py-2.5 rounded-xl font-medium">
-                All clear — zero unacknowledged soreness or injury alerts.
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {unackedInjuries.map((item) => {
-                  const ath = athleteMap.get(item.athleteId);
-                  const pill = getBandPillProps(item.trainingGroup, trainingBands);
-                  return (
-                    <div
-                      key={item.id}
-                      className="p-3 rounded-xl border border-[var(--rose)]/30 bg-[var(--rose-soft)] flex flex-wrap items-center justify-between gap-2"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-sm font-bold text-[var(--text-primary)]">
-                            {ath?.displayName ?? item.athleteId}
-                          </span>
-                          <span
-                            style={pill.style}
-                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${pill.className}`}
-                          >
-                            {getBandDisplayName(item.trainingGroup, trainingBands)}
-                          </span>
-                          <span className="text-xs font-normal text-[var(--text-secondary)]">
-                            • {item.logDate}
-                          </span>
-                        </div>
-                        <p className="text-xs font-semibold text-[var(--rose)]">
-                          {formatInjuryLabel(item.injuryFlag)}
-                          {item.injuryBodyParts.length > 0
-                            ? ` — ${item.injuryBodyParts.join(', ')}`
-                            : ''}
-                        </p>
-                        {item.notes && (
-                          <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                            {item.notes}
-                          </p>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => onAcknowledgeInjuries([item.id])}
-                        className="px-3 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-xs font-semibold hover:border-[var(--brand-accent)]"
-                      >
-                        Acknowledge
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-
-          {/* Filters Bar */}
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 flex flex-wrap items-center gap-2.5">
-            <div className="relative flex-1 min-w-[180px]">
-              <Search className="w-4 h-4 absolute left-3 top-2.5 text-[var(--text-muted)]" />
-              <input
-                type="text"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder={isAdultMode ? 'Filter runner, note, or body part...' : 'Filter athlete, note, or body part...'}
-                className="w-full pl-9 pr-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm"
-              />
-            </div>
-
-            <select
-              value={groupFilter}
-              onChange={(e) => setGroupFilter(e.target.value)}
-              className="px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold"
-            >
-              <option value="ALL">{isAdultMode ? 'All Cohorts' : 'All Groups'}</option>
-              {trainingBands.map((band) => (
-                <option key={band.id} value={band.id}>
-                  {band.name}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={genderFilter}
-              onChange={(e) => setGenderFilter(e.target.value as 'ALL' | 'F' | 'M')}
-              className="px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold"
-            >
-              <option value="ALL">All Gender</option>
-              <option value="F">{isAdultMode ? 'Women' : 'Girls'}</option>
-              <option value="M">{isAdultMode ? 'Men' : 'Boys'}</option>
-            </select>
-
-            <button
-              type="button"
-              onClick={() => setInjuryOnlyFilter((v) => !v)}
-              className={`px-3 py-2 rounded-xl text-xs font-semibold border ${
-                injuryOnlyFilter
-                  ? 'bg-[var(--rose-soft)] border-[var(--rose)] text-[var(--rose)]'
-                  : 'bg-[var(--bg-input)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
-              }`}
-            >
-              Flags Only
-            </button>
-          </div>
-
-          {/* Recent Athlete Logs */}
-          <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-bold uppercase tracking-wide text-[var(--text-secondary)] flex items-center gap-2">
-                <Users className="w-4 h-4 text-[var(--brand-accent)]" />
-                {isAdultMode ? 'Recent Runner Logs' : 'Recent Athlete Logs'} ({filteredLogs.length})
-              </h2>
-            </div>
-
-            {filteredLogs.length === 0 ? (
-              <p className="text-xs text-[var(--text-muted)]">
-                {isAdultMode ? 'No matching runner logs found.' : 'No matching athlete logs found.'}
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {filteredLogs.slice(0, 40).map((log) => {
-                  const ath = athleteMap.get(log.athleteId);
-                  const pill = getBandPillProps(log.trainingGroup, trainingBands);
-                  const isEditingFeedback = editingFeedbackId === log.id;
-                  return (
-                    <div
-                      key={log.id}
-                      className="p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] space-y-2"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm font-bold">
-                              {ath?.displayName ?? log.athleteId}
-                            </span>
-                            <span
-                              style={pill.style}
-                              className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${pill.className}`}
-                            >
-                              {getBandDisplayName(log.trainingGroup, trainingBands)}
-                            </span>
-                            <span className="text-xs text-[var(--text-muted)] tabular-nums">
-                              {log.logDate}
-                            </span>
-                          </div>
-                          <p className="text-xs text-[var(--text-secondary)] mt-0.5 tabular-nums">
-                            {formatCompletionLabel(log.completionStatus)}
-                            {log.actualMiles != null ? ` • ${log.actualMiles} mi` : ''}
-                            {log.actualMinutes != null ? ` • ${log.actualMinutes} min` : ''}
-                            {log.rpe != null ? ` • RPE ${log.rpe}/10` : ''}
-                          </p>
-                          {log.notes && (
-                            <p className="text-xs text-[var(--text-muted)] italic mt-0.5">
-                              {log.notes}
-                            </p>
-                          )}
-                        </div>
-
-                        <div className="flex items-center gap-2">
-                          {log.injuryFlag !== 'None' && (
-                            <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full bg-[var(--rose-soft)] text-[var(--rose)]">
-                              <AlertTriangle className="w-3.5 h-3.5" />
-                              {formatInjuryLabel(log.injuryFlag)}
-                            </span>
-                          )}
-                          {onSaveCoachFeedback && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (isEditingFeedback) {
-                                  setEditingFeedbackId(null);
-                                } else {
-                                  setEditingFeedbackId(log.id);
-                                  setFeedbackDraft(log.coachFeedback ?? '');
-                                }
-                              }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs font-semibold hover:border-[var(--brand-accent)]"
-                            >
-                              <MessageSquare className="w-3 h-3 text-[var(--brand-accent)]" />
-                              {log.coachFeedback ? 'Edit Note' : 'Add Note'}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      {log.coachFeedback && !isEditingFeedback && (
-                        <div className="rounded-lg bg-[var(--gold-soft)] border border-[var(--brand-accent)]/35 px-2.5 py-1.5 text-xs">
-                          <span className="font-bold uppercase tracking-wide text-[10px] text-[var(--brand-accent)] mr-1.5">
-                            Coach Note:
-                          </span>
-                          {log.coachFeedback}
-                        </div>
-                      )}
-
-                      {isEditingFeedback && onSaveCoachFeedback && (
-                        <div className="flex flex-wrap gap-2 pt-1">
-                          <input
-                            type="text"
-                            value={feedbackDraft}
-                            onChange={(e) => setFeedbackDraft(e.target.value)}
-                            placeholder="Write quick encouragement or pacing feedback..."
-                            className="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onSaveCoachFeedback(log.id, feedbackDraft.trim());
-                              setEditingFeedbackId(null);
-                            }}
-                            className="px-3 py-1.5 rounded-lg bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold"
-                          >
-                            Save Note
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-            </div>
+            <CoachHomeDashboard
+              season={season}
+              athletes={athletes}
+              workouts={workouts}
+              workoutLogs={workoutLogs}
+              events={events}
+              eventRsvps={eventRsvps}
+              announcements={announcements}
+              announcementReads={announcementReads}
+              todayIso={todayIso}
+              trainingBands={trainingBands}
+              coachingMode={coachingMode}
+              teamName={teamName}
+              digestCopied={digestCopied}
+              onCopyDigest={() => void handleCopyDigest()}
+              onAcknowledgeInjuries={onAcknowledgeInjuries}
+              onSaveCoachFeedback={onSaveCoachFeedback}
+              onOpenWeekInPlanner={(weekNum, openDate) => {
+                setMonthlyJump({ weekNum, openDate, nonce: Date.now() });
+                setPlanSection('planner');
+                handleSelectSubtab('plan');
+              }}
+              onOpenMeetRegistration={
+                onSaveRsvp
+                  ? (meetId) => {
+                      if (meetId) setSelectedRegistrationMeetId(meetId);
+                      setCompeteSection('registration');
+                      handleSelectSubtab('compete');
+                    }
+                  : undefined
+              }
+              onOpenAnnouncements={
+                onSaveAnnouncement && onDeleteAnnouncement
+                  ? () => setHomeSection('announcements')
+                  : undefined
+              }
+              onOpenAccountability={() => {
+                setTeamSection('accountability');
+                handleSelectSubtab('team');
+              }}
+              onOpenNewEvent={onOpenNewEvent}
+            />
           )}
         </div>
       )}

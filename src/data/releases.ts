@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.21.0',
+    date: '2026-12-09',
+    title: 'Coaching Hub Home Dashboard & Date-Grouped Athlete Logs',
+    highlights: [
+      'Redesigned Coach Command → Home with an at-a-glance snapshot: Weekly Check-Ins, Injury Alerts, Unanswered Athlete Notes, and Next Meet countdown KPIs.',
+      'Added an interactive Mon–Sun Snapshot of the Week strip (click any day to jump directly into the Weekly Planner), active Alerts & Messages action panel, and still-published Announcements overview.',
+      'Moved Recent Athlete Logs to the bottom and combined entries by workout date with summary metrics (completed/modified/missed, total & avg mileage, avg minutes, avg RPE, notes, flags) and a per-date Expand Athletes button.',
+    ],
+  },
+  {
     version: '1.20.0',
     date: '2026-12-08',
     title: 'Meet Type Formats (XC, Indoor & Outdoor) & Indiana Standard Defaults',
