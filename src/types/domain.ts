@@ -4,6 +4,7 @@ export type AnyTrainingGroup = TrainingGroup | PostseasonGroup;
 
 export type TeamLogoIconId = 'Award' | 'Flame' | 'Shield' | 'Trophy' | 'Zap' | 'Compass' | 'Star';
 export type CoachingMode = 'high_school' | 'adult';
+export type VolumeUnit = 'min' | 'mi';
 
 export type DisciplineId = 'sprints' | 'hurdles' | 'mid_distance' | 'distance';
 export type MeetType = 'outdoor_track' | 'indoor_track' | 'xc';
@@ -55,6 +56,7 @@ export interface TeamSettings {
   logoIcon: TeamLogoIconId;
   logoDataUrl: string | null;
   trainingBands: TrainingBand[];
+  defaultVolumeUnit?: VolumeUnit;
   enabledDisciplines?: DisciplineId[];
   enabledEvents?: string[];
   meetEventDefaults?: MeetEventDefaults;

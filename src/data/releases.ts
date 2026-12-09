@@ -2,6 +2,18 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.24.0',
+    date: '2026-12-09',
+    title: 'Default Units (mi/min), Adult Workout Types, Planner Undo & Roster Controls',
+    highlights: [
+      'Added a coach-level Default Run Volume Unit setting (Minutes or Miles) under Settings → Training Setup, automatically initializing empty Easy, Long, Tempo, and Progression cells while preserving per-cell mi/min toggles.',
+      'Unlocked the Workout Types manager in Settings for Adult Coaching mode so private coaches can add, rename, disable, reorder, and customize run categories right inside the 1-on-1 Weekly Planner.',
+      'Added multi-step Undo & Redo buttons (plus ⌘Z / Ctrl+Z and ⇧⌘Z / Ctrl+Y keyboard shortcuts) to both the 1-on-1 Adult Planner and High School Weekly Workout Planner.',
+      'Streamlined VDOT adjustments with − / + steppers, Reset to Auto, and live Easy/Tempo pace previews in Roster Management, plus a quick VDOT adjustment popover right inside the 1-on-1 Weekly Planner header.',
+      'Added permanent athlete/runner deletion (with confirmation modal and cascading cleanup alongside the existing Inactive option) to Roster Management.',
+    ],
+  },
+  {
     version: '1.23.1',
     date: '2026-12-09',
     title: 'Athlete Schedule Week Dropdown Navigation',

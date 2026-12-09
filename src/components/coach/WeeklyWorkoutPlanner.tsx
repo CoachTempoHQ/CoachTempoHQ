@@ -8,9 +8,11 @@ import {
   ChevronLeft,
   ChevronRight,
   CopyPlus,
+  Redo2,
   Save,
   SlidersHorizontal,
   Sparkles,
+  Undo2,
 } from 'lucide-react';
 import type {
   AnyTrainingGroup,
@@ -24,6 +26,7 @@ import type {
   TrainingBand,
   TrainingGroup,
   VdotEntry,
+  VolumeUnit,
   Workout,
   WorkoutCategory,
 } from '../../types/domain';
@@ -60,6 +63,13 @@ import {
 } from '../../lib/groupColors';
 import { getBandDiscipline } from '../../lib/disciplines';
 import { DEFAULT_TRAINING_BANDS } from '../../lib/teamSettings';
+import {
+  createUndoHistory,
+  pushUndoSnapshot,
+  stepRedo,
+  stepUndo,
+  type UndoHistoryState,
+} from '../../lib/undoHistory';
 
 interface WeeklyWorkoutPlannerProps {
   season: Season | null;
@@ -74,6 +84,7 @@ interface WeeklyWorkoutPlannerProps {
   todayIso: string;
   trainingBands?: TrainingBand[];
   workoutTypes?: TenantWorkoutType[];
+  defaultVolumeUnit?: VolumeUnit;
   enabledEvents?: string[];
   scopedDisciplines?: DisciplineId[];
   practiceLocations?: string[];
@@ -106,6 +117,7 @@ export function WeeklyWorkoutPlanner({
   todayIso,
   trainingBands = DEFAULT_TRAINING_BANDS,
   workoutTypes,
+  defaultVolumeUnit = 'min',
   enabledEvents,
   scopedDisciplines,
   practiceLocations,
@@ -160,6 +172,11 @@ export function WeeklyWorkoutPlanner({
     () => initialWeekNum ?? defaultCurrentWeek
   );
   const [draftDays, setDraftDays] = useState<WeeklyDraftDay[]>([]);
+  const draftDaysRef = useRef<WeeklyDraftDay[]>([]);
+  draftDaysRef.current = draftDays;
+  const [undoHistory, setUndoHistory] = useState<UndoHistoryState<WeeklyDraftDay[]>>(() =>
+    createUndoHistory()
+  );
   const [isDirty, setIsDirty] = useState(false);
   const [showPostseason, setShowPostseason] = useState(false);
   const [selectedCopyKey, setSelectedCopyKey] = useState<string>('');
@@ -230,6 +247,7 @@ export function WeeklyWorkoutPlanner({
     }
     if (weekChanged) {
       setStatusNotice(null);
+      setUndoHistory(createUndoHistory());
     }
   }, [activeWeekMeta.mondayIso, activeWeekMeta.weekNum, season, seasonWorkouts, trainingBands, workoutTypes, scopedDisciplines]);
 
@@ -295,11 +313,67 @@ export function WeeklyWorkoutPlanner({
     setSelectedWeekNum(nextWk);
   };
 
-  const updateDayInState = (dayIndex: number, updater: (cur: WeeklyDraftDay) => WeeklyDraftDay) => {
+  const updateDayInState = (
+    dayIndex: number,
+    updater: (cur: WeeklyDraftDay) => WeeklyDraftDay,
+    coalesceKey?: string
+  ) => {
+    setUndoHistory((h) =>
+      pushUndoSnapshot(h, draftDaysRef.current, coalesceKey ? { coalesceKey } : undefined)
+    );
     setDraftDays((prev) => prev.map((d) => (d.dayIndex === dayIndex ? updater(d) : d)));
     setIsDirty(true);
     setStatusNotice(null);
   };
+
+  const handleUndo = () => {
+    const res = stepUndo(undoHistory, draftDaysRef.current);
+    if (!res) return;
+    setUndoHistory(res.history);
+    setDraftDays(res.restored);
+    setIsDirty(res.history.past.length > 0);
+    setStatusNotice('Undid last change.');
+  };
+
+  const handleRedo = () => {
+    const res = stepRedo(undoHistory, draftDaysRef.current);
+    if (!res) return;
+    setUndoHistory(res.history);
+    setDraftDays(res.restored);
+    setIsDirty(true);
+    setStatusNotice('Redid change.');
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+      const mod = e.metaKey || e.ctrlKey;
+      if (!mod) return;
+      const key = e.key.toLowerCase();
+      if (key === 'z' && !e.shiftKey) {
+        if (undoHistory.past.length > 0) {
+          e.preventDefault();
+          handleUndo();
+        }
+      } else if ((key === 'z' && e.shiftKey) || (e.ctrlKey && key === 'y')) {
+        if (undoHistory.future.length > 0) {
+          e.preventDefault();
+          handleRedo();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   const applyCopyKey = (copyKey: string) => {
     if (!copyKey) return;
@@ -321,6 +395,7 @@ export function WeeklyWorkoutPlanner({
         trainingBands,
         workoutTypes: activeWorkoutTypes,
       });
+      setUndoHistory((h) => pushUndoSnapshot(h, draftDaysRef.current));
       setDraftDays(copied);
       setIsDirty(true);
       setStatusNotice(
@@ -342,6 +417,7 @@ export function WeeklyWorkoutPlanner({
         trainingBands,
         workoutTypes: activeWorkoutTypes,
       });
+      setUndoHistory((h) => pushUndoSnapshot(h, draftDaysRef.current));
       setDraftDays(stamped);
       setIsDirty(true);
       setStatusNotice(
@@ -353,6 +429,7 @@ export function WeeklyWorkoutPlanner({
   const handleSaveWeek = () => {
     const workoutsToSave = draftDays.map((d) => d.workout);
     onSaveWeekBatch(workoutsToSave, `Week ${activeWeekMeta.weekNum}`);
+    setUndoHistory(createUndoHistory());
     setIsDirty(false);
     setStatusNotice(`Saved all 7 days for Week ${activeWeekMeta.weekNum}.`);
   };
@@ -412,6 +489,35 @@ export function WeeklyWorkoutPlanner({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-0.5">
+              <button
+                type="button"
+                onClick={handleUndo}
+                disabled={undoHistory.past.length === 0}
+                title="Undo last edit (⌘Z / Ctrl+Z)"
+                aria-label="Undo last edit"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold text-[var(--text-primary)] hover:bg-[var(--bg-card)] disabled:opacity-35 transition"
+              >
+                <Undo2 className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                Undo
+                {undoHistory.past.length > 0 && (
+                  <span className="text-[10px] text-[var(--text-muted)] tabular-nums">
+                    ({undoHistory.past.length})
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={handleRedo}
+                disabled={undoHistory.future.length === 0}
+                title="Redo (⇧⌘Z / Ctrl+Y)"
+                aria-label="Redo last undone edit"
+                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-bold text-[var(--text-primary)] hover:bg-[var(--bg-card)] disabled:opacity-35 transition"
+              >
+                <Redo2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={() => setShowToolsBar((v) => !v)}
@@ -667,7 +773,8 @@ export function WeeklyWorkoutPlanner({
                                     cur,
                                     e.target.value as WorkoutCategory,
                                     trainingBands,
-                                    workoutTypes
+                                    workoutTypes,
+                                    defaultVolumeUnit
                                   )
                                 )
                               }
@@ -816,6 +923,7 @@ export function WeeklyWorkoutPlanner({
                             isLinked={isLinked}
                             isEdited={isEdited}
                             showPostseasonFallback={showPostseason && !isPrimaryBand}
+                            defaultVolumeUnit={defaultVolumeUnit}
                             raceDistances={
                               enabledEvents && enabledEvents.length > 0 ? enabledEvents : undefined
                             }
@@ -828,14 +936,17 @@ export function WeeklyWorkoutPlanner({
                                 : undefined
                             }
                             onUpdateFields={(patch) =>
-                              updateDayInState(day.dayIndex, (cur) =>
-                                updateStructuredCellInDraft(
-                                  cur,
-                                  group,
-                                  patch,
-                                  trainingBands,
-                                  workoutTypes
-                                )
+                              updateDayInState(
+                                day.dayIndex,
+                                (cur) =>
+                                  updateStructuredCellInDraft(
+                                    cur,
+                                    group,
+                                    patch,
+                                    trainingBands,
+                                    workoutTypes
+                                  ),
+                                `cell:${day.dayIndex}:${group}`
                               )
                             }
                             onRelink={() =>
@@ -979,7 +1090,7 @@ export function WeeklyWorkoutPlanner({
         practiceTimes={practiceTimes}
         onChangeDay={(updated) => {
           if (drawerDayIndex == null) return;
-          updateDayInState(drawerDayIndex, () => updated);
+          updateDayInState(drawerDayIndex, () => updated, `drawer:${drawerDayIndex}`);
         }}
         onClose={() => setDrawerDayIndex(null)}
       />

@@ -24,7 +24,7 @@ import {
   getVdotEntry,
 } from './vdot';
 import { buildWatchStepsForCathedralWorkout } from './watchExport';
-import type { Athlete, Season, TeamEvent, Workout } from '../types/domain';
+import type { Athlete, Season, TeamEvent, TenantWorkoutType, Workout } from '../types/domain';
 
 const TEST_SEASON: Season = {
   id: 'season-adult-2026',
@@ -244,5 +244,62 @@ describe('Adult 1-on-1 Coaching Engine & Multi-Tenant Demo Isolation', () => {
     const adultWorkouts = demo.workouts.filter((w) => w.programId === 'demo-adult-coach');
     expect(hsWorkouts.every((w) => !w.athleteId)).toBe(true);
     expect(adultWorkouts.every((w) => Boolean(w.athleteId))).toBe(true);
+  });
+
+  it('supports custom adult workout types and coach defaultVolumeUnit = mi', () => {
+    const customTypes: TenantWorkoutType[] = [
+      {
+        id: 'easy-base',
+        label: 'Easy / Base Run',
+        template: 'duration',
+        enabled: true,
+        disciplines: ['distance'],
+      },
+      {
+        id: 'marathon-pace',
+        label: 'Marathon Pace',
+        template: 'wu_main_cd',
+        enabled: true,
+        disciplines: ['distance'],
+        isCustom: true,
+      },
+      {
+        id: 'hill-strides',
+        label: 'Hill Sprints',
+        template: 'reps_sets',
+        enabled: true,
+        disciplines: ['distance'],
+        defaultIntensityPct: 95,
+        isCustom: true,
+      },
+    ];
+
+    const draft = buildAdultDraftWeek({
+      athleteId: RUNNER_A.id,
+      targetMondayIso: '2026-03-09',
+      targetWeekNum: 2,
+      season: TEST_SEASON,
+      allWorkouts: [],
+    });
+
+    let tue = changeAdultDayCategory(draft[1], 'Marathon Pace', customTypes, 'mi');
+    tue = updateAdultDayStructuredCell(
+      tue,
+      { warmupMin: 15, mainValue: 6, mainUnit: 'mi', cooldownMin: 10 },
+      customTypes
+    );
+    expect(resolveAdultWorkoutPrescription(tue.workout).title).toBe('6 mi Marathon Pace');
+    expect(resolveAdultWorkoutPrescription(tue.workout).details).toBe(
+      'WU: 15 min • 6 mi Marathon Pace • CD: 10 min'
+    );
+
+    let wed = changeAdultDayCategory(draft[2], 'Hill Sprints', customTypes, 'mi');
+    expect(parsePrescriptionToStructured(resolveAdultWorkoutPrescription(wed.workout), 'Hill Sprints', customTypes).intensityPct).toBe(95);
+    wed = updateAdultDayStructuredCell(
+      wed,
+      { reps: 6, workAmount: 100, workUnit: 'm', recoveryAmount: 2, recoveryUnit: 'min' },
+      customTypes
+    );
+    expect(resolveAdultWorkoutPrescription(wed.workout).title).toBe('6 x 100m @ 95%');
   });
 });

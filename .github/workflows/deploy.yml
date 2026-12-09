@@ -38,11 +38,22 @@ jobs:
       - name: Run unit tests
         run: npm test
 
+      - name: Compute base path
+        id: basepath
+        run: |
+          if [ -n "${{ vars.VITE_APP_BASE_PATH }}" ]; then
+            echo "base=${{ vars.VITE_APP_BASE_PATH }}" >> "$GITHUB_OUTPUT"
+          elif [[ "${{ github.event.repository.name }}" == *.github.io ]]; then
+            echo "base=/" >> "$GITHUB_OUTPUT"
+          else
+            echo "base=/${{ github.event.repository.name }}/" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build production bundle
         env:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
-          VITE_APP_BASE_PATH: ${{ vars.VITE_APP_BASE_PATH || '/cathedral-distance-hub/' }}
+          VITE_APP_BASE_PATH: ${{ steps.basepath.outputs.base }}
         run: npm run build
 
       - name: Upload Pages artifact

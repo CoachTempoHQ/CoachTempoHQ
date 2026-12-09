@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link2 } from 'lucide-react';
 import type {
   AnyTrainingGroup,
@@ -9,6 +9,7 @@ import type {
   RecoveryUnit,
   StructuredCellFields,
   TenantWorkoutType,
+  VolumeUnit,
   WorkoutCategory,
 } from '../../types/domain';
 import {
@@ -34,6 +35,7 @@ interface PlannerCellEditorProps {
   isEdited: boolean;
   showPostseasonFallback?: boolean;
   allowMilesOnEasyLong?: boolean;
+  defaultVolumeUnit?: VolumeUnit;
   raceDistances?: readonly string[];
   workoutTypes?: TenantWorkoutType[];
   availableCategories?: TenantWorkoutType[];
@@ -67,7 +69,8 @@ export function PlannerCellEditor({
   isLinked,
   isEdited,
   showPostseasonFallback = false,
-  allowMilesOnEasyLong = false,
+  allowMilesOnEasyLong = true,
+  defaultVolumeUnit = 'min',
   raceDistances,
   workoutTypes,
   availableCategories,
@@ -79,6 +82,7 @@ export function PlannerCellEditor({
 }: PlannerCellEditorProps) {
   const [showHurdlePanel, setShowHurdlePanel] = useState(false);
   const [showTypeSelect, setShowTypeSelect] = useState(false);
+  const [emptyUnitOverride, setEmptyUnitOverride] = useState<VolumeUnit | null>(null);
   const displayGroup = groupLabel ?? group;
   const effectiveCategory = overrideCategory ?? prescription?.workoutCategory ?? category;
   const resolvedTemplate = resolveWorkoutTemplate(effectiveCategory, workoutTypes);
@@ -86,6 +90,10 @@ export function PlannerCellEditor({
   const availableRaceDistances =
     raceDistances && raceDistances.length > 0 ? raceDistances : RACE_DISTANCES;
   const isOverridden = Boolean(overrideCategory);
+
+  useEffect(() => {
+    setEmptyUnitOverride(null);
+  }, [effectiveCategory]);
 
   const overrideSelector =
     availableCategories && availableCategories.length > 1 && onChangeOverrideCategory ? (
@@ -157,7 +165,13 @@ export function PlannerCellEditor({
         : effectiveCategory === 'Easy / Base Run'
           ? 'Easy Run'
           : effectiveCategory;
-    const isMilesUnit = allowMilesOnEasyLong && fields.miles != null && fields.minutes == null;
+    const isMilesUnit =
+      allowMilesOnEasyLong &&
+      (fields.miles != null
+        ? true
+        : fields.minutes != null
+          ? false
+          : (emptyUnitOverride ?? defaultVolumeUnit) === 'mi');
     const suffix = isMilesUnit ? `mi ${baseName}` : `min ${baseName}`;
     const displayVal = isMilesUnit ? fields.miles ?? '' : fields.minutes ?? '';
 
@@ -186,12 +200,24 @@ export function PlannerCellEditor({
           {allowMilesOnEasyLong && (
             <button
               type="button"
-              onClick={() =>
-                isMilesUnit
-                  ? onUpdateFields({ minutes: fields.miles ? Math.round(fields.miles * 8) : null, miles: null })
-                  : onUpdateFields({ miles: fields.minutes ? Math.round((fields.minutes / 8) * 2) / 2 : null, minutes: null })
-              }
+              onClick={() => {
+                if (isMilesUnit) {
+                  if (fields.miles != null) {
+                    onUpdateFields({ minutes: Math.round(fields.miles * 8), miles: null });
+                  } else {
+                    setEmptyUnitOverride('min');
+                  }
+                } else if (fields.minutes != null) {
+                  onUpdateFields({
+                    miles: Math.round((fields.minutes / 8) * 2) / 2,
+                    minutes: null,
+                  });
+                } else {
+                  setEmptyUnitOverride('mi');
+                }
+              }}
               title="Toggle minutes / miles"
+              aria-label={`Toggle ${displayGroup} volume unit`}
               className="px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[10px] font-bold text-[var(--text-primary)]"
             >
               {isMilesUnit ? 'mi' : 'min'}
@@ -928,29 +954,56 @@ export function PlannerCellEditor({
   }
 
   // Tempo, Progression & custom WU/Main/CD categories
-  const suffixLabel =
-    effectiveCategory === 'Tempo'
-      ? 'min Tempo'
-      : effectiveCategory === 'Progression'
-        ? 'min Progression'
-        : `min ${effectiveCategory}`;
+  const unit: VolumeUnit =
+    fields.mainValue != null
+      ? fields.mainUnit === 'mi'
+        ? 'mi'
+        : 'min'
+      : emptyUnitOverride ?? defaultVolumeUnit;
+  const suffixLabel = effectiveCategory;
   return (
     <div className="space-y-1">
       {wuCdRow}
-      <div className="flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-2 py-1 bg-[var(--bg-input)] focus-within:border-[#C8A951]">
+      <div className="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2 py-1 bg-[var(--bg-input)] focus-within:border-[#C8A951]">
         <input
           type="number"
           min={0}
-          max={120}
-          step={1}
+          max={unit === 'mi' ? 40 : 120}
+          step={unit === 'mi' ? 0.5 : 1}
           value={fields.mainValue ?? ''}
           onChange={(e) =>
-            onUpdateFields({ mainValue: parseOptionalInt(e.target.value), mainUnit: 'min' })
+            onUpdateFields({
+              mainValue:
+                unit === 'mi'
+                  ? parseOptionalNum(e.target.value)
+                  : parseOptionalInt(e.target.value),
+              mainUnit: unit,
+            })
           }
-          placeholder={effectiveCategory === 'Tempo' ? '20' : '25'}
-          aria-label={`${displayGroup} ${suffixLabel}`}
+          placeholder={unit === 'mi' ? '4' : effectiveCategory === 'Tempo' ? '20' : '25'}
+          aria-label={`${displayGroup} ${unit} ${suffixLabel}`}
           className="w-12 px-1 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-subtle)] text-center text-xs font-extrabold tabular-nums focus:outline-none focus:border-[#C8A951]"
         />
+        <button
+          type="button"
+          onClick={() => {
+            const nextUnit: VolumeUnit = unit === 'mi' ? 'min' : 'mi';
+            if (fields.mainValue != null) {
+              const converted =
+                nextUnit === 'min'
+                  ? Math.round(fields.mainValue * 7)
+                  : Math.round((fields.mainValue / 7) * 2) / 2;
+              onUpdateFields({ mainValue: converted, mainUnit: nextUnit });
+            } else {
+              setEmptyUnitOverride(nextUnit);
+            }
+          }}
+          title="Toggle miles / minutes"
+          aria-label={`Toggle ${displayGroup} ${effectiveCategory} unit`}
+          className="px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[10px] font-bold text-[var(--text-primary)]"
+        >
+          {unit}
+        </button>
         <span className="text-[11px] font-semibold text-[var(--text-secondary)] select-none whitespace-nowrap">
           {suffixLabel}
         </span>

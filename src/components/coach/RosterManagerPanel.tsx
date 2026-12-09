@@ -9,9 +9,12 @@ import {
   KeyRound,
   Layers,
   Mail,
+  Minus,
   Plus,
+  RotateCcw,
   Search,
   ShieldCheck,
+  Trash2,
   UserPlus,
   Users,
   X,
@@ -27,9 +30,11 @@ import type {
   TeamInviteCode,
   TrainingBand,
   TrainingGroup,
+  VdotEntry,
 } from '../../types/domain';
 import { POSTSEASON_GROUPS } from '../../engine/schedule';
-import { resolveAthleteVdot } from '../../engine/vdot';
+import { VDOT_TABLE } from '../../data/vdotTable';
+import { formatSeconds, getVdotEntry, resolveAthleteVdot } from '../../engine/vdot';
 import {
   computeGroupCounts,
   defaultSortDirForKey,
@@ -66,6 +71,7 @@ interface RosterManagerPanelProps {
   memberProfiles?: ProgramMemberProfile[];
   currentUserId?: string | null;
   results: RaceResult[];
+  vdotTable?: VdotEntry[];
   inviteCodes: TeamInviteCode[];
   activeSeasonId: string | null;
   trainingBands?: TrainingBand[];
@@ -75,6 +81,7 @@ interface RosterManagerPanelProps {
   isAdmin?: boolean;
   onUpdateAthlete: (athlete: Athlete) => void;
   onAddAthlete?: (athlete: Athlete) => void;
+  onDeleteAthlete?: (athlete: Athlete) => void;
   onSaveCoach?: (coach: Coach) => void;
   onPromoteAthleteToCoach?: (
     athlete: Athlete,
@@ -96,10 +103,14 @@ const SORTABLE_COLUMNS: { key: RosterSortKey; label: string }[] = [
 
 function ManualVdotInput({
   value,
+  activeVdot,
+  vdotTable,
   label,
   onCommit,
 }: {
   value: number | null;
+  activeVdot: number;
+  vdotTable: VdotEntry[];
   label: string;
   onCommit: (next: number | null) => void;
 }) {
@@ -124,27 +135,83 @@ function ManualVdotInput({
     }
   };
 
+  const stepValue = (delta: number) => {
+    const base =
+      draft.trim() !== '' && Number.isFinite(Number(draft))
+        ? Math.round(Number(draft))
+        : Math.round(activeVdot);
+    const next = Math.max(30, Math.min(85, base + delta));
+    setDraft(String(next));
+    if (next !== value) onCommit(next);
+  };
+
+  const previewVdotNum =
+    draft.trim() !== '' && Number.isFinite(Number(draft))
+      ? Math.max(30, Math.min(85, Math.round(Number(draft))))
+      : activeVdot;
+  const previewEntry = getVdotEntry(previewVdotNum, vdotTable);
+
   return (
-    <input
-      type="number"
-      min={30}
-      max={85}
-      value={draft}
-      aria-label={label}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={commitDraft}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          e.currentTarget.blur();
-        } else if (e.key === 'Escape') {
-          setDraft(value != null ? String(value) : '');
-          e.currentTarget.blur();
-        }
-      }}
-      placeholder="Auto"
-      className="w-16 px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] tabular-nums"
-    />
+    <div className="space-y-0.5">
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          onClick={() => stepValue(-1)}
+          title="Decrease VDOT by 1"
+          aria-label={`Decrease ${label}`}
+          className="p-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-[var(--text-secondary)]"
+        >
+          <Minus className="w-3 h-3" />
+        </button>
+        <input
+          type="number"
+          min={30}
+          max={85}
+          value={draft}
+          aria-label={label}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commitDraft}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              e.currentTarget.blur();
+            } else if (e.key === 'Escape') {
+              setDraft(value != null ? String(value) : '');
+              e.currentTarget.blur();
+            }
+          }}
+          placeholder="Auto"
+          className="w-14 px-1.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] text-center tabular-nums"
+        />
+        <button
+          type="button"
+          onClick={() => stepValue(1)}
+          title="Increase VDOT by 1"
+          aria-label={`Increase ${label}`}
+          className="p-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-[var(--text-secondary)]"
+        >
+          <Plus className="w-3 h-3" />
+        </button>
+        {value != null && (
+          <button
+            type="button"
+            onClick={() => {
+              setDraft('');
+              onCommit(null);
+            }}
+            title="Reset to race/baseline Auto VDOT"
+            aria-label={`Reset ${label} to Auto`}
+            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[10px] font-semibold text-[var(--text-secondary)] hover:border-[var(--brand-accent)]"
+          >
+            <RotateCcw className="w-2.5 h-2.5" />
+            Auto
+          </button>
+        )}
+      </div>
+      <p className="text-[10px] text-[var(--text-muted)] tabular-nums whitespace-nowrap">
+        E {formatSeconds(previewEntry.easyLowSec)} • T {formatSeconds(previewEntry.tempo30Sec)}
+      </p>
+    </div>
   );
 }
 
@@ -154,6 +221,7 @@ export function RosterManagerPanel({
   memberProfiles = [],
   currentUserId = null,
   results,
+  vdotTable = VDOT_TABLE,
   inviteCodes,
   activeSeasonId,
   trainingBands = DEFAULT_TRAINING_BANDS,
@@ -163,6 +231,7 @@ export function RosterManagerPanel({
   isAdmin = false,
   onUpdateAthlete,
   onAddAthlete,
+  onDeleteAthlete,
   onSaveCoach,
   onPromoteAthleteToCoach,
   onDemoteCoachToAthlete,
@@ -213,6 +282,7 @@ export function RosterManagerPanel({
     email: string;
   } | null>(null);
   const [demoteTarget, setDemoteTarget] = useState<Coach | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Athlete | null>(null);
   const [roleBusy, setRoleBusy] = useState(false);
 
   const [inviteModal, setInviteModal] = useState<{
@@ -750,6 +820,8 @@ export function RosterManagerPanel({
         <td className="py-2 pr-2">
           <ManualVdotInput
             value={athlete.manualVdot}
+            activeVdot={vdot.activeVdot}
+            vdotTable={vdotTable}
             label={`${athlete.displayName} manual VDOT`}
             onCommit={(v) =>
               onUpdateAthlete({
@@ -803,6 +875,17 @@ export function RosterManagerPanel({
               >
                 <ShieldCheck className="w-3 h-3 text-[var(--brand-accent)]" />
                 Make Coach
+              </button>
+            )}
+            {onDeleteAthlete && (
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(athlete)}
+                title={`Delete ${athlete.displayName} permanently from roster`}
+                aria-label={`Delete ${athlete.displayName}`}
+                className="p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--rose)] hover:bg-[var(--rose-soft)] text-[var(--text-muted)] hover:text-[var(--rose)] transition"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
@@ -1899,6 +1982,58 @@ export function RosterManagerPanel({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Delete Athlete Confirmation Modal */}
+      {deleteTarget && onDeleteAthlete && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-athlete-title"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 shadow-2xl space-y-4">
+            <h4 id="delete-athlete-title" className="text-sm font-extrabold text-[var(--rose)]">
+              Delete {deleteTarget.displayName} Permanently?
+            </h4>
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+              This permanently removes {deleteTarget.displayName} from the roster along with their
+              individual workouts, workout logs, and race results. If you want to keep historical
+              training logs, mark them <strong>Inactive</strong> instead.
+            </p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              {deleteTarget.isActive && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUpdateAthlete({ ...deleteTarget, isActive: false });
+                    setDeleteTarget(null);
+                  }}
+                  className="px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold"
+                >
+                  Mark Inactive
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  onDeleteAthlete(deleteTarget);
+                  setDeleteTarget(null);
+                }}
+                className="px-4 py-2 rounded-xl bg-[var(--rose)] text-white text-xs font-bold"
+              >
+                Delete Permanently
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

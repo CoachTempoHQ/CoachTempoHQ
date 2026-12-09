@@ -5,6 +5,7 @@ import type {
   TeamSettings,
   TenantWorkoutType,
   TrainingBand,
+  VolumeUnit,
   WorkoutInputTemplate,
 } from '../types/domain';
 import { VALID_DISCIPLINE_IDS } from './disciplines';
@@ -232,6 +233,13 @@ export function sanitizeTeamSettings(
   const coachingMode: CoachingMode =
     raw.coachingMode === 'adult' ? 'adult' : 'high_school';
 
+  const defaultVolumeUnit: VolumeUnit | undefined =
+    raw.defaultVolumeUnit === 'mi'
+      ? 'mi'
+      : raw.defaultVolumeUnit === 'min'
+        ? 'min'
+        : undefined;
+
   const parseCutdown = (val: unknown): number | undefined => {
     if (typeof val !== 'number' || !Number.isFinite(val)) return undefined;
     return Math.max(0, Math.min(120, Math.round(val)));
@@ -398,6 +406,7 @@ export function sanitizeTeamSettings(
   return {
     programId,
     coachingMode,
+    ...(defaultVolumeUnit ? { defaultVolumeUnit } : {}),
     teamName,
     teamSubtitle,
     primaryColor,

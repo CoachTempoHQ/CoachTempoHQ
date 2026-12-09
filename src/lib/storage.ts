@@ -100,6 +100,12 @@ export type SyncOp =
   | {
       id: string;
       enqueuedAt: string;
+      type: 'delete_athlete';
+      payload: { athleteId: string };
+    }
+  | {
+      id: string;
+      enqueuedAt: string;
       type: 'upsert_plan_template';
       payload: PlanTemplate;
     }
