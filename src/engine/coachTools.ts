@@ -805,3 +805,418 @@ export function groupWorkoutLogsByDate(
     };
   });
 }
+
+export interface AdultClientPulseRow {
+  athlete: Athlete;
+  plannedThisWeekCount: number;
+  plannedNextWeekCount: number;
+  loggedThisWeekCount: number;
+  thisWeekMiles: number;
+  daysSinceLastLog: number | null;
+  isQuiet: boolean;
+  needsProgramming: boolean;
+  hasUnackedInjury: boolean;
+  unrepliedNotesCount: number;
+  nextGoalRace: TeamEvent | null;
+  weeksToGoalRace: number | null;
+}
+
+export interface AdultUpcomingGoalRace {
+  event: TeamEvent;
+  athlete: Athlete | null;
+  daysUntil: number;
+  weeksUntil: number;
+}
+
+export interface AdultWeekDaySummary {
+  date: string;
+  dayLabel: string;
+  shortDate: string;
+  isToday: boolean;
+  isPast: boolean;
+  scheduledRunnersCount: number;
+  keyWorkoutsCount: number;
+  loggedCount: number;
+  injuryAlertCount: number;
+  goalRaces: TeamEvent[];
+}
+
+export interface AdultCoachingSnapshot {
+  mondayIso: string;
+  sundayIso: string;
+  nextMondayIso: string;
+  nextSundayIso: string;
+  weekNum: number;
+  nextWeekNum: number;
+  clients: AdultClientPulseRow[];
+  needsProgrammingClients: AdultClientPulseRow[];
+  quietClients: AdultClientPulseRow[];
+  upcomingGoalRaces: AdultUpcomingGoalRace[];
+  days: AdultWeekDaySummary[];
+}
+
+const KEY_WORKOUT_CATEGORIES = new Set<string>([
+  'Tempo',
+  'Progression',
+  'PPM',
+  'Fartlek',
+  'Intervals',
+  'Speed Endurance',
+  'Lactate Tolerance',
+  'Max Velocity / Flys',
+  'Block Starts / Accel',
+  'Hurdle Rhythm',
+  'Race / Meet',
+]);
+
+/**
+ * Build a multi-client 1-on-1 snapshot for Adult Coaches:
+ * per-runner weekly compliance, next-week programming gaps, quiet check-ins,
+ * individualized daily schedule counts, and staggered upcoming Goal Races.
+ */
+export function buildAdultCoachingSnapshot(params: {
+  workouts: Workout[];
+  events: TeamEvent[];
+  workoutLogs: WorkoutLog[];
+  athletes: Athlete[];
+  todayIso: string;
+  season: Season | null;
+}): AdultCoachingSnapshot {
+  const { workouts, events, workoutLogs, athletes, todayIso, season } = params;
+
+  const mondayIso = getMondayOfIsoDate(todayIso);
+  const sundayIso = addDaysIso(mondayIso, 6);
+  const nextMondayIso = addDaysIso(mondayIso, 7);
+  const nextSundayIso = addDaysIso(mondayIso, 13);
+  const noteCutoffIso = addDaysIso(todayIso, -6);
+
+  const activeAthletes = athletes.filter((a) => a.isActive);
+  const athleteById = new Map<string, Athlete>();
+  for (const a of activeAthletes) athleteById.set(a.id, a);
+
+  const thisWeekWorkoutNums = workouts
+    .filter((w) => w.workoutDate >= mondayIso && w.workoutDate <= sundayIso && w.weekNum > 0)
+    .map((w) => w.weekNum);
+
+  let weekNum = thisWeekWorkoutNums[0] ?? 1;
+  if (thisWeekWorkoutNums.length === 0 && season?.startDate) {
+    const seasonMonday = new Date(`${getMondayOfIsoDate(season.startDate)}T12:00:00Z`);
+    const curMonday = new Date(`${mondayIso}T12:00:00Z`);
+    const diffWeeks = Math.floor((curMonday.getTime() - seasonMonday.getTime()) / (7 * 86400000));
+    weekNum = Math.max(1, diffWeeks + 1);
+  }
+  const nextWeekNum = weekNum + 1;
+
+  const upcomingEvents = events
+    .filter((e) => e.eventDate >= todayIso)
+    .slice()
+    .sort((a, b) => a.eventDate.localeCompare(b.eventDate) || a.title.localeCompare(b.title));
+
+  const todayMs = new Date(`${todayIso}T12:00:00Z`).getTime();
+
+  const upcomingGoalRaces: AdultUpcomingGoalRace[] = upcomingEvents.map((evt) => {
+    const daysUntil = Math.max(
+      0,
+      Math.round((new Date(`${evt.eventDate}T12:00:00Z`).getTime() - todayMs) / 86400000)
+    );
+    const weeksUntil = Math.max(0, Math.ceil(daysUntil / 7));
+    return {
+      event: evt,
+      athlete: evt.athleteId ? athleteById.get(evt.athleteId) ?? null : null,
+      daysUntil,
+      weeksUntil,
+    };
+  });
+
+  const clients: AdultClientPulseRow[] = activeAthletes.map((athlete) => {
+    let plannedThisWeekCount = 0;
+    let plannedNextWeekCount = 0;
+    for (const w of workouts) {
+      if (w.athleteId !== athlete.id || w.workoutCategory === 'Off') continue;
+      if (w.workoutDate >= mondayIso && w.workoutDate <= sundayIso) {
+        plannedThisWeekCount += 1;
+      } else if (w.workoutDate >= nextMondayIso && w.workoutDate <= nextSundayIso) {
+        plannedNextWeekCount += 1;
+      }
+    }
+
+    let loggedThisWeekCount = 0;
+    let thisWeekMilesRaw = 0;
+    let latestLogDate = '';
+    let hasUnackedInjury = false;
+    let unrepliedNotesCount = 0;
+
+    for (const l of workoutLogs) {
+      if (l.athleteId !== athlete.id) continue;
+      if (l.logDate >= mondayIso && l.logDate <= sundayIso) {
+        loggedThisWeekCount += 1;
+        thisWeekMilesRaw += l.actualMiles ?? 0;
+      }
+      if (l.logDate <= todayIso && l.logDate > latestLogDate) {
+        latestLogDate = l.logDate;
+      }
+      if (l.injuryFlag !== 'None' && !l.injuryAcknowledgedAt) {
+        hasUnackedInjury = true;
+      }
+      if (
+        l.logDate >= noteCutoffIso &&
+        l.logDate <= todayIso &&
+        l.notes.trim().length > 0 &&
+        !(l.coachFeedback ?? '').trim()
+      ) {
+        unrepliedNotesCount += 1;
+      }
+    }
+
+    const daysSinceLastLog = latestLogDate
+      ? Math.max(
+          0,
+          Math.round((todayMs - new Date(`${latestLogDate}T12:00:00Z`).getTime()) / 86400000)
+        )
+      : null;
+    const isQuiet = daysSinceLastLog == null || daysSinceLastLog >= 3;
+    const needsProgramming = plannedNextWeekCount === 0;
+
+    const goalRaceMatch = upcomingGoalRaces.find(
+      (g) => g.event.athleteId === athlete.id || !g.event.athleteId
+    );
+
+    return {
+      athlete,
+      plannedThisWeekCount,
+      plannedNextWeekCount,
+      loggedThisWeekCount,
+      thisWeekMiles: Math.round(thisWeekMilesRaw * 10) / 10,
+      daysSinceLastLog,
+      isQuiet,
+      needsProgramming,
+      hasUnackedInjury,
+      unrepliedNotesCount,
+      nextGoalRace: goalRaceMatch?.event ?? null,
+      weeksToGoalRace: goalRaceMatch ? goalRaceMatch.weeksUntil : null,
+    };
+  });
+
+  clients.sort((a, b) => {
+    if (a.hasUnackedInjury !== b.hasUnackedInjury) return a.hasUnackedInjury ? -1 : 1;
+    if (a.needsProgramming !== b.needsProgramming) return a.needsProgramming ? -1 : 1;
+    if (a.isQuiet !== b.isQuiet) return a.isQuiet ? -1 : 1;
+    if ((a.unrepliedNotesCount > 0) !== (b.unrepliedNotesCount > 0)) {
+      return a.unrepliedNotesCount > 0 ? -1 : 1;
+    }
+    return a.athlete.lastName.localeCompare(b.athlete.lastName);
+  });
+
+  const needsProgrammingClients = clients.filter((c) => c.needsProgramming);
+  const quietClients = clients.filter((c) => c.isQuiet);
+
+  const eventsByDate = new Map<string, TeamEvent[]>();
+  for (const e of events) {
+    const bucket = eventsByDate.get(e.eventDate) ?? [];
+    bucket.push(e);
+    eventsByDate.set(e.eventDate, bucket);
+  }
+
+  const days: AdultWeekDaySummary[] = WEEKDAY_SHORT.map((dayLabel, idx) => {
+    const date = addDaysIso(mondayIso, idx);
+    const dt = new Date(`${date}T12:00:00Z`);
+    const shortDate = `${dt.getUTCMonth() + 1}/${dt.getUTCDate()}`;
+
+    const scheduledRunnerIds = new Set<string>();
+    const keyRunnerIds = new Set<string>();
+    for (const w of workouts) {
+      if (w.workoutDate !== date || w.workoutCategory === 'Off') continue;
+      const runnerKey = w.athleteId ?? `shared-${w.id}`;
+      scheduledRunnerIds.add(runnerKey);
+      if (KEY_WORKOUT_CATEGORIES.has(String(w.workoutCategory))) {
+        keyRunnerIds.add(runnerKey);
+      }
+    }
+
+    const loggedIds = new Set<string>();
+    let injuryAlertCount = 0;
+    for (const l of workoutLogs) {
+      if (l.logDate !== date) continue;
+      if (athleteById.size === 0 || athleteById.has(l.athleteId)) {
+        loggedIds.add(l.athleteId);
+        if (l.injuryFlag !== 'None' && !l.injuryAcknowledgedAt) {
+          injuryAlertCount += 1;
+        }
+      }
+    }
+
+    return {
+      date,
+      dayLabel,
+      shortDate,
+      isToday: date === todayIso,
+      isPast: date < todayIso,
+      scheduledRunnersCount: scheduledRunnerIds.size,
+      keyWorkoutsCount: keyRunnerIds.size,
+      loggedCount: loggedIds.size,
+      injuryAlertCount,
+      goalRaces: eventsByDate.get(date) ?? [],
+    };
+  });
+
+  return {
+    mondayIso,
+    sundayIso,
+    nextMondayIso,
+    nextSundayIso,
+    weekNum,
+    nextWeekNum,
+    clients,
+    needsProgrammingClients,
+    quietClients,
+    upcomingGoalRaces,
+    days,
+  };
+}
+
+export interface RunnerWorkoutLogGroup {
+  athleteId: string;
+  athlete: Athlete | null;
+  latestLogDate: string;
+  logs: WorkoutLog[];
+  logCount: number;
+  completedCount: number;
+  modifiedOrXtCount: number;
+  missedCount: number;
+  totalMiles: number;
+  avgMiles: number | null;
+  avgMinutes: number | null;
+  avgRpe: number | null;
+  injuryCount: number;
+  unackedInjuryCount: number;
+  notesCount: number;
+  unrepliedNotesCount: number;
+}
+
+/**
+ * Group filtered logs by individual runner (ideal for 1-on-1 adult coaching),
+ * prioritizing open pain alerts & unanswered runner notes first.
+ */
+export function groupWorkoutLogsByRunner(
+  logs: WorkoutLog[],
+  athletes: Athlete[]
+): RunnerWorkoutLogGroup[] {
+  const athleteById = new Map<string, Athlete>();
+  for (const a of athletes) athleteById.set(a.id, a);
+
+  const byAthlete = new Map<string, WorkoutLog[]>();
+  for (const log of logs) {
+    const bucket = byAthlete.get(log.athleteId) ?? [];
+    bucket.push(log);
+    byAthlete.set(log.athleteId, bucket);
+  }
+
+  const groups: RunnerWorkoutLogGroup[] = Array.from(byAthlete.entries()).map(
+    ([athleteId, rawLogs]) => {
+      const sortedLogs = [...rawLogs].sort(
+        (a, b) => b.logDate.localeCompare(a.logDate) || b.updatedAt.localeCompare(a.updatedAt)
+      );
+
+      let completedCount = 0;
+      let modifiedOrXtCount = 0;
+      let missedCount = 0;
+      let totalMiles = 0;
+      let milesCount = 0;
+      let totalMinutes = 0;
+      let minutesCount = 0;
+      let totalRpe = 0;
+      let rpeCount = 0;
+      let injuryCount = 0;
+      let unackedInjuryCount = 0;
+      let notesCount = 0;
+      let unrepliedNotesCount = 0;
+
+      for (const log of sortedLogs) {
+        if (log.completionStatus === 'Completed' || log.completionStatus === 'OYO Completed') {
+          completedCount += 1;
+        } else if (log.completionStatus === 'Modified' || log.completionStatus === 'Cross-Train') {
+          modifiedOrXtCount += 1;
+        } else if (log.completionStatus === 'Missed' || log.completionStatus === 'Rest/Injured') {
+          missedCount += 1;
+        }
+
+        if (typeof log.actualMiles === 'number' && Number.isFinite(log.actualMiles) && log.actualMiles > 0) {
+          totalMiles += log.actualMiles;
+          milesCount += 1;
+        }
+        if (typeof log.actualMinutes === 'number' && Number.isFinite(log.actualMinutes) && log.actualMinutes > 0) {
+          totalMinutes += log.actualMinutes;
+          minutesCount += 1;
+        }
+        if (typeof log.rpe === 'number' && Number.isFinite(log.rpe) && log.rpe > 0) {
+          totalRpe += log.rpe;
+          rpeCount += 1;
+        }
+        if (log.injuryFlag !== 'None') {
+          injuryCount += 1;
+          if (!log.injuryAcknowledgedAt) {
+            unackedInjuryCount += 1;
+          }
+        }
+        if (log.notes.trim().length > 0) {
+          notesCount += 1;
+          if (!(log.coachFeedback ?? '').trim()) {
+            unrepliedNotesCount += 1;
+          }
+        }
+      }
+
+      return {
+        athleteId,
+        athlete: athleteById.get(athleteId) ?? null,
+        latestLogDate: sortedLogs[0]?.logDate ?? '',
+        logs: sortedLogs,
+        logCount: sortedLogs.length,
+        completedCount,
+        modifiedOrXtCount,
+        missedCount,
+        totalMiles: Math.round(totalMiles * 10) / 10,
+        avgMiles: milesCount > 0 ? Math.round((totalMiles / milesCount) * 10) / 10 : null,
+        avgMinutes: minutesCount > 0 ? Math.round(totalMinutes / minutesCount) : null,
+        avgRpe: rpeCount > 0 ? Math.round((totalRpe / rpeCount) * 10) / 10 : null,
+        injuryCount,
+        unackedInjuryCount,
+        notesCount,
+        unrepliedNotesCount,
+      };
+    }
+  );
+
+  return groups.sort((a, b) => {
+    if ((a.unackedInjuryCount > 0) !== (b.unackedInjuryCount > 0)) {
+      return a.unackedInjuryCount > 0 ? -1 : 1;
+    }
+    if ((a.unrepliedNotesCount > 0) !== (b.unrepliedNotesCount > 0)) {
+      return a.unrepliedNotesCount > 0 ? -1 : 1;
+    }
+    const dateCmp = b.latestLogDate.localeCompare(a.latestLogDate);
+    if (dateCmp !== 0) return dateCmp;
+    return (a.athlete?.lastName ?? a.athleteId).localeCompare(b.athlete?.lastName ?? b.athleteId);
+  });
+}
+
+/**
+ * Resolve an individual runner's prescribed workout category & headline for a given log.
+ */
+export function resolveLogWorkoutSummary(
+  log: WorkoutLog,
+  workouts: Workout[],
+  trainingBands: TrainingBand[] = []
+): { category: WorkoutCategory; title: string } | null {
+  const leadBandId = trainingBands[0]?.id ?? 'Blue';
+  const matched =
+    (log.workoutId ? workouts.find((w) => w.id === log.workoutId) : undefined) ??
+    workouts.find((w) => w.workoutDate === log.logDate && w.athleteId === log.athleteId) ??
+    workouts.find((w) => w.workoutDate === log.logDate && !w.athleteId);
+
+  if (!matched) return null;
+  return {
+    category: matched.workoutCategory,
+    title: resolveWorkoutHeadline(matched, leadBandId),
+  };
+}

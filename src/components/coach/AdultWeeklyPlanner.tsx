@@ -67,6 +67,7 @@ interface AdultWeeklyPlannerProps {
   todayIso: string;
   trainingBands?: TrainingBand[];
   initialWeekNum?: number | null;
+  initialAthleteId?: string | null;
   navNonce?: number;
   onSaveWeekBatch: (workouts: Workout[], label?: string) => void;
   onSaveTemplate: (tpl: PlanTemplate) => void;
@@ -92,6 +93,7 @@ export function AdultWeeklyPlanner({
   todayIso,
   trainingBands = DEFAULT_TRAINING_BANDS,
   initialWeekNum,
+  initialAthleteId,
   navNonce,
   onSaveWeekBatch,
   onSaveTemplate,
@@ -135,10 +137,15 @@ export function AdultWeeklyPlanner({
   const [quickCopyTargets, setQuickCopyTargets] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    if (initialWeekNum != null && navNonce != null) {
+    if (navNonce == null) return;
+    if (initialWeekNum != null) {
       setSelectedWeekNum(initialWeekNum);
     }
-  }, [initialWeekNum, navNonce]);
+    if (initialAthleteId) {
+      setSelectedAthleteId(initialAthleteId);
+      setViewMode('single');
+    }
+  }, [initialWeekNum, initialAthleteId, navNonce]);
 
   const cohortFilteredAthletes = useMemo(
     () =>

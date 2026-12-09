@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildAccountabilityMatrix,
+  buildAdultCoachingSnapshot,
   buildCoachAlertsSummary,
   buildCoachWeekSnapshot,
   buildTracksideSplitRows,
   estimateVdotFromRaceTime,
   generateWeeklyTeamDigest,
   groupWorkoutLogsByDate,
+  groupWorkoutLogsByRunner,
   parseBatchMeetResultsCsv,
+  resolveLogWorkoutSummary,
 } from './coachTools';
 import { DEFAULT_TRAINING_BANDS } from '../lib/teamSettings';
 import { buildDemoDataset } from '../data/demoSeed';
@@ -496,5 +499,174 @@ describe('coachTools engine', () => {
     expect(dec9.notesCount).toBe(2);
     expect(dec9.unrepliedNotesCount).toBe(1);
     expect(dec9.logs.map((l) => l.id)).toEqual(['L-FLAG-NOTE', 'L-NOTE-REPLIED']);
+  });
+
+  it('builds Adult 1-on-1 snapshot with quiet clients, next-week gaps, goal races & by-runner logs', () => {
+    const todayIso = '2026-12-09'; // Wed -> cur week Dec 7..13, next week Dec 14..20
+    const runners: Athlete[] = [
+      { ...sampleAthletes[0], id: 'R-ACTIVE', displayName: 'Alex Miller', lastName: 'Miller' },
+      { ...sampleAthletes[1], id: 'R-QUIET', displayName: 'Claire Murphy', lastName: 'Murphy' },
+    ];
+    const workouts: Workout[] = [
+      {
+        id: 'W-M1',
+        workoutDate: '2026-12-09',
+        seasonId: 'S-ADULT',
+        athleteId: 'R-ACTIVE',
+        weekNum: 4,
+        phase: 'In Season',
+        practiceTime: '',
+        location: '',
+        isOyo: false,
+        workoutCategory: 'Tempo',
+        primaryPaceZone: 'Tempo_30',
+        repDistanceM: null,
+        groupPrescriptions: { Individual: { title: '6 mi @ HMP', details: '' } },
+        structuredSteps: [],
+        stridesRx: '',
+        routines: [],
+        customAthletePaces: {},
+        coachNotes: '',
+      },
+      {
+        id: 'W-M2',
+        workoutDate: '2026-12-09',
+        seasonId: 'S-ADULT',
+        athleteId: 'R-QUIET',
+        weekNum: 4,
+        phase: 'In Season',
+        practiceTime: '',
+        location: '',
+        isOyo: false,
+        workoutCategory: 'Easy / Base Run',
+        primaryPaceZone: 'Easy',
+        repDistanceM: null,
+        groupPrescriptions: { Individual: { title: '40 min Easy', details: '' } },
+        structuredSteps: [],
+        stridesRx: '',
+        routines: [],
+        customAthletePaces: {},
+        coachNotes: '',
+      },
+      {
+        id: 'W-M1-NEXT',
+        workoutDate: '2026-12-14',
+        seasonId: 'S-ADULT',
+        athleteId: 'R-ACTIVE',
+        weekNum: 5,
+        phase: 'In Season',
+        practiceTime: '',
+        location: '',
+        isOyo: false,
+        workoutCategory: 'Easy / Base Run',
+        primaryPaceZone: 'Easy',
+        repDistanceM: null,
+        groupPrescriptions: { Individual: { title: '45 min Easy', details: '' } },
+        structuredSteps: [],
+        stridesRx: '',
+        routines: [],
+        customAthletePaces: {},
+        coachNotes: '',
+      },
+    ];
+    const events: TeamEvent[] = [
+      {
+        id: 'GOAL-1',
+        seasonId: 'S-ADULT',
+        athleteId: 'R-ACTIVE',
+        eventDate: '2027-01-17',
+        eventType: 'Meet',
+        title: 'Houston Half Marathon',
+        raceDistance: 'Half Marathon',
+        goalTime: '1:24:00',
+        location: 'Houston, TX',
+        busTime: '',
+        raceSchedule: '',
+        isIndoor: false,
+        eventsOffered: [],
+        relayRosters: {},
+        notes: '',
+      },
+    ];
+    const logs: WorkoutLog[] = [
+      {
+        id: 'LOG-A',
+        workoutId: 'W-M1',
+        athleteId: 'R-ACTIVE',
+        seasonId: 'S-ADULT',
+        logDate: '2026-12-09',
+        trainingGroup: 'HalfMarathon',
+        completionStatus: 'Completed',
+        actualMinutes: 46,
+        actualMiles: 7.2,
+        rpe: 7,
+        feelRating: 4,
+        splitsHit: '',
+        routinesCompleted: [],
+        injuryFlag: 'None',
+        injuryBodyParts: [],
+        injuryAcknowledgedAt: null,
+        injuryAcknowledgedBy: null,
+        notes: 'Hit 6:25s cleanly',
+        source: 'manual',
+        externalActivityId: null,
+        checkInPending: false,
+        updatedAt: '2026-12-09T14:00:00Z',
+      },
+      {
+        id: 'LOG-Q-OLD',
+        workoutId: null,
+        athleteId: 'R-QUIET',
+        seasonId: 'S-ADULT',
+        logDate: '2026-12-05',
+        trainingGroup: 'Marathon',
+        completionStatus: 'Completed',
+        actualMinutes: 50,
+        actualMiles: 6,
+        rpe: 5,
+        feelRating: 4,
+        splitsHit: '',
+        routinesCompleted: [],
+        injuryFlag: 'None',
+        injuryBodyParts: [],
+        injuryAcknowledgedAt: null,
+        injuryAcknowledgedBy: null,
+        notes: '',
+        source: 'manual',
+        externalActivityId: null,
+        checkInPending: false,
+        updatedAt: '2026-12-05T14:00:00Z',
+      },
+    ];
+
+    const snap = buildAdultCoachingSnapshot({
+      workouts,
+      events,
+      workoutLogs: logs,
+      athletes: runners,
+      todayIso,
+      season: null,
+    });
+
+    expect(snap.weekNum).toBe(4);
+    expect(snap.nextWeekNum).toBe(5);
+    expect(snap.needsProgrammingClients.map((c) => c.athlete.id)).toEqual(['R-QUIET']);
+    expect(snap.quietClients.map((c) => c.athlete.id)).toEqual(['R-QUIET']);
+    expect(snap.upcomingGoalRaces).toHaveLength(1);
+    expect(snap.upcomingGoalRaces[0].athlete?.id).toBe('R-ACTIVE');
+
+    const wed = snap.days.find((d) => d.date === '2026-12-09')!;
+    expect(wed.scheduledRunnersCount).toBe(2);
+    expect(wed.keyWorkoutsCount).toBe(1);
+    expect(wed.loggedCount).toBe(1);
+
+    const byRunner = groupWorkoutLogsByRunner(logs, runners);
+    expect(byRunner.map((g) => g.athleteId)).toEqual(['R-ACTIVE', 'R-QUIET']);
+    expect(byRunner[0].unrepliedNotesCount).toBe(1);
+
+    expect(resolveLogWorkoutSummary(logs[0], workouts, DEFAULT_TRAINING_BANDS)).toEqual({
+      category: 'Tempo',
+      title: '6 mi @ HMP',
+    });
   });
 });

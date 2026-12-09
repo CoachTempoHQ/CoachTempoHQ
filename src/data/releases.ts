@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.23.0',
+    date: '2026-12-09',
+    title: 'Adult Coaching Mode Home Dashboard (1-on-1 Client Pulse & Goal Races)',
+    highlights: [
+      'Tailored Coach Command → Home for Adult Coaching mode with client-first KPIs: Client Check-Ins (flagging quiet runners with 3+ days since last log), Next Week Plans (surfacing clients with 0 workouts scheduled next week), Pain Alerts, and Runner Notes.',
+      'Replaced the shared team strip in Adult mode with This Week Across Your Roster & a Client Roster Pulse queue with 1-click Plan handoff straight to that runner in the 1-on-1 Planner.',
+      'Added an Upcoming Goal Races panel with runner distance, goal time, and weeks-out countdowns, plus a By Runner | By Date toggle on Recent Runner Logs showing each client’s individualized workout.',
+    ],
+  },
+  {
     version: '1.22.0',
     date: '2026-12-09',
     title: 'Detailed Season Creator Milestones & Boys/Girls State Dates',

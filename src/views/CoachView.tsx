@@ -194,6 +194,7 @@ export function CoachView({
   const [monthlyJump, setMonthlyJump] = useState<{
     weekNum: number;
     openDate?: string;
+    athleteId?: string;
     nonce: number;
   } | null>(null);
   const [teamSection, setTeamSection] = useState<'roster' | 'accountability'>('roster');
@@ -413,7 +414,7 @@ export function CoachView({
             <CoachHomeDashboard
               season={season}
               athletes={athletes}
-              workouts={workouts}
+              workouts={isAdultMode ? allWorkouts : workouts}
               workoutLogs={workoutLogs}
               events={events}
               eventRsvps={eventRsvps}
@@ -427,8 +428,8 @@ export function CoachView({
               onCopyDigest={() => void handleCopyDigest()}
               onAcknowledgeInjuries={onAcknowledgeInjuries}
               onSaveCoachFeedback={onSaveCoachFeedback}
-              onOpenWeekInPlanner={(weekNum, openDate) => {
-                setMonthlyJump({ weekNum, openDate, nonce: Date.now() });
+              onOpenWeekInPlanner={(weekNum, openDate, athleteId) => {
+                setMonthlyJump({ weekNum, openDate, athleteId, nonce: Date.now() });
                 setPlanSection('planner');
                 handleSelectSubtab('plan');
               }}
@@ -441,6 +442,10 @@ export function CoachView({
                     }
                   : undefined
               }
+              onOpenGoalRaces={() => {
+                setCompeteSection('meets');
+                handleSelectSubtab('compete');
+              }}
               onOpenAnnouncements={
                 onSaveAnnouncement && onDeleteAnnouncement
                   ? () => setHomeSection('announcements')
@@ -479,6 +484,7 @@ export function CoachView({
                 todayIso={todayIso}
                 trainingBands={trainingBands}
                 initialWeekNum={effectivePlannerWeek}
+                initialAthleteId={monthlyJump?.athleteId ?? null}
                 navNonce={effectivePlannerNonce}
                 onSaveWeekBatch={onSaveWeekBatch}
                 onSaveTemplate={onSaveTemplate}
@@ -579,17 +585,26 @@ export function CoachView({
         </div>
       )}
 
-      {/* Pillar 4: Compete (Meet Registration + Meets & Relays + Results & Import) */}
+      {/* Pillar 4: Compete (Meet Registration + Meets & Relays / Goal Races + Results & Import) */}
       {subtab === 'compete' && (
         <div className="space-y-4">
           {onSaveRsvp && onOpenNewEvent && onEditEvent && (allAthletes?.length || athletes.length > 0 || currentAthlete) &&
-            renderSectionToggle(competeSection, setCompeteSection, [
-              { id: 'registration', label: 'Meet Registration', icon: ClipboardCheck },
-              { id: 'meets', label: 'Meets & Relays', icon: Flag },
-              { id: 'results', label: 'Results & Import', icon: Trophy },
-            ])}
+            renderSectionToggle(
+              competeSection,
+              setCompeteSection,
+              isAdultMode
+                ? [
+                    { id: 'meets', label: 'Goal Races', icon: Flag },
+                    { id: 'results', label: 'Results & Import', icon: Trophy },
+                  ]
+                : [
+                    { id: 'registration', label: 'Meet Registration', icon: ClipboardCheck },
+                    { id: 'meets', label: 'Meets & Relays', icon: Flag },
+                    { id: 'results', label: 'Results & Import', icon: Trophy },
+                  ]
+            )}
 
-          {competeSection === 'registration' && onSaveRsvp ? (
+          {!isAdultMode && competeSection === 'registration' && onSaveRsvp ? (
             <MeetRegistrationSheet
               events={events}
               eventRsvps={eventRsvps}
