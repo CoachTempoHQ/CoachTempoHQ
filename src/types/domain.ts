@@ -240,11 +240,15 @@ export interface Season {
   startDate: string;
   endDate: string;
   stateMeetDate: string | null;
+  boysStateMeetDate?: string | null;
+  girlsStateMeetDate?: string | null;
   preseasonStart: string | null;
+  callOutMeetingDate?: string | null;
   inSeasonStart: string | null;
   compStartDate: string | null;
   postseasonStart: string | null;
   finishDate: string | null;
+  banquetDate?: string | null;
   isActive: boolean;
 }
 

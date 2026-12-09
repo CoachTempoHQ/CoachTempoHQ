@@ -670,14 +670,28 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
       finish_date: s.finishDate,
       is_active: s.isActive,
     };
-    const fullSeason = s.programId ? { ...baseSeason, program_id: s.programId } : baseSeason;
+    const programSeason = s.programId ? { ...baseSeason, program_id: s.programId } : baseSeason;
+    const fullSeason = {
+      ...programSeason,
+      call_out_meeting_date: s.callOutMeetingDate ?? null,
+      boys_state_meet_date: s.boysStateMeetDate ?? null,
+      girls_state_meet_date: s.girlsStateMeetDate ?? null,
+      banquet_date: s.banquetDate ?? null,
+    };
     const { error } = await sb.from('seasons').upsert(fullSeason, { onConflict: 'id' });
     if (error) {
       if (isMissingColumnError(error)) {
-        const { error: retryErr } = await sb
+        const { error: programErr } = await sb
           .from('seasons')
-          .upsert(baseSeason, { onConflict: 'id' });
-        if (retryErr) throw retryErr;
+          .upsert(programSeason, { onConflict: 'id' });
+        if (programErr && isMissingColumnError(programErr)) {
+          const { error: retryErr } = await sb
+            .from('seasons')
+            .upsert(baseSeason, { onConflict: 'id' });
+          if (retryErr) throw retryErr;
+          return;
+        }
+        if (programErr) throw programErr;
         return;
       }
       throw error;
@@ -1164,11 +1178,21 @@ export async function pullCloudDataset(userId: string): Promise<{
     startDate: String(r.start_date).slice(0, 10),
     endDate: String(r.end_date).slice(0, 10),
     stateMeetDate: r.state_meet_date ? String(r.state_meet_date).slice(0, 10) : null,
+    boysStateMeetDate: r.boys_state_meet_date
+      ? String(r.boys_state_meet_date).slice(0, 10)
+      : null,
+    girlsStateMeetDate: r.girls_state_meet_date
+      ? String(r.girls_state_meet_date).slice(0, 10)
+      : null,
     preseasonStart: r.preseason_start ? String(r.preseason_start).slice(0, 10) : null,
+    callOutMeetingDate: r.call_out_meeting_date
+      ? String(r.call_out_meeting_date).slice(0, 10)
+      : null,
     inSeasonStart: r.in_season_start ? String(r.in_season_start).slice(0, 10) : null,
     compStartDate: r.comp_start_date ? String(r.comp_start_date).slice(0, 10) : null,
     postseasonStart: r.postseason_start ? String(r.postseason_start).slice(0, 10) : null,
     finishDate: r.finish_date ? String(r.finish_date).slice(0, 10) : null,
+    banquetDate: r.banquet_date ? String(r.banquet_date).slice(0, 10) : null,
     isActive: Boolean(r.is_active),
   }));
 

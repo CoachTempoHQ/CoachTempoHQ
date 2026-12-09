@@ -4,6 +4,7 @@ import type {
   PostseasonGroup,
   Season,
   SeasonPhase,
+  SeasonSport,
   TeamEvent,
   TrainingBand,
   TrainingGroup,
@@ -63,9 +64,138 @@ export function getUniformBandStep(
   return first;
 }
 
+export interface SeasonMilestoneInput {
+  preseasonStart: string;
+  callOutMeetingDate?: string | null;
+  inSeasonStart: string;
+  compStartDate?: string | null;
+  postseasonStart: string;
+  boysStateMeetDate?: string | null;
+  girlsStateMeetDate?: string | null;
+  banquetDate?: string | null;
+}
+
+function cleanOptionalDate(val: string | null | undefined): string | null {
+  const s = typeof val === 'string' ? val.trim() : '';
+  return s || null;
+}
+
+/**
+ * Resolve the target State Championship date for phase/countdown math,
+ * honoring Boys vs Girls dates when athlete gender is known.
+ */
+export function resolveStateMeetDate(
+  season: Season | null,
+  athleteGender?: 'F' | 'M' | 'X' | null
+): string | null {
+  if (!season) return null;
+  const boys = cleanOptionalDate(season.boysStateMeetDate);
+  const girls = cleanOptionalDate(season.girlsStateMeetDate);
+  if (athleteGender === 'M' && boys) return boys;
+  if (athleteGender === 'F' && girls) return girls;
+  if (cleanOptionalDate(season.stateMeetDate)) return cleanOptionalDate(season.stateMeetDate);
+  const candidates = [boys, girls].filter((d): d is string => Boolean(d)).sort();
+  return candidates[candidates.length - 1] ?? null;
+}
+
+/**
+ * Validate High School season milestone dates chronologically.
+ * Returns a human-readable error message, or null when valid.
+ */
+export function validateSeasonMilestoneDates(input: SeasonMilestoneInput): string | null {
+  const preseason = cleanOptionalDate(input.preseasonStart);
+  const inSeason = cleanOptionalDate(input.inSeasonStart);
+  const postseason = cleanOptionalDate(input.postseasonStart);
+  const boysState = cleanOptionalDate(input.boysStateMeetDate);
+  const girlsState = cleanOptionalDate(input.girlsStateMeetDate);
+  const banquet = cleanOptionalDate(input.banquetDate);
+
+  if (preseason && inSeason && inSeason < preseason) {
+    return 'First Day of Official Season must be on or after Preseason Conditioning Start Date.';
+  }
+  if (inSeason && postseason && postseason < inSeason) {
+    return 'Start of Postseason must be on or after First Day of Official Season.';
+  }
+  if (!inSeason && preseason && postseason && postseason < preseason) {
+    return 'Start of Postseason must be on or after Preseason Conditioning Start Date.';
+  }
+  if (postseason && boysState && boysState < postseason) {
+    return 'State Championship Date must be on or after Start of Postseason.';
+  }
+  if (postseason && girlsState && girlsState < postseason) {
+    return 'State Championship Date must be on or after Start of Postseason.';
+  }
+  const seasonBegin = preseason || inSeason;
+  if (banquet && seasonBegin && banquet < seasonBegin) {
+    return 'End of Year Banquet must be on or after the season start date.';
+  }
+  return null;
+}
+
+/**
+ * Build a complete Season object from detailed High School milestone dates.
+ * Keeps `startDate` anchored to Preseason Conditioning Start Date (not an earlier Call Out)
+ * and keeps `finishDate` at the final Championship date while letting Banquet extend `endDate`.
+ */
+export function buildSeasonFromMilestones(
+  params: SeasonMilestoneInput & {
+    id: string;
+    programId?: string;
+    name: string;
+    sport: SeasonSport;
+    isActive: boolean;
+  }
+): Season {
+  const preseasonStart = cleanOptionalDate(params.preseasonStart);
+  const callOutMeetingDate = cleanOptionalDate(params.callOutMeetingDate);
+  const inSeasonStart = cleanOptionalDate(params.inSeasonStart);
+  const compStartDate = cleanOptionalDate(params.compStartDate);
+  const postseasonStart = cleanOptionalDate(params.postseasonStart);
+  const boysStateMeetDate = cleanOptionalDate(params.boysStateMeetDate);
+  const girlsStateMeetDate = cleanOptionalDate(params.girlsStateMeetDate);
+  const banquetDate = cleanOptionalDate(params.banquetDate);
+
+  const startDate = preseasonStart || inSeasonStart || '';
+  const stateCandidates = [boysStateMeetDate, girlsStateMeetDate]
+    .filter((d): d is string => Boolean(d))
+    .sort();
+  const stateMeetDate = stateCandidates[stateCandidates.length - 1] ?? null;
+
+  const finishCandidates = [stateMeetDate, postseasonStart, inSeasonStart, startDate]
+    .filter((d): d is string => Boolean(d))
+    .sort();
+  const finishDate = finishCandidates[finishCandidates.length - 1] ?? startDate;
+
+  const endCandidates = [banquetDate, finishDate, startDate]
+    .filter((d): d is string => Boolean(d))
+    .sort();
+  const endDate = endCandidates[endCandidates.length - 1] ?? finishDate;
+
+  return {
+    id: params.id,
+    ...(params.programId ? { programId: params.programId } : {}),
+    name: params.name,
+    sport: params.sport,
+    startDate,
+    endDate,
+    stateMeetDate,
+    boysStateMeetDate,
+    girlsStateMeetDate,
+    preseasonStart,
+    callOutMeetingDate,
+    inSeasonStart,
+    compStartDate,
+    postseasonStart,
+    finishDate,
+    banquetDate,
+    isActive: params.isActive,
+  };
+}
+
 export function computeSeasonPhase(
   dateStr: string,
-  season: Season | null
+  season: Season | null,
+  athleteGender?: 'F' | 'M' | 'X' | null
 ): { phase: SeasonPhase; weeksToState: number | null } {
   if (!season) {
     return { phase: 'In Season', weeksToState: null };
@@ -73,8 +203,9 @@ export function computeSeasonPhase(
 
   const target = new Date(`${dateStr}T12:00:00`);
   let weeksToState: number | null = null;
-  if (season.stateMeetDate) {
-    const stateDt = new Date(`${season.stateMeetDate}T12:00:00`);
+  const resolvedStateDate = resolveStateMeetDate(season, athleteGender);
+  if (resolvedStateDate) {
+    const stateDt = new Date(`${resolvedStateDate}T12:00:00`);
     const diffDays = Math.ceil((stateDt.getTime() - target.getTime()) / 86400000);
     weeksToState = Math.max(0, Math.ceil(diffDays / 7));
   }
