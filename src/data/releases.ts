@@ -2,6 +2,15 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.22.0',
+    date: '2026-12-09',
+    title: 'Detailed Season Creator Milestones & Boys/Girls State Dates',
+    highlights: [
+      'Expanded the Season Creator & Editor under Settings with Preseason Conditioning Start Date, optional Call Out Meeting Date, First Day of Official Season, Start of Postseason, Boys & Girls State Championship Dates (with a 1-click "Same for Girls" shortcut), and optional End of Year Banquet Date.',
+      'Added inline chronological validation and Edit support for existing seasons while keeping Week 1 anchored to Preseason Conditioning Start Date.',
+    ],
+  },
+  {
     version: '1.21.0',
     date: '2026-12-09',
     title: 'Coaching Hub Home Dashboard & Date-Grouped Athlete Logs',

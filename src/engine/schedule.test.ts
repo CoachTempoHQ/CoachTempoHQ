@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { VDOT_TABLE } from '../data/vdotTable';
 import {
+  buildSeasonFromMilestones,
   computeLeveledPrescription,
   computeSeasonPhase,
   estimatePrescribedMinutesAndMiles,
@@ -8,7 +9,9 @@ import {
   getBandCutdownMinutes,
   getUniformBandStep,
   resolveGroupPrescription,
+  resolveStateMeetDate,
   sanitizeWorkoutOnCategoryChange,
+  validateSeasonMilestoneDates,
 } from './schedule';
 import { getVdotEntry } from './vdot';
 import type { Season, TrainingBand, Workout } from '../types/domain';
@@ -185,5 +188,61 @@ describe('Schedule engine', () => {
     expect(resolveGroupPrescription(longWorkout, 'Gold', false, customBands).title).toBe(
       '58 min Long Run'
     );
+  });
+
+  it('validates & builds Season milestones with Boys/Girls State dates, optional Call Out & Banquet', () => {
+    const invalidOrder = validateSeasonMilestoneDates({
+      preseasonStart: '2027-03-01',
+      inSeasonStart: '2027-02-15',
+      postseasonStart: '2027-05-15',
+    });
+    expect(invalidOrder).toContain('Preseason Conditioning');
+
+    const invalidBanquet = validateSeasonMilestoneDates({
+      preseasonStart: '2027-03-01',
+      inSeasonStart: '2027-03-15',
+      postseasonStart: '2027-05-15',
+      boysStateMeetDate: '2027-06-04',
+      girlsStateMeetDate: '2027-06-05',
+      banquetDate: '2027-02-20',
+    });
+    expect(invalidBanquet).toContain('Banquet');
+
+    const season = buildSeasonFromMilestones({
+      id: 'SEA-TRACK-2027',
+      name: '2027 Track',
+      sport: 'Track',
+      isActive: true,
+      preseasonStart: '2027-02-15',
+      callOutMeetingDate: '2027-02-01',
+      inSeasonStart: '2027-03-01',
+      postseasonStart: '2027-05-18',
+      boysStateMeetDate: '2027-06-04',
+      girlsStateMeetDate: '2027-06-05',
+      banquetDate: '2027-06-12',
+    });
+
+    // Call Out meeting is stored without shifting Week 1 startDate earlier
+    expect(season.callOutMeetingDate).toBe('2027-02-01');
+    expect(season.startDate).toBe('2027-02-15');
+    // Postseason ends at championship finishDate; Banquet extends endDate
+    expect(season.finishDate).toBe('2027-06-05');
+    expect(season.endDate).toBe('2027-06-12');
+    expect(season.stateMeetDate).toBe('2027-06-05');
+
+    // Gender-specific State countdown math
+    expect(resolveStateMeetDate(season, 'M')).toBe('2027-06-04');
+    expect(resolveStateMeetDate(season, 'F')).toBe('2027-06-05');
+    expect(computeSeasonPhase('2027-05-28', season, 'M')).toEqual({
+      phase: 'Postseason',
+      weeksToState: 1,
+    });
+    expect(computeSeasonPhase('2027-05-29', season, 'F')).toEqual({
+      phase: 'Postseason',
+      weeksToState: 1,
+    });
+    // Between last State meet and Banquet stays Postseason/done cleanly without resetting prematurely? Notice finishDate is 2027-06-05
+    expect(computeSeasonPhase('2027-02-20', season).phase).toBe('Pre-Season');
+    expect(computeSeasonPhase('2027-03-10', season).phase).toBe('In Season');
   });
 });
