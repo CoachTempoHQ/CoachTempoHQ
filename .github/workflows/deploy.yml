@@ -1,4 +1,4 @@
-name: Deploy Cathedral Distance Hub PWA to GitHub Pages
+name: Deploy TempoHQ PWA to GitHub Pages
 
 on:
   pull_request:
