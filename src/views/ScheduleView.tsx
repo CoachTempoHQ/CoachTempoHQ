@@ -3,6 +3,8 @@ import {
   CalendarDays,
   CalendarRange,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   CloudSun,
   Dumbbell,
   Edit3,
@@ -33,6 +35,7 @@ import {
   resolveGroupPrescription,
 } from '../engine/schedule';
 import { INDIVIDUAL_RX_KEY, resolveAdultWorkoutPrescription } from '../engine/adultPlanner';
+import { addDaysIso, getMondayOfIsoDate } from '../engine/weeklyPlanner';
 import { computeWorkoutSplitText } from '../engine/vdot';
 import {
   computeWorkoutSprintSplitBanner,
@@ -150,6 +153,32 @@ export function ScheduleView({
   }, [bandIds, selectedGroup]);
 
   const activeWeekNum = weeks.includes(selectedWeek) ? selectedWeek : currentWeek;
+  const activeWeekIndex = weeks.indexOf(activeWeekNum);
+
+  const weekOptions = useMemo(() => {
+    const formatShortMonthDay = (iso: string) =>
+      new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        timeZone: 'UTC',
+      });
+
+    return weeks.map((wk) => {
+      const sampleWorkout = relevantWorkouts.find((w) => w.weekNum === wk);
+      let rangeSuffix = '';
+      if (sampleWorkout?.workoutDate) {
+        const monIso = getMondayOfIsoDate(sampleWorkout.workoutDate);
+        const sunIso = addDaysIso(monIso, 6);
+        rangeSuffix = ` • ${formatShortMonthDay(monIso)} – ${formatShortMonthDay(sunIso)}`;
+      }
+      const currentTag = wk === currentWeek ? ' (Current)' : '';
+      return {
+        weekNum: wk,
+        label: `Week ${wk}${rangeSuffix}${currentTag}`,
+      };
+    });
+  }, [weeks, relevantWorkouts, currentWeek]);
+
   const weekWorkouts = useMemo(
     () =>
       relevantWorkouts
@@ -242,23 +271,49 @@ export function ScheduleView({
           </div>
         </div>
 
-        {/* Week pills */}
+        {/* Week selector dropdown with prev/next buttons */}
         {weeks.length > 0 && (
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-            {weeks.map((wk) => (
-              <button
-                key={wk}
-                type="button"
-                onClick={() => setSelectedWeek(wk)}
-                className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold tabular-nums transition ${
-                  wk === activeWeekNum
-                    ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] shadow-xs'
-                    : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                Week {wk}
-              </button>
-            ))}
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                if (activeWeekIndex > 0) {
+                  setSelectedWeek(weeks[activeWeekIndex - 1]);
+                }
+              }}
+              disabled={activeWeekIndex <= 0}
+              aria-label="Previous training week"
+              className="p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-[var(--text-primary)] hover:border-[var(--brand-accent)] disabled:opacity-40 disabled:cursor-not-allowed transition"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+
+            <select
+              aria-label="Select training week"
+              value={activeWeekNum}
+              onChange={(e) => setSelectedWeek(Number(e.target.value))}
+              className="flex-1 sm:flex-none sm:min-w-[260px] px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-bold text-[var(--text-primary)] tabular-nums"
+            >
+              {weekOptions.map((opt) => (
+                <option key={opt.weekNum} value={opt.weekNum}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (activeWeekIndex >= 0 && activeWeekIndex < weeks.length - 1) {
+                  setSelectedWeek(weeks[activeWeekIndex + 1]);
+                }
+              }}
+              disabled={activeWeekIndex < 0 || activeWeekIndex >= weeks.length - 1}
+              aria-label="Next training week"
+              className="p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-[var(--text-primary)] hover:border-[var(--brand-accent)] disabled:opacity-40 disabled:cursor-not-allowed transition"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
           </div>
         )}
 

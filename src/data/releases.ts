@@ -2,6 +2,14 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.23.1',
+    date: '2026-12-09',
+    title: 'Athlete Schedule Week Dropdown Navigation',
+    highlights: [
+      'Replaced the horizontal week pill bar in the Athlete Schedule view with a clean Week dropdown menu (showing Mon–Sun date ranges and highlighting the current week) alongside Previous / Next week stepper buttons.',
+    ],
+  },
+  {
     version: '1.23.0',
     date: '2026-12-09',
     title: 'Adult Coaching Mode Home Dashboard (1-on-1 Client Pulse & Goal Races)',
