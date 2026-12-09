@@ -2,6 +2,7 @@ import type {
   Athlete,
   CoachingMode,
   CompletionStatus,
+  EventRsvp,
   InjuryFlag,
   PaceZone,
   RaceResult,
@@ -10,6 +11,7 @@ import type {
   TrainingBand,
   VdotEntry,
   Workout,
+  WorkoutCategory,
   WorkoutLog,
 } from '../types/domain';
 import {
@@ -22,6 +24,9 @@ import {
   resolveAthleteVdot,
 } from './vdot';
 import { isVdotEligibleDistance } from './sprintPaces';
+import { getMondayOfIsoDate } from './weeklyPlanner';
+import { computeSeasonPhase } from './schedule';
+import { partitionEventsByArchive } from './meets';
 
 export interface AccountabilityDayCell {
   date: string;
@@ -403,4 +408,400 @@ export function generateWeeklyTeamDigest(
   }
 
   return lines.join('\n');
+}
+
+export interface WeekSnapshotDay {
+  date: string;
+  dayLabel: string;
+  shortDate: string;
+  isToday: boolean;
+  isPast: boolean;
+  workout: Workout | null;
+  category: WorkoutCategory | null;
+  headline: string;
+  location: string;
+  practiceTime: string;
+  isOyo: boolean;
+  events: TeamEvent[];
+  loggedCount: number;
+  injuryAlertCount: number;
+}
+
+export interface CoachWeekSnapshot {
+  mondayIso: string;
+  sundayIso: string;
+  weekNum: number;
+  phase: string;
+  weeksToState: number | null;
+  days: WeekSnapshotDay[];
+  activeAthletesCount: number;
+  loggedThisWeekAthletesCount: number;
+  loggedTodayCount: number;
+  plannedDaysCount: number;
+  nextMeet: TeamEvent | null;
+  daysUntilNextMeet: number | null;
+  nextMeetEnteredCount: number;
+}
+
+const WEEKDAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
+
+function resolveWorkoutHeadline(
+  workout: Workout | null | undefined,
+  leadGroupKey: string
+): string {
+  if (!workout) return '';
+  const candidate =
+    workout.groupPrescriptions[leadGroupKey]?.title ||
+    workout.groupPrescriptions.Individual?.title ||
+    Object.values(workout.groupPrescriptions).find((v) => v?.title?.trim())?.title ||
+    '';
+  return candidate.trim() || String(workout.workoutCategory);
+}
+
+/**
+ * Build a Mon–Sun coaching week snapshot with daily workout summaries,
+ * log counts, participation KPIs, and upcoming meet countdown.
+ */
+export function buildCoachWeekSnapshot(params: {
+  workouts: Workout[];
+  events: TeamEvent[];
+  eventRsvps?: EventRsvp[];
+  workoutLogs: WorkoutLog[];
+  athletes: Athlete[];
+  todayIso: string;
+  season: Season | null;
+  trainingBands?: TrainingBand[];
+  coachingMode?: CoachingMode;
+}): CoachWeekSnapshot {
+  const {
+    workouts,
+    events,
+    eventRsvps = [],
+    workoutLogs,
+    athletes,
+    todayIso,
+    season,
+    trainingBands = [],
+    coachingMode = 'high_school',
+  } = params;
+
+  const isAdult = coachingMode === 'adult';
+  const mondayIso = getMondayOfIsoDate(todayIso);
+  const sundayIso = addDaysIso(mondayIso, 6);
+  const leadBandId = trainingBands[0]?.id ?? 'Blue';
+
+  const activeAthletes = athletes.filter((a) => a.isActive);
+  const activeIds = new Set(activeAthletes.map((a) => a.id));
+
+  const workoutByDate = new Map<string, Workout>();
+  for (const w of workouts) {
+    if (!workoutByDate.has(w.workoutDate)) {
+      workoutByDate.set(w.workoutDate, w);
+    }
+  }
+
+  const eventsByDate = new Map<string, TeamEvent[]>();
+  for (const evt of events) {
+    const list = eventsByDate.get(evt.eventDate) ?? [];
+    list.push(evt);
+    eventsByDate.set(evt.eventDate, list);
+  }
+
+  const weekAthleteIds = new Set<string>();
+  const todayAthleteIds = new Set<string>();
+  const loggedIdsByDate = new Map<string, Set<string>>();
+  const injuryAlertCountByDate = new Map<string, number>();
+
+  for (const log of workoutLogs) {
+    if (log.logDate === todayIso && (activeIds.size === 0 || activeIds.has(log.athleteId))) {
+      todayAthleteIds.add(log.athleteId);
+    }
+    if (log.logDate >= mondayIso && log.logDate <= sundayIso) {
+      if (activeIds.size === 0 || activeIds.has(log.athleteId)) {
+        weekAthleteIds.add(log.athleteId);
+      }
+      const dateAthletes = loggedIdsByDate.get(log.logDate) ?? new Set<string>();
+      dateAthletes.add(log.athleteId);
+      loggedIdsByDate.set(log.logDate, dateAthletes);
+      if (log.injuryFlag !== 'None' && !log.injuryAcknowledgedAt) {
+        injuryAlertCountByDate.set(
+          log.logDate,
+          (injuryAlertCountByDate.get(log.logDate) ?? 0) + 1
+        );
+      }
+    }
+  }
+
+  const days: WeekSnapshotDay[] = WEEKDAY_SHORT.map((dayLabel, idx) => {
+    const date = addDaysIso(mondayIso, idx);
+    const dt = new Date(`${date}T12:00:00Z`);
+    const shortDate = `${dt.getUTCMonth() + 1}/${dt.getUTCDate()}`;
+    const workout = workoutByDate.get(date) ?? null;
+    const dayEvents = eventsByDate.get(date) ?? [];
+    return {
+      date,
+      dayLabel,
+      shortDate,
+      isToday: date === todayIso,
+      isPast: date < todayIso,
+      workout,
+      category: workout?.workoutCategory ?? null,
+      headline: resolveWorkoutHeadline(workout, leadBandId),
+      location: workout?.location ?? '',
+      practiceTime: workout?.practiceTime ?? '',
+      isOyo: Boolean(workout?.isOyo),
+      events: dayEvents,
+      loggedCount: loggedIdsByDate.get(date)?.size ?? 0,
+      injuryAlertCount: injuryAlertCountByDate.get(date) ?? 0,
+    };
+  });
+
+  const plannedDaysCount = days.filter((d) => d.workout !== null).length;
+  const matchedWeekNum = days.find((d) => d.workout && d.workout.weekNum > 0)?.workout?.weekNum;
+  let weekNum = matchedWeekNum ?? 1;
+  if (!matchedWeekNum && season?.startDate) {
+    const seasonMonday = new Date(`${getMondayOfIsoDate(season.startDate)}T12:00:00Z`);
+    const curMonday = new Date(`${mondayIso}T12:00:00Z`);
+    const diffWeeks = Math.floor((curMonday.getTime() - seasonMonday.getTime()) / (7 * 86400000));
+    weekNum = Math.max(1, diffWeeks + 1);
+  }
+
+  const { phase, weeksToState } = computeSeasonPhase(todayIso, season);
+
+  const meetCandidates = isAdult ? events : events.filter((e) => e.eventType === 'Meet');
+  const { upcoming } = partitionEventsByArchive(meetCandidates, todayIso);
+  const nextMeet = upcoming[0] ?? null;
+  const daysUntilNextMeet = nextMeet
+    ? Math.max(
+        0,
+        Math.round(
+          (new Date(`${nextMeet.eventDate}T12:00:00Z`).getTime() -
+            new Date(`${todayIso}T12:00:00Z`).getTime()) /
+            86400000
+        )
+      )
+    : null;
+
+  const nextMeetEnteredCount = nextMeet
+    ? eventRsvps.filter(
+        (r) =>
+          r.eventId === nextMeet.id &&
+          (r.registeredEvents.length > 0 || (isAdult && r.rsvpStatus === 'Attending'))
+      ).length
+    : 0;
+
+  return {
+    mondayIso,
+    sundayIso,
+    weekNum,
+    phase,
+    weeksToState,
+    days,
+    activeAthletesCount: activeAthletes.length,
+    loggedThisWeekAthletesCount: weekAthleteIds.size,
+    loggedTodayCount: todayAthleteIds.size,
+    plannedDaysCount,
+    nextMeet,
+    daysUntilNextMeet,
+    nextMeetEnteredCount,
+  };
+}
+
+export interface CoachAlertsSummary {
+  unackedInjuries: WorkoutLog[];
+  unrepliedMessages: WorkoutLog[];
+  recentMessagesCount: number;
+  mileageSpikeAthletes: AccountabilityRow[];
+}
+
+/**
+ * Aggregate unacknowledged injury flags, recent unreplied athlete notes/messages,
+ * and >20% week-over-week mileage spike warnings for the Coach Home alert center.
+ */
+export function buildCoachAlertsSummary(params: {
+  workoutLogs: WorkoutLog[];
+  athletes: Athlete[];
+  todayIso: string;
+  recentMessageDays?: number;
+}): CoachAlertsSummary {
+  const { workoutLogs, athletes, todayIso, recentMessageDays = 7 } = params;
+  const cutoffIso = addDaysIso(todayIso, -(Math.max(1, recentMessageDays) - 1));
+
+  const unackedInjuries = workoutLogs
+    .filter((l) => l.injuryFlag !== 'None' && !l.injuryAcknowledgedAt)
+    .sort((a, b) => b.logDate.localeCompare(a.logDate));
+
+  const recentLogsWithNotes = workoutLogs
+    .filter(
+      (l) => l.logDate >= cutoffIso && l.logDate <= todayIso && l.notes.trim().length > 0
+    )
+    .sort((a, b) => b.logDate.localeCompare(a.logDate) || b.updatedAt.localeCompare(a.updatedAt));
+
+  const unrepliedMessages = recentLogsWithNotes.filter(
+    (l) => !(l.coachFeedback ?? '').trim()
+  );
+
+  const mileageSpikeAthletes = buildAccountabilityMatrix(
+    athletes,
+    workoutLogs,
+    todayIso
+  ).rows.filter((r) => r.hasJumpWarning);
+
+  return {
+    unackedInjuries,
+    unrepliedMessages,
+    recentMessagesCount: recentLogsWithNotes.length,
+    mileageSpikeAthletes,
+  };
+}
+
+export interface WorkoutDateLogGroup {
+  logDate: string;
+  workout: Workout | null;
+  workoutLabel: string;
+  workoutHeadline: string;
+  logs: WorkoutLog[];
+  athleteCount: number;
+  completedCount: number;
+  modifiedOrXtCount: number;
+  missedCount: number;
+  totalMiles: number;
+  avgMiles: number | null;
+  avgMinutes: number | null;
+  avgRpe: number | null;
+  injuryCount: number;
+  unackedInjuryCount: number;
+  notesCount: number;
+  unrepliedNotesCount: number;
+}
+
+/**
+ * Combine filtered athlete workout logs by workout date with summary metrics
+ * and priority-sorted per-athlete entries (flags -> notes -> athlete last name).
+ */
+export function groupWorkoutLogsByDate(
+  logs: WorkoutLog[],
+  workouts: Workout[],
+  athletes: Athlete[],
+  trainingBands: TrainingBand[] = []
+): WorkoutDateLogGroup[] {
+  const leadBandId = trainingBands[0]?.id ?? 'Blue';
+  const athleteById = new Map<string, Athlete>();
+  for (const a of athletes) athleteById.set(a.id, a);
+
+  const workoutById = new Map<string, Workout>();
+  const workoutByDate = new Map<string, Workout>();
+  for (const w of workouts) {
+    workoutById.set(w.id, w);
+    if (!workoutByDate.has(w.workoutDate)) {
+      workoutByDate.set(w.workoutDate, w);
+    }
+  }
+
+  const byDate = new Map<string, WorkoutLog[]>();
+  for (const log of logs) {
+    const bucket = byDate.get(log.logDate) ?? [];
+    bucket.push(log);
+    byDate.set(log.logDate, bucket);
+  }
+
+  const sortedDates = Array.from(byDate.keys()).sort((a, b) => b.localeCompare(a));
+
+  return sortedDates.map((logDate) => {
+    const rawLogs = byDate.get(logDate) ?? [];
+    const matchedWorkout =
+      workoutByDate.get(logDate) ??
+      rawLogs.map((l) => (l.workoutId ? workoutById.get(l.workoutId) : undefined)).find(Boolean) ??
+      null;
+
+    const sortedLogs = [...rawLogs].sort((a, b) => {
+      const aFlag = a.injuryFlag !== 'None' ? 1 : 0;
+      const bFlag = b.injuryFlag !== 'None' ? 1 : 0;
+      if (aFlag !== bFlag) return bFlag - aFlag;
+      const aNote = a.notes.trim() ? 1 : 0;
+      const bNote = b.notes.trim() ? 1 : 0;
+      if (aNote !== bNote) return bNote - aNote;
+      const athA = athleteById.get(a.athleteId);
+      const athB = athleteById.get(b.athleteId);
+      const lastCmp = (athA?.lastName ?? a.athleteId).localeCompare(athB?.lastName ?? b.athleteId);
+      if (lastCmp !== 0) return lastCmp;
+      return (athA?.firstName ?? '').localeCompare(athB?.firstName ?? '');
+    });
+
+    const uniqueAthletes = new Set<string>();
+    let completedCount = 0;
+    let modifiedOrXtCount = 0;
+    let missedCount = 0;
+    let totalMiles = 0;
+    let milesCount = 0;
+    let totalMinutes = 0;
+    let minutesCount = 0;
+    let totalRpe = 0;
+    let rpeCount = 0;
+    let injuryCount = 0;
+    let unackedInjuryCount = 0;
+    let notesCount = 0;
+    let unrepliedNotesCount = 0;
+
+    for (const log of sortedLogs) {
+      uniqueAthletes.add(log.athleteId);
+      if (log.completionStatus === 'Completed' || log.completionStatus === 'OYO Completed') {
+        completedCount += 1;
+      } else if (log.completionStatus === 'Modified' || log.completionStatus === 'Cross-Train') {
+        modifiedOrXtCount += 1;
+      } else if (log.completionStatus === 'Missed' || log.completionStatus === 'Rest/Injured') {
+        missedCount += 1;
+      }
+
+      if (typeof log.actualMiles === 'number' && Number.isFinite(log.actualMiles) && log.actualMiles > 0) {
+        totalMiles += log.actualMiles;
+        milesCount += 1;
+      }
+      if (typeof log.actualMinutes === 'number' && Number.isFinite(log.actualMinutes) && log.actualMinutes > 0) {
+        totalMinutes += log.actualMinutes;
+        minutesCount += 1;
+      }
+      if (typeof log.rpe === 'number' && Number.isFinite(log.rpe) && log.rpe > 0) {
+        totalRpe += log.rpe;
+        rpeCount += 1;
+      }
+      if (log.injuryFlag !== 'None') {
+        injuryCount += 1;
+        if (!log.injuryAcknowledgedAt) {
+          unackedInjuryCount += 1;
+        }
+      }
+      if (log.notes.trim().length > 0) {
+        notesCount += 1;
+        if (!(log.coachFeedback ?? '').trim()) {
+          unrepliedNotesCount += 1;
+        }
+      }
+    }
+
+    const roundedTotalMiles = Math.round(totalMiles * 10) / 10;
+    const avgMiles = milesCount > 0 ? Math.round((totalMiles / milesCount) * 10) / 10 : null;
+    const avgMinutes = minutesCount > 0 ? Math.round(totalMinutes / minutesCount) : null;
+    const avgRpe = rpeCount > 0 ? Math.round((totalRpe / rpeCount) * 10) / 10 : null;
+
+    return {
+      logDate,
+      workout: matchedWorkout,
+      workoutLabel: matchedWorkout ? String(matchedWorkout.workoutCategory) : 'Unscheduled Log',
+      workoutHeadline: resolveWorkoutHeadline(matchedWorkout, leadBandId),
+      logs: sortedLogs,
+      athleteCount: uniqueAthletes.size,
+      completedCount,
+      modifiedOrXtCount,
+      missedCount,
+      totalMiles: roundedTotalMiles,
+      avgMiles,
+      avgMinutes,
+      avgRpe,
+      injuryCount,
+      unackedInjuryCount,
+      notesCount,
+      unrepliedNotesCount,
+    };
+  });
 }
