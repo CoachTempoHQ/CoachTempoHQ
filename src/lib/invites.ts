@@ -2,7 +2,7 @@ import type { Athlete, CoachingMode, ProgramMemberProfile } from '../types/domai
 import { PLATFORM_NAME } from './platform';
 
 const PENDING_INVITE_KEY = 'cdh_pending_invite_code_v1';
-const DEFAULT_APP_URL = 'https://bgross19.github.io/cathedral-distance-hub/';
+const DEFAULT_APP_URL = 'https://coachtempohq.github.io/CoachTempoHQ/';
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 function getStorage(): Storage | null {
