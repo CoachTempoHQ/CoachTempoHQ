@@ -36,6 +36,7 @@ import type {
   TenantWorkoutType,
   ThemeMode,
   TrainingBand,
+  VolumeUnit,
   WeatherLocationPreference,
   WorkoutInputTemplate,
 } from '../types/domain';
@@ -44,7 +45,6 @@ import { RoutinesManagerSection } from '../components/coach/RoutinesManagerSecti
 import {
   ALL_DISCIPLINES,
   ALL_EVENT_OPTIONS,
-  DEFAULT_WORKOUT_TYPES,
   MID_DISTANCE_BAND_PRESET,
   SPRINT_HURDLE_BAND_PRESETS,
   buildSprintHurdleSetupPatch,
@@ -464,13 +464,13 @@ export function SettingsView({
     [draft.enabledEvents, draftDisciplines]
   );
 
-  const draftWorkoutTypes = useMemo<TenantWorkoutType[]>(
-    () =>
-      draft.workoutTypes && draft.workoutTypes.length > 0
-        ? draft.workoutTypes
-        : getDefaultWorkoutTypesForDisciplines(draftDisciplines),
-    [draft.workoutTypes, draftDisciplines]
-  );
+  const draftWorkoutTypes = useMemo<TenantWorkoutType[]>(() => {
+    const scope =
+      draft.coachingMode === 'adult' ? (['distance'] as DisciplineId[]) : draftDisciplines;
+    return draft.workoutTypes && draft.workoutTypes.length > 0
+      ? draft.workoutTypes
+      : getDefaultWorkoutTypesForDisciplines(scope);
+  }, [draft.workoutTypes, draft.coachingMode, draftDisciplines]);
 
   const showMultiDisciplineControls =
     draft.coachingMode !== 'adult' &&
@@ -543,7 +543,10 @@ export function SettingsView({
   };
 
   const resolveDraftWorkoutTypesList = (prev: TeamSettings): TenantWorkoutType[] => {
-    const discs = getEnabledDisciplines(prev);
+    const discs =
+      prev.coachingMode === 'adult'
+        ? (['distance'] as DisciplineId[])
+        : getEnabledDisciplines(prev);
     return prev.workoutTypes && prev.workoutTypes.length > 0
       ? prev.workoutTypes
       : getDefaultWorkoutTypesForDisciplines(discs);
@@ -611,10 +614,12 @@ export function SettingsView({
     e.preventDefault();
     const label = newWorkoutLabel.trim();
     if (!label) return;
+    const scopeDiscs =
+      draft.coachingMode === 'adult' ? (['distance'] as DisciplineId[]) : draftDisciplines;
     const baseList =
       draft.workoutTypes && draft.workoutTypes.length > 0
         ? draft.workoutTypes
-        : getDefaultWorkoutTypesForDisciplines(draftDisciplines);
+        : getDefaultWorkoutTypesForDisciplines(scopeDiscs);
     if (baseList.some((w) => w.label.trim().toLowerCase() === label.toLowerCase())) {
       return;
     }
@@ -628,15 +633,17 @@ export function SettingsView({
         ? Math.max(50, Math.min(100, Math.round(Number(newWorkoutIntensity))))
         : null;
     const assignedDiscs =
-      newWorkoutDisciplines.length > 0
-        ? newWorkoutDisciplines.filter((d) => draftDisciplines.includes(d))
-        : draftDisciplines;
+      draft.coachingMode === 'adult'
+        ? (['distance'] as DisciplineId[])
+        : newWorkoutDisciplines.length > 0
+          ? newWorkoutDisciplines.filter((d) => draftDisciplines.includes(d))
+          : draftDisciplines;
     const customItem: TenantWorkoutType = {
       id: `custom-${slug}-${Date.now().toString(36).slice(-4)}`,
       label,
       template: newWorkoutTemplate,
       enabled: true,
-      disciplines: assignedDiscs.length > 0 ? assignedDiscs : [...draftDisciplines],
+      disciplines: assignedDiscs.length > 0 ? assignedDiscs : [...scopeDiscs],
       ...(parsedIntensity != null && Number.isFinite(parsedIntensity)
         ? { defaultIntensityPct: parsedIntensity }
         : {}),
@@ -1490,6 +1497,39 @@ export function SettingsView({
         {/* Disciplines, Events, Workout Types, Routines & Color Bands (Training Setup Tab) */}
         {activeSettingsTab === 'training' && (
         <>
+        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold uppercase tracking-wide text-[var(--text-secondary)]">
+                Default Run Volume Unit
+              </h3>
+              <p className="text-xs text-[var(--text-muted)]">
+                Choose whether empty Easy, Long, Tempo, and Progression cells start in Minutes or
+                Miles. Coaches can still toggle individual cells anytime.
+              </p>
+            </div>
+            <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-1 gap-1 shrink-0">
+              {(['min', 'mi'] as VolumeUnit[]).map((unitOpt) => {
+                const active = (draft.defaultVolumeUnit ?? 'min') === unitOpt;
+                return (
+                  <button
+                    key={unitOpt}
+                    type="button"
+                    onClick={() => setDraft((prev) => ({ ...prev, defaultVolumeUnit: unitOpt }))}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                      active
+                        ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] shadow-xs'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {unitOpt === 'min' ? 'Minutes (min)' : 'Miles (mi)'}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
         {draft.coachingMode !== 'adult' && (
           <>
             <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-4">
@@ -1734,6 +1774,24 @@ export function SettingsView({
               </section>
             )}
 
+            <RoutinesManagerSection
+              baseRoutines={baseRoutines}
+              customRoutines={draft.customRoutines ?? []}
+              hiddenRoutineIds={draft.hiddenRoutineIds ?? []}
+              enabledDisciplines={draftDisciplines}
+              onChange={(patch) =>
+                setDraft((prev) => ({
+                  ...prev,
+                  ...('customRoutines' in patch ? { customRoutines: patch.customRoutines } : {}),
+                  ...('hiddenRoutineIds' in patch
+                    ? { hiddenRoutineIds: patch.hiddenRoutineIds }
+                    : {}),
+                }))
+              }
+            />
+          </>
+        )}
+
             <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -1741,8 +1799,8 @@ export function SettingsView({
                     Workout Types ({draftWorkoutTypes.filter((w) => w.enabled).length} active)
                   </h3>
                   <p className="text-xs text-[var(--text-muted)]">
-                    CalendarPlus,
-  Check, edit, reorder, or add workout types that appear in Weekly Planner dropdowns.
+                    Check, edit, reorder, or add workout types that appear in Weekly Planner
+                    dropdowns.
                   </p>
                 </div>
                 <button
@@ -1751,11 +1809,13 @@ export function SettingsView({
                     setDraft((prev) => {
                       const existing = resolveDraftWorkoutTypesList(prev);
                       const existingIds = new Set(existing.map((w) => w.id));
-                      const missingDefaults = DEFAULT_WORKOUT_TYPES.filter(
-                        (wt) =>
-                          wt.disciplines.some((d) => draftDisciplines.includes(d)) &&
-                          !existingIds.has(wt.id)
-                      ).map((wt) => ({ ...wt, disciplines: [...wt.disciplines] }));
+                      const scope =
+                        prev.coachingMode === 'adult'
+                          ? (['distance'] as DisciplineId[])
+                          : draftDisciplines;
+                      const missingDefaults = getDefaultWorkoutTypesForDisciplines(scope).filter(
+                        (wt) => !existingIds.has(wt.id)
+                      );
                       return {
                         ...prev,
                         workoutTypes: [...existing, ...missingDefaults],
@@ -1764,7 +1824,9 @@ export function SettingsView({
                   }
                   className="px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-[11px] font-semibold"
                 >
-                  Sync Defaults for Disciplines
+                  {draft.coachingMode === 'adult'
+                    ? 'Restore Default Run Types'
+                    : 'Sync Defaults for Disciplines'}
                 </button>
               </div>
 
@@ -2039,7 +2101,11 @@ export function SettingsView({
                       type="text"
                       value={newWorkoutLabel}
                       onChange={(e) => setNewWorkoutLabel(e.target.value)}
-                      placeholder="e.g. Wicket Runs, Curve Work, Split 200s..."
+                      placeholder={
+                        draft.coachingMode === 'adult'
+                          ? 'e.g. Marathon Pace, Hills, Shakeout, Track Speed...'
+                          : 'e.g. Wicket Runs, Curve Work, Split 200s...'
+                      }
                       className="w-full px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs"
                     />
                   </label>
@@ -2119,24 +2185,6 @@ export function SettingsView({
                 )}
               </div>
             </section>
-
-            <RoutinesManagerSection
-              baseRoutines={baseRoutines}
-              customRoutines={draft.customRoutines ?? []}
-              hiddenRoutineIds={draft.hiddenRoutineIds ?? []}
-              enabledDisciplines={draftDisciplines}
-              onChange={(patch) =>
-                setDraft((prev) => ({
-                  ...prev,
-                  ...('customRoutines' in patch ? { customRoutines: patch.customRoutines } : {}),
-                  ...('hiddenRoutineIds' in patch
-                    ? { hiddenRoutineIds: patch.hiddenRoutineIds }
-                    : {}),
-                }))
-              }
-            />
-          </>
-        )}
 
         {/* Training Color Bands / Client Cohorts Manager */}
         <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-4">

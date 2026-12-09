@@ -1194,6 +1194,32 @@ export default function App() {
     showToast(`Added ${stamped.displayName}`);
   };
 
+  const handleDeleteAthlete = (athlete: Athlete) => {
+    setDataset((prev) => {
+      const nextDataset: AppDataset = {
+        ...prev,
+        athletes: prev.athletes.filter((a) => a.id !== athlete.id),
+        workouts: prev.workouts.filter((w) => w.athleteId !== athlete.id),
+        workoutLogs: prev.workoutLogs.filter((l) => l.athleteId !== athlete.id),
+        results: prev.results.filter((r) => r.athleteId !== athlete.id),
+        eventRsvps: prev.eventRsvps.filter((r) => r.athleteId !== athlete.id),
+      };
+      persistLocalBundle(nextDataset);
+      return nextDataset;
+    });
+
+    if (isSupabaseConfigured && session?.user) {
+      const queue = enqueueSyncOp({
+        type: 'delete_athlete',
+        payload: { athleteId: athlete.id },
+      });
+      setPendingOpsCount(queue.length);
+      syncAfterQueue();
+    }
+
+    showToast(`Deleted ${athlete.displayName} from roster`);
+  };
+
   const handleSaveCoach = (coach: Coach) => {
     const stamped: Coach = {
       ...coach,
@@ -2221,6 +2247,7 @@ export default function App() {
               enabledEvents={enabledEvents}
               meetEventDefaults={teamSettings.meetEventDefaults}
               workoutTypes={activeWorkoutTypes}
+              defaultVolumeUnit={teamSettings.defaultVolumeUnit ?? 'min'}
               scopedDisciplines={activeCoachDisciplines}
               coachScopeControl={{
                 assignedDisciplines: assignedCoachDisciplines,
@@ -2256,6 +2283,7 @@ export default function App() {
               onEditEvent={(evt) => setEventModalState({ open: true, event: evt })}
               onUpdateAthlete={handleUpdateAthlete}
               onAddAthlete={handleAddAthlete}
+              onDeleteAthlete={handleDeleteAthlete}
               onSaveCoach={handleSaveCoach}
               onPromoteAthleteToCoach={handlePromoteAthleteToCoach}
               onDemoteCoachToAthlete={handleDemoteCoachToAthlete}

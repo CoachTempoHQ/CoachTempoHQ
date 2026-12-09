@@ -13,6 +13,7 @@ import type {
   TrainingBand,
   TrainingGroup,
   VdotEntry,
+  VolumeUnit,
   Workout,
   WorkoutCategory,
 } from '../types/domain';
@@ -486,22 +487,48 @@ export function updateStructuredCellInDraft(
 
   if (group === leader && !overrideCat) {
     if (isAutoLevelCategory(cat)) {
-      const leaderMin = mergedFields.minutes ?? null;
-      for (const g of groupIds) {
-        if (g === leader || !nextLinked[g]) continue;
-        const bandEntry = bands.find((b) => (typeof b === 'string' ? b : b.id) === g);
-        if (bandEntry && typeof bandEntry !== 'string' && !doesBandAutoCascade(bandEntry)) {
-          continue;
+      if (mergedFields.miles != null && mergedFields.minutes == null) {
+        const leaderRx = nextRx[leader]!;
+        for (const g of groupIds) {
+          if (g === leader || !nextLinked[g]) continue;
+          const bandEntry = bands.find((b) => (typeof b === 'string' ? b : b.id) === g);
+          if (bandEntry && typeof bandEntry !== 'string' && !doesBandAutoCascade(bandEntry)) {
+            continue;
+          }
+          if (nextRx[g]?.workoutCategory && nextRx[g]?.workoutCategory !== cat) continue;
+          const leveledRx = leaderRx.title.trim()
+            ? computeLeveledPrescription(leaderRx, g, cat, bands)
+            : { title: '', details: '' };
+          const parsedLeveled = parsePrescriptionToStructured(leveledRx, cat, workoutTypes);
+          nextRx[g] = formatStructuredToPrescription(
+            parsedLeveled.miles != null
+              ? { miles: parsedLeveled.miles, minutes: null }
+              : { miles: null, minutes: null },
+            cat,
+            workoutTypes
+          );
         }
-        if (nextRx[g]?.workoutCategory && nextRx[g]?.workoutCategory !== cat) continue;
-        const leveledMin = levelMinutesFromBlue(leaderMin, g, cat, bands);
-        nextRx[g] = formatStructuredToPrescription({ minutes: leveledMin }, cat, workoutTypes);
+      } else {
+        const leaderMin = mergedFields.minutes ?? null;
+        for (const g of groupIds) {
+          if (g === leader || !nextLinked[g]) continue;
+          const bandEntry = bands.find((b) => (typeof b === 'string' ? b : b.id) === g);
+          if (bandEntry && typeof bandEntry !== 'string' && !doesBandAutoCascade(bandEntry)) {
+            continue;
+          }
+          if (nextRx[g]?.workoutCategory && nextRx[g]?.workoutCategory !== cat) continue;
+          const leveledMin = levelMinutesFromBlue(leaderMin, g, cat, bands);
+          nextRx[g] = formatStructuredToPrescription({ minutes: leveledMin }, cat, workoutTypes);
+        }
       }
     }
 
-    // Auto-align Tempo pace zone based on Tempo minutes
+    // Auto-align Tempo pace zone based on Tempo duration (or ~7 min/mi if entered in miles)
     if (cat === 'Tempo' && mergedFields.mainValue != null && mergedFields.mainValue > 0) {
-      const mins = mergedFields.mainValue;
+      const mins =
+        mergedFields.mainUnit === 'mi'
+          ? Math.round(mergedFields.mainValue * 7)
+          : mergedFields.mainValue;
       nextPaceZone = mins <= 25 ? 'Tempo_25' : mins <= 35 ? 'Tempo_30' : 'Tempo_45';
     }
 
@@ -578,7 +605,8 @@ export function changeDayCategoryInDraft(
   day: WeeklyDraftDay,
   nextCategory: WorkoutCategory,
   bands: BandOrderInput = TRAINING_GROUPS,
-  workoutTypes?: TenantWorkoutType[]
+  workoutTypes?: TenantWorkoutType[],
+  defaultVolumeUnit: VolumeUnit = 'min'
 ): WeeklyDraftDay {
   const groupIds = extractBandIds(bands);
   const leader = groupIds[0] ?? 'Blue';
@@ -610,7 +638,13 @@ export function changeDayCategoryInDraft(
       if (nextRx[g]?.workoutCategory) continue;
       if (g === leader || !day.linkedGroups[g]) {
         const parsed = parsePrescriptionToStructured(nextRx[g], nextCategory, workoutTypes);
-        if (parsed.minutes != null && parsed.minutes > 0) {
+        if (parsed.miles != null && parsed.miles > 0) {
+          nextRx[g] = formatStructuredToPrescription(
+            { miles: parsed.miles, minutes: null },
+            nextCategory,
+            workoutTypes
+          );
+        } else if (parsed.minutes != null && parsed.minutes > 0) {
           nextRx[g] = formatStructuredToPrescription(
             { minutes: parsed.minutes },
             nextCategory,
@@ -678,7 +712,10 @@ export function changeDayCategoryInDraft(
       if (nextCategory === 'PPM') {
         cleaned.mainUnit = parsed.mainUnit ?? 'mi';
       } else if (nextCategory === 'Tempo' || nextCategory === 'Progression' || resolvedTemplate === 'wu_main_cd') {
-        cleaned.mainUnit = 'min';
+        cleaned.mainUnit =
+          parsed.mainValue != null && (parsed.mainUnit === 'mi' || parsed.mainUnit === 'min')
+            ? parsed.mainUnit
+            : defaultVolumeUnit;
       } else if (nextCategory === 'Fartlek') {
         cleaned.workUnit = parsed.workUnit === 'sec' ? 'sec' : 'min';
         cleaned.recoveryUnit = parsed.recoveryUnit === 'sec' ? 'sec' : 'min';

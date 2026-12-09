@@ -7,7 +7,9 @@ import type {
   Season,
   StructuredCellFields,
   StructuredStepNode,
+  TenantWorkoutType,
   VdotEntry,
+  VolumeUnit,
   Workout,
   WorkoutCategory,
 } from '../types/domain';
@@ -16,6 +18,7 @@ import {
   isStructuredWuCdCategory,
   parsePrescriptionToStructured,
 } from './cellFormatter';
+import { resolveWorkoutTemplate } from '../lib/disciplines';
 import {
   computeSeasonPhase,
   estimatePrescribedMinutesAndMiles,
@@ -176,19 +179,23 @@ export function buildAdultDraftWeek(params: {
 
 export function updateAdultDayStructuredCell(
   day: AdultDraftDay,
-  patch: Partial<StructuredCellFields>
+  patch: Partial<StructuredCellFields>,
+  workoutTypes?: TenantWorkoutType[]
 ): AdultDraftDay {
   const cat = day.workout.workoutCategory;
   const currentRx = resolveAdultWorkoutPrescription(day.workout);
-  const currentFields = parsePrescriptionToStructured(currentRx, cat);
+  const currentFields = parsePrescriptionToStructured(currentRx, cat, workoutTypes);
   const mergedFields: StructuredCellFields = { ...currentFields, ...patch };
-  const formatted = formatStructuredToPrescription(mergedFields, cat);
+  const formatted = formatStructuredToPrescription(mergedFields, cat, workoutTypes);
 
   let nextPaceZone = day.workout.primaryPaceZone;
   let nextRepDistanceM = day.workout.repDistanceM;
 
   if (cat === 'Tempo' && mergedFields.mainValue != null && mergedFields.mainValue > 0) {
-    const mins = mergedFields.mainValue;
+    const mins =
+      mergedFields.mainUnit === 'mi'
+        ? Math.round(mergedFields.mainValue * 7)
+        : mergedFields.mainValue;
     nextPaceZone = mins <= 25 ? 'Tempo_25' : mins <= 35 ? 'Tempo_30' : 'Tempo_45';
   }
   if (cat === 'Intervals' && mergedFields.workAmount != null && mergedFields.workAmount > 0) {
@@ -214,36 +221,48 @@ export function updateAdultDayStructuredCell(
 
 export function changeAdultDayCategory(
   day: AdultDraftDay,
-  nextCategory: WorkoutCategory
+  nextCategory: WorkoutCategory,
+  workoutTypes?: TenantWorkoutType[],
+  defaultVolumeUnit: VolumeUnit = 'min'
 ): AdultDraftDay {
   const sanitized = sanitizeWorkoutOnCategoryChange(day.workout, nextCategory);
-  const shouldKeepRep = nextCategory === 'Intervals' || nextCategory === 'Race / Meet';
+  const resolvedTemplate = resolveWorkoutTemplate(nextCategory, workoutTypes);
+  const shouldKeepRep =
+    nextCategory === 'Intervals' ||
+    nextCategory === 'Race / Meet' ||
+    resolvedTemplate === 'reps_sets' ||
+    resolvedTemplate === 'race';
   const baseWorkout: Workout = {
     ...sanitized,
     repDistanceM: shouldKeepRep ? sanitized.repDistanceM : null,
   };
 
-  if (nextCategory === 'Off') {
+  if (nextCategory === 'Off' || resolvedTemplate === 'off') {
     return {
       ...day,
       workout: {
         ...baseWorkout,
         groupPrescriptions: {
-          [INDIVIDUAL_RX_KEY]: formatStructuredToPrescription({}, 'Off'),
+          [INDIVIDUAL_RX_KEY]: formatStructuredToPrescription({}, 'Off', workoutTypes),
         },
       },
     };
   }
 
   const currentRx = resolveAdultWorkoutPrescription(baseWorkout);
-  const parsed = parsePrescriptionToStructured(currentRx, nextCategory);
+  const parsed = parsePrescriptionToStructured(currentRx, nextCategory, workoutTypes);
 
-  if (nextCategory === 'Easy / Base Run' || nextCategory === 'Long Run') {
+  if (
+    nextCategory === 'Easy / Base Run' ||
+    nextCategory === 'Long Run' ||
+    (resolvedTemplate === 'duration' && nextCategory !== 'Premeet')
+  ) {
     const nextRx =
       parsed.miles != null || parsed.minutes != null
         ? formatStructuredToPrescription(
             parsed.miles != null ? { miles: parsed.miles } : { minutes: parsed.minutes },
-            nextCategory
+            nextCategory,
+            workoutTypes
           )
         : { title: '', details: '' };
     return {
@@ -255,15 +274,16 @@ export function changeAdultDayCategory(
     };
   }
 
-  if (nextCategory === 'Recovery / XT' || nextCategory === 'Premeet') {
+  if (nextCategory === 'Recovery / XT' || nextCategory === 'Premeet' || resolvedTemplate === 'recovery') {
     const nextRx = formatStructuredToPrescription(
       {
         minutes: parsed.minutes ?? null,
-        ...(nextCategory === 'Recovery / XT'
+        ...(nextCategory === 'Recovery / XT' || resolvedTemplate === 'recovery'
           ? { mainWorkout: parsed.mainWorkout || 'Recovery Run' }
           : {}),
       },
-      nextCategory
+      nextCategory,
+      workoutTypes
     );
     return {
       ...day,
@@ -274,26 +294,53 @@ export function changeAdultDayCategory(
     };
   }
 
-  if (isStructuredWuCdCategory(nextCategory)) {
+  if (
+    isStructuredWuCdCategory(nextCategory) ||
+    resolvedTemplate === 'wu_main_cd' ||
+    resolvedTemplate === 'reps_sets' ||
+    resolvedTemplate === 'race'
+  ) {
     const stripDefaultLabel = (text: string | undefined) =>
       text && /\b(easy run|long run|off\s*\/\s*rest)\b/i.test(text) ? '' : text ?? '';
+    const matchedWt = workoutTypes?.find(
+      (wt) => wt.label.trim().toLowerCase() === nextCategory.trim().toLowerCase()
+    );
 
     const cleaned: StructuredCellFields = {
       ...parsed,
       mainWorkout: stripDefaultLabel(parsed.mainWorkout),
-      warmupMin: parsed.warmupMin ?? (nextCategory === 'Race / Meet' ? 15 : 10),
-      cooldownMin: parsed.cooldownMin ?? 10,
+      ...(resolvedTemplate === 'wu_main_cd' || isStructuredWuCdCategory(nextCategory)
+        ? {
+            warmupMin: parsed.warmupMin ?? (nextCategory === 'Race / Meet' ? 15 : 10),
+            cooldownMin: parsed.cooldownMin ?? 10,
+          }
+        : {}),
     };
-    if (nextCategory === 'PPM') cleaned.mainUnit = parsed.mainUnit ?? 'mi';
-    else if (nextCategory === 'Tempo' || nextCategory === 'Progression') cleaned.mainUnit = 'min';
-    else if (nextCategory === 'Fartlek') {
+    if (nextCategory === 'PPM') {
+      cleaned.mainUnit = parsed.mainUnit ?? 'mi';
+    } else if (
+      nextCategory === 'Tempo' ||
+      nextCategory === 'Progression' ||
+      resolvedTemplate === 'wu_main_cd'
+    ) {
+      cleaned.mainUnit =
+        parsed.mainValue != null && (parsed.mainUnit === 'mi' || parsed.mainUnit === 'min')
+          ? parsed.mainUnit
+          : defaultVolumeUnit;
+    } else if (nextCategory === 'Fartlek') {
       cleaned.workUnit = parsed.workUnit === 'sec' ? 'sec' : 'min';
       cleaned.recoveryUnit = parsed.recoveryUnit === 'sec' ? 'sec' : 'min';
     } else if (nextCategory === 'Intervals') {
       cleaned.workUnit = parsed.workUnit === 'mi' ? 'mi' : 'm';
       cleaned.recoveryUnit = parsed.recoveryUnit ?? 'min';
-    } else if (nextCategory === 'Race / Meet') {
+    } else if (nextCategory === 'Race / Meet' || resolvedTemplate === 'race') {
       cleaned.mainWorkout = cleaned.mainWorkout || 'Half Marathon';
+    } else if (resolvedTemplate === 'reps_sets') {
+      cleaned.workUnit = parsed.workUnit ?? 'm';
+      cleaned.recoveryUnit = parsed.recoveryUnit ?? 'min';
+      if (cleaned.intensityPct == null && matchedWt?.defaultIntensityPct != null) {
+        cleaned.intensityPct = matchedWt.defaultIntensityPct;
+      }
     }
 
     return {
@@ -301,7 +348,11 @@ export function changeAdultDayCategory(
       workout: {
         ...baseWorkout,
         groupPrescriptions: {
-          [INDIVIDUAL_RX_KEY]: formatStructuredToPrescription(cleaned, nextCategory),
+          [INDIVIDUAL_RX_KEY]: formatStructuredToPrescription(
+            cleaned,
+            nextCategory,
+            workoutTypes
+          ),
         },
       },
     };

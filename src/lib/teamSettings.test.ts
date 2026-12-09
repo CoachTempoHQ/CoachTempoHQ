@@ -158,4 +158,12 @@ describe('teamSettings & dynamic group colors', () => {
       outdoor_track: ['100m', '1600m', '4x400m'],
     });
   });
+
+  it('preserves valid defaultVolumeUnit and ignores invalid values', () => {
+    expect(sanitizeTeamSettings({ defaultVolumeUnit: 'mi' }).defaultVolumeUnit).toBe('mi');
+    expect(sanitizeTeamSettings({ defaultVolumeUnit: 'min' }).defaultVolumeUnit).toBe('min');
+    expect(
+      sanitizeTeamSettings({ defaultVolumeUnit: 'km' as never }).defaultVolumeUnit
+    ).toBeUndefined();
+  });
 });

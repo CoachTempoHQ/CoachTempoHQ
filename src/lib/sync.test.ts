@@ -298,4 +298,28 @@ describe('Offline sync queue', () => {
     expect(syncedAthletes).toHaveLength(1);
     expect(loadSyncQueue().map((op) => op.type)).toEqual(['upsert_workout_log']);
   });
+
+  it('collapses pending athlete ops on delete_athlete and cascades local dataset removal', () => {
+    enqueueSyncOp({ type: 'upsert_athlete', payload: SAMPLE_ATHLETE });
+    enqueueSyncOp({ type: 'update_athlete', payload: { ...SAMPLE_ATHLETE, manualVdot: 56 } });
+    enqueueSyncOp({
+      type: 'upsert_workout_log',
+      payload: { ...SAMPLE_LOG, id: 'log-ath-del', athleteId: SAMPLE_ATHLETE.id },
+    });
+    enqueueSyncOp({
+      type: 'delete_athlete',
+      payload: { athleteId: SAMPLE_ATHLETE.id },
+    });
+
+    const queue = loadSyncQueue();
+    expect(queue.map((op) => op.type)).toEqual(['delete_athlete']);
+
+    const baseDataset = makeEmptyDataset();
+    baseDataset.athletes = [SAMPLE_ATHLETE];
+    baseDataset.workoutLogs = [{ ...SAMPLE_LOG, id: 'log-ath-del', athleteId: SAMPLE_ATHLETE.id }];
+
+    const reconciled = applyPendingOpsToDataset(baseDataset, queue);
+    expect(reconciled.athletes).toHaveLength(0);
+    expect(reconciled.workoutLogs).toHaveLength(0);
+  });
 });

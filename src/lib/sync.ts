@@ -129,6 +129,8 @@ function getEntityKeyForOp(op: SyncOp): string | null {
     case 'upsert_athlete':
     case 'update_athlete':
       return `athlete:${op.payload.id}`;
+    case 'delete_athlete':
+      return `athlete:${op.payload.athleteId}`;
     case 'upsert_workout':
       return `workout:${op.payload.id}`;
     case 'upsert_event':
@@ -227,6 +229,9 @@ export function enqueueSyncOp(op: Omit<SyncOp, 'id' | 'enqueuedAt'>): SyncOp[] {
     if (existing.type === 'upsert_athlete' && nextOp.type === 'upsert_athlete') {
       return existing.payload.id !== nextOp.payload.id;
     }
+    if (existing.type === 'delete_athlete' && nextOp.type === 'delete_athlete') {
+      return existing.payload.athleteId !== nextOp.payload.athleteId;
+    }
     if (existing.type === 'upsert_season' && nextOp.type === 'upsert_season') {
       return existing.payload.id !== nextOp.payload.id;
     }
@@ -276,6 +281,25 @@ export function enqueueSyncOp(op: Omit<SyncOp, 'id' | 'enqueuedAt'>): SyncOp[] {
     filtered = filtered.filter(
       (item) =>
         !(item.type === 'delete_announcement' && item.payload.announcementId === nextOp.payload.id)
+    );
+  } else if (nextOp.type === 'delete_athlete') {
+    const aid = nextOp.payload.athleteId;
+    filtered = filtered.filter((item) => {
+      if (
+        (item.type === 'upsert_athlete' || item.type === 'update_athlete') &&
+        item.payload.id === aid
+      ) {
+        return false;
+      }
+      if (item.type === 'upsert_workout' && item.payload.athleteId === aid) return false;
+      if (item.type === 'upsert_workout_log' && item.payload.athleteId === aid) return false;
+      if (item.type === 'upsert_event_rsvp' && item.payload.athleteId === aid) return false;
+      return true;
+    });
+  } else if (nextOp.type === 'upsert_athlete') {
+    filtered = filtered.filter(
+      (item) =>
+        !(item.type === 'delete_athlete' && item.payload.athleteId === nextOp.payload.id)
     );
   }
 
@@ -600,6 +624,12 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
     return;
   }
 
+  if (op.type === 'delete_athlete') {
+    const { error } = await sb.from('athletes').delete().eq('id', op.payload.athleteId);
+    if (error) throw error;
+    return;
+  }
+
   if (op.type === 'upsert_plan_template') {
     const t = op.payload;
     const baseTpl = {
@@ -714,7 +744,7 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
       training_bands: s.trainingBands,
       updated_at: s.updatedAt ?? new Date().toISOString(),
     };
-    const fullSettingsRow = {
+    const extendedSettingsRow = {
       ...coreSettingsRow,
       weather_label: s.weatherLabel ?? '',
       weather_lat: s.weatherLat ?? null,
@@ -728,16 +758,29 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
       custom_routines: s.customRoutines ?? null,
       hidden_routine_ids: s.hiddenRoutineIds ?? null,
     };
+    const fullSettingsRow = {
+      ...extendedSettingsRow,
+      default_volume_unit: s.defaultVolumeUnit ?? null,
+    };
     const { error } = await sb
       .from('team_settings')
       .upsert(fullSettingsRow, { onConflict: 'program_id' });
     if (error && !isMissingTableError(error)) {
       if (isMissingColumnError(error)) {
-        const { error: retryErr } = await sb
+        const { error: extErr } = await sb
           .from('team_settings')
-          .upsert(coreSettingsRow, { onConflict: 'program_id' });
-        if (retryErr && !isMissingTableError(retryErr) && !isMissingColumnError(retryErr)) {
-          throw retryErr;
+          .upsert(extendedSettingsRow, { onConflict: 'program_id' });
+        if (extErr && isMissingColumnError(extErr)) {
+          const { error: retryErr } = await sb
+            .from('team_settings')
+            .upsert(coreSettingsRow, { onConflict: 'program_id' });
+          if (retryErr && !isMissingTableError(retryErr) && !isMissingColumnError(retryErr)) {
+            throw retryErr;
+          }
+          return;
+        }
+        if (extErr && !isMissingTableError(extErr)) {
+          throw extErr;
         }
         return;
       }
@@ -861,6 +904,13 @@ export function applyPendingOpsToDataset(dataset: AppDataset, queue: SyncOp[]): 
       athletes = exists
         ? athletes.map((a) => (a.id === ath.id ? { ...a, ...ath } : a))
         : [...athletes, ath];
+    } else if (op.type === 'delete_athlete') {
+      const aid = op.payload.athleteId;
+      athletes = athletes.filter((a) => a.id !== aid);
+      workouts = workouts.filter((w) => w.athleteId !== aid);
+      workoutLogs = workoutLogs.filter((l) => l.athleteId !== aid);
+      results = results.filter((r) => r.athleteId !== aid);
+      eventRsvps = eventRsvps.filter((r) => r.athleteId !== aid);
     } else if (op.type === 'upsert_workout') {
       const w = op.payload;
       const exists = workouts.some((x) => x.id === w.id);
@@ -1464,6 +1514,7 @@ export async function pullCloudDataset(userId: string): Promise<{
       logo_icon?: TeamSettings['logoIcon'];
       logo_data_url?: string | null;
       training_bands?: TrainingBand[];
+      default_volume_unit?: TeamSettings['defaultVolumeUnit'] | null;
       weather_label?: string;
       weather_lat?: number | null;
       weather_lon?: number | null;
@@ -1490,6 +1541,10 @@ export async function pullCloudDataset(userId: string): Promise<{
       logoIcon: sRow.logo_icon,
       logoDataUrl: sRow.logo_data_url ?? null,
       trainingBands: Array.isArray(sRow.training_bands) ? sRow.training_bands : undefined,
+      defaultVolumeUnit:
+        sRow.default_volume_unit === 'mi' || sRow.default_volume_unit === 'min'
+          ? sRow.default_volume_unit
+          : undefined,
       weatherLabel: sRow.weather_label,
       weatherLat: sRow.weather_lat != null ? Number(sRow.weather_lat) : undefined,
       weatherLon: sRow.weather_lon != null ? Number(sRow.weather_lon) : undefined,

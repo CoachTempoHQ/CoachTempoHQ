@@ -31,6 +31,7 @@ import type {
   TenantWorkoutType,
   TrainingBand,
   VdotEntry,
+  VolumeUnit,
   Workout,
   WorkoutLog,
 } from '../types/domain';
@@ -77,6 +78,7 @@ interface CoachViewProps {
   enabledEvents?: string[];
   meetEventDefaults?: MeetEventDefaults;
   workoutTypes?: TenantWorkoutType[];
+  defaultVolumeUnit?: VolumeUnit;
   scopedDisciplines?: DisciplineId[];
   coachScopeControl?: {
     assignedDisciplines: DisciplineId[];
@@ -112,6 +114,7 @@ interface CoachViewProps {
   onEditEvent?: (evt: TeamEvent) => void;
   onUpdateAthlete: (athlete: Athlete) => void;
   onAddAthlete?: (athlete: Athlete) => void;
+  onDeleteAthlete?: (athlete: Athlete) => void;
   onSaveCoach?: (coach: Coach) => void;
   onPromoteAthleteToCoach?: (
     athlete: Athlete,
@@ -150,6 +153,7 @@ export function CoachView({
   enabledEvents,
   meetEventDefaults,
   workoutTypes,
+  defaultVolumeUnit = 'min',
   scopedDisciplines,
   coachScopeControl,
   coachingMode = 'high_school',
@@ -180,6 +184,7 @@ export function CoachView({
   onEditEvent,
   onUpdateAthlete,
   onAddAthlete,
+  onDeleteAthlete,
   onSaveCoach,
   onPromoteAthleteToCoach,
   onDemoteCoachToAthlete,
@@ -483,11 +488,14 @@ export function CoachView({
                 planTemplates={planTemplates}
                 todayIso={todayIso}
                 trainingBands={trainingBands}
+                workoutTypes={workoutTypes}
+                defaultVolumeUnit={defaultVolumeUnit}
                 initialWeekNum={effectivePlannerWeek}
                 initialAthleteId={monthlyJump?.athleteId ?? null}
                 navNonce={effectivePlannerNonce}
                 onSaveWeekBatch={onSaveWeekBatch}
                 onSaveTemplate={onSaveTemplate}
+                onUpdateAthlete={onUpdateAthlete}
               />
             ) : (
               <WeeklyWorkoutPlanner
@@ -503,6 +511,7 @@ export function CoachView({
                 todayIso={todayIso}
                 trainingBands={trainingBands}
                 workoutTypes={workoutTypes}
+                defaultVolumeUnit={defaultVolumeUnit}
                 enabledEvents={enabledEvents}
                 scopedDisciplines={scopedDisciplines}
                 practiceLocations={practiceLocations}
@@ -559,6 +568,7 @@ export function CoachView({
               memberProfiles={memberProfiles}
               currentUserId={currentUserId}
               results={results}
+              vdotTable={vdotTable}
               inviteCodes={inviteCodes}
               activeSeasonId={activeSeasonId}
               trainingBands={allTrainingBands ?? trainingBands}
@@ -568,6 +578,7 @@ export function CoachView({
               isAdmin={isAdmin}
               onUpdateAthlete={onUpdateAthlete}
               onAddAthlete={onAddAthlete}
+              onDeleteAthlete={onDeleteAthlete}
               onSaveCoach={onSaveCoach}
               onPromoteAthleteToCoach={onPromoteAthleteToCoach}
               onDemoteCoachToAthlete={onDemoteCoachToAthlete}

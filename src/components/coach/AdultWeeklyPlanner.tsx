@@ -8,12 +8,19 @@ import {
   ChevronRight,
   CopyPlus,
   Flag,
+  Gauge,
   LayoutGrid,
+  Minus,
+  Plus,
+  Redo2,
+  RotateCcw,
   Save,
   Search,
   SlidersHorizontal,
+  Undo2,
   UserCheck,
   Users,
+  X,
 } from 'lucide-react';
 import type {
   Athlete,
@@ -22,13 +29,28 @@ import type {
   Routine,
   Season,
   TeamEvent,
+  TenantWorkoutType,
   TrainingBand,
   VdotEntry,
+  VolumeUnit,
   Workout,
   WorkoutCategory,
 } from '../../types/domain';
 import { computeNextGoalRaceCountdown } from '../../engine/schedule';
 import { ADULT_RACE_DISTANCES, ALL_WORKOUT_CATEGORIES } from '../../engine/cellFormatter';
+import {
+  deriveRoadRaceTimesAndPaces,
+  formatSeconds,
+  getVdotEntry,
+  resolveAthleteVdot,
+} from '../../engine/vdot';
+import {
+  createUndoHistory,
+  pushUndoSnapshot,
+  stepRedo,
+  stepUndo,
+  type UndoHistoryState,
+} from '../../lib/undoHistory';
 import {
   addDaysIso,
   buildSeasonWeekOptions,
@@ -66,11 +88,14 @@ interface AdultWeeklyPlannerProps {
   planTemplates: PlanTemplate[];
   todayIso: string;
   trainingBands?: TrainingBand[];
+  workoutTypes?: TenantWorkoutType[];
+  defaultVolumeUnit?: VolumeUnit;
   initialWeekNum?: number | null;
   initialAthleteId?: string | null;
   navNonce?: number;
   onSaveWeekBatch: (workouts: Workout[], label?: string) => void;
   onSaveTemplate: (tpl: PlanTemplate) => void;
+  onUpdateAthlete?: (athlete: Athlete) => void;
 }
 
 function formatDayHeader(isoDate: string): { weekday: string; md: string } {
@@ -92,11 +117,14 @@ export function AdultWeeklyPlanner({
   planTemplates,
   todayIso,
   trainingBands = DEFAULT_TRAINING_BANDS,
+  workoutTypes,
+  defaultVolumeUnit = 'min',
   initialWeekNum,
   initialAthleteId,
   navNonce,
   onSaveWeekBatch,
   onSaveTemplate,
+  onUpdateAthlete,
 }: AdultWeeklyPlannerProps) {
   const activeAthletes = useMemo(
     () =>
@@ -123,12 +151,19 @@ export function AdultWeeklyPlanner({
   );
 
   const [draftDays, setDraftDays] = useState<AdultDraftDay[]>([]);
+  const draftDaysRef = useRef<AdultDraftDay[]>([]);
+  draftDaysRef.current = draftDays;
+  const [undoHistory, setUndoHistory] = useState<UndoHistoryState<AdultDraftDay[]>>(() =>
+    createUndoHistory()
+  );
   const [isDirty, setIsDirty] = useState(false);
   const [selectedCopyKey, setSelectedCopyKey] = useState<string>('');
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [drawerDayIndex, setDrawerDayIndex] = useState<number | null>(null);
   const [showTemplateInput, setShowTemplateInput] = useState(false);
   const [templateName, setTemplateName] = useState('');
+  const [showVdotPopover, setShowVdotPopover] = useState(false);
+  const [vdotDraftInput, setVdotDraftInput] = useState<string>('');
 
   // Overview matrix filters
   const [overviewSearch, setOverviewSearch] = useState('');
@@ -201,8 +236,37 @@ export function AdultWeeklyPlanner({
     if (changed) {
       setStatusNotice(null);
       setSelectedCopyKey('');
+      setUndoHistory(createUndoHistory());
+      setShowVdotPopover(false);
     }
   }, [selectedAthlete, activeWeekMeta.mondayIso, activeWeekMeta.weekNum, season, allWorkouts]);
+
+  const activeCategoryLabels = useMemo<string[]>(() => {
+    if (workoutTypes && workoutTypes.length > 0) {
+      const enabled = workoutTypes.filter((wt) => wt.enabled);
+      const distanceEnabled = enabled.filter(
+        (wt) => wt.disciplines.length === 0 || wt.disciplines.includes('distance')
+      );
+      const list = distanceEnabled.length > 0 ? distanceEnabled : enabled;
+      if (list.length > 0) return list.map((wt) => wt.label);
+    }
+    return [...ALL_WORKOUT_CATEGORIES];
+  }, [workoutTypes]);
+
+  const selectedAthleteVdot = useMemo(
+    () =>
+      selectedAthlete ? resolveAthleteVdot(selectedAthlete, results, season?.id ?? null) : null,
+    [selectedAthlete, results, season?.id]
+  );
+
+  const selectedAutoVdot = useMemo(() => {
+    if (!selectedAthlete) return null;
+    return resolveAthleteVdot(
+      { ...selectedAthlete, manualVdot: null },
+      results,
+      season?.id ?? null
+    );
+  }, [selectedAthlete, results, season?.id]);
 
   const copySources = useMemo(() => {
     if (!selectedAthlete) {
@@ -338,11 +402,68 @@ export function AdultWeeklyPlanner({
     setSelectedWeekNum(nextWk);
   };
 
-  const updateDay = (dayIndex: number, updater: (cur: AdultDraftDay) => AdultDraftDay) => {
+  const updateDay = (
+    dayIndex: number,
+    updater: (cur: AdultDraftDay) => AdultDraftDay,
+    coalesceKey?: string
+  ) => {
+    setUndoHistory((h) =>
+      pushUndoSnapshot(h, draftDaysRef.current, coalesceKey ? { coalesceKey } : undefined)
+    );
     setDraftDays((prev) => prev.map((d) => (d.dayIndex === dayIndex ? updater(d) : d)));
     setIsDirty(true);
     setStatusNotice(null);
   };
+
+  const handleUndo = () => {
+    const res = stepUndo(undoHistory, draftDaysRef.current);
+    if (!res) return;
+    setUndoHistory(res.history);
+    setDraftDays(res.restored);
+    setIsDirty(res.history.past.length > 0);
+    setStatusNotice('Undid last change.');
+  };
+
+  const handleRedo = () => {
+    const res = stepRedo(undoHistory, draftDaysRef.current);
+    if (!res) return;
+    setUndoHistory(res.history);
+    setDraftDays(res.restored);
+    setIsDirty(true);
+    setStatusNotice('Redid change.');
+  };
+
+  useEffect(() => {
+    if (viewMode !== 'single') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+      const mod = e.metaKey || e.ctrlKey;
+      if (!mod) return;
+      const key = e.key.toLowerCase();
+      if (key === 'z' && !e.shiftKey) {
+        if (undoHistory.past.length > 0) {
+          e.preventDefault();
+          handleUndo();
+        }
+      } else if ((key === 'z' && e.shiftKey) || (e.ctrlKey && key === 'y')) {
+        if (undoHistory.future.length > 0) {
+          e.preventDefault();
+          handleRedo();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   const handleApplyCopyKey = (key: string) => {
     if (!key || !selectedAthlete) return;
@@ -362,6 +483,7 @@ export function AdultWeeklyPlanner({
         season,
         existingTargetByDate,
       });
+      setUndoHistory((h) => pushUndoSnapshot(h, draftDaysRef.current));
       setDraftDays(copied);
       setIsDirty(true);
       setStatusNotice(
@@ -382,6 +504,7 @@ export function AdultWeeklyPlanner({
         season,
         existingTargetByDate,
       });
+      setUndoHistory((h) => pushUndoSnapshot(h, draftDaysRef.current));
       setDraftDays(copied);
       setIsDirty(true);
       setStatusNotice(
@@ -433,6 +556,7 @@ export function AdultWeeklyPlanner({
       draftDays.map((d) => d.workout),
       `${selectedAthlete.displayName} • Wk ${activeWeekMeta.weekNum}`
     );
+    setUndoHistory(createUndoHistory());
     setIsDirty(false);
     setStatusNotice(`Saved all 7 days for ${selectedAthlete.displayName}.`);
   };
@@ -542,6 +666,35 @@ export function AdultWeeklyPlanner({
 
             {viewMode === 'single' && (
               <>
+                <div className="inline-flex items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-0.5">
+                  <button
+                    type="button"
+                    onClick={handleUndo}
+                    disabled={undoHistory.past.length === 0}
+                    title="Undo last edit (⌘Z / Ctrl+Z)"
+                    aria-label="Undo last edit"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold text-[var(--text-primary)] hover:bg-[var(--bg-card)] disabled:opacity-35 transition"
+                  >
+                    <Undo2 className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                    Undo
+                    {undoHistory.past.length > 0 && (
+                      <span className="text-[10px] text-[var(--text-muted)] tabular-nums">
+                        ({undoHistory.past.length})
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRedo}
+                    disabled={undoHistory.future.length === 0}
+                    title="Redo (⇧⌘Z / Ctrl+Y)"
+                    aria-label="Redo last undone edit"
+                    className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-bold text-[var(--text-primary)] hover:bg-[var(--bg-card)] disabled:opacity-35 transition"
+                  >
+                    <Redo2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
                 <button
                   type="button"
                   onClick={() => setShowTemplateInput((v) => !v)}
@@ -650,6 +803,169 @@ export function AdultWeeklyPlanner({
                     </span>
                   );
                 })()}
+
+                {selectedAthleteVdot && (
+                  <div className="relative">
+                    <button
+                      type="button"
+                      disabled={!onUpdateAthlete}
+                      onClick={() => {
+                        if (!onUpdateAthlete) return;
+                        setVdotDraftInput(
+                          String(selectedAthlete.manualVdot ?? selectedAthleteVdot.activeVdot)
+                        );
+                        setShowVdotPopover((v) => !v);
+                      }}
+                      title={
+                        onUpdateAthlete
+                          ? 'Click to adjust runner VDOT and preview training paces'
+                          : selectedAthleteVdot.sourceLabel
+                      }
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-xs font-bold tabular-nums transition ${
+                        selectedAthlete.manualVdot != null
+                          ? 'border-[var(--brand-accent)] bg-[var(--gold-soft)] text-[var(--brand-primary)] dark:text-[var(--brand-accent)]'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-input)] text-[var(--text-primary)] hover:border-[var(--brand-accent)]'
+                      } disabled:cursor-default`}
+                    >
+                      <Gauge className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                      <span>
+                        VDOT {selectedAthleteVdot.activeVdot} •{' '}
+                        {selectedAthlete.manualVdot != null ? 'Manual' : 'Auto'}
+                      </span>
+                    </button>
+
+                    {showVdotPopover && onUpdateAthlete && (
+                      <div className="absolute left-0 top-full mt-2 z-30 w-72 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5 shadow-xl space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <p className="text-xs font-bold text-[var(--text-primary)]">
+                              Adjust {selectedAthlete.firstName}'s VDOT
+                            </p>
+                            <p className="text-[10px] text-[var(--text-muted)]">
+                              {selectedAutoVdot
+                                ? `Auto-derived from race/baseline: VDOT ${selectedAutoVdot.activeVdot}`
+                                : 'Manual override sets pace zones directly'}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setShowVdotPopover(false)}
+                            aria-label="Close VDOT adjustment"
+                            className="p-1 rounded-lg hover:bg-[var(--bg-input)] text-[var(--text-muted)]"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        {(() => {
+                          const parsedDraft = Math.round(Number(vdotDraftInput));
+                          const previewVdot =
+                            Number.isFinite(parsedDraft) && parsedDraft >= 30 && parsedDraft <= 85
+                              ? parsedDraft
+                              : selectedAthleteVdot.activeVdot;
+                          const entry = getVdotEntry(previewVdot, vdotTable);
+                          const road = deriveRoadRaceTimesAndPaces(entry);
+
+                          const stepDraft = (delta: number) => {
+                            const next = Math.max(30, Math.min(85, previewVdot + delta));
+                            setVdotDraftInput(String(next));
+                          };
+
+                          return (
+                            <>
+                              <div className="flex items-center justify-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => stepDraft(-1)}
+                                  disabled={previewVdot <= 30}
+                                  aria-label="Decrease VDOT"
+                                  className="p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] disabled:opacity-40"
+                                >
+                                  <Minus className="w-3.5 h-3.5" />
+                                </button>
+                                <input
+                                  type="number"
+                                  min={30}
+                                  max={85}
+                                  value={vdotDraftInput}
+                                  onChange={(e) => setVdotDraftInput(e.target.value)}
+                                  aria-label="Runner VDOT value"
+                                  className="w-20 px-2.5 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-center text-base font-extrabold tabular-nums focus:outline-none focus:border-[var(--brand-accent)]"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => stepDraft(1)}
+                                  disabled={previewVdot >= 85}
+                                  aria-label="Increase VDOT"
+                                  className="p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] disabled:opacity-40"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+
+                              <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[var(--bg-input)] p-2 text-[11px] tabular-nums">
+                                <div>
+                                  <span className="text-[var(--text-muted)]">Easy:</span>{' '}
+                                  <strong className="font-bold">
+                                    {formatSeconds(entry.easyLowSec)}–{formatSeconds(entry.easyHighSec)}
+                                  </strong>
+                                </div>
+                                <div>
+                                  <span className="text-[var(--text-muted)]">Tempo:</span>{' '}
+                                  <strong className="font-bold">{formatSeconds(entry.tempo30Sec)}</strong>
+                                </div>
+                                <div>
+                                  <span className="text-[var(--text-muted)]">Marathon:</span>{' '}
+                                  <strong className="font-bold">
+                                    {formatSeconds(road.paceMarathonMileSec)}
+                                  </strong>
+                                </div>
+                                <div>
+                                  <span className="text-[var(--text-muted)]">5K Pace:</span>{' '}
+                                  <strong className="font-bold">{formatSeconds(entry.pace5kMileSec)}</strong>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center justify-between gap-2 pt-1">
+                                <button
+                                  type="button"
+                                  disabled={selectedAthlete.manualVdot == null}
+                                  onClick={() => {
+                                    onUpdateAthlete({ ...selectedAthlete, manualVdot: null });
+                                    setShowVdotPopover(false);
+                                    setStatusNotice(
+                                      `Reset ${selectedAthlete.displayName}'s VDOT to Auto.`
+                                    );
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] text-[11px] font-semibold disabled:opacity-40"
+                                >
+                                  <RotateCcw className="w-3 h-3" />
+                                  Reset Auto
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onUpdateAthlete({
+                                      ...selectedAthlete,
+                                      manualVdot: previewVdot,
+                                    });
+                                    setShowVdotPopover(false);
+                                    setStatusNotice(
+                                      `Updated ${selectedAthlete.displayName}'s VDOT to ${previewVdot}.`
+                                    );
+                                  }}
+                                  className="px-3 py-1.5 rounded-lg bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-[11px] font-bold"
+                                >
+                                  Save VDOT
+                                </button>
+                              </div>
+                            </>
+                          );
+                        })()}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Copy From Other Athlete / Week / Template */}
@@ -821,12 +1137,17 @@ export function AdultWeeklyPlanner({
                   aria-label={`Category for ${day.date}`}
                   onChange={(e) =>
                     updateDay(day.dayIndex, (cur) =>
-                      changeAdultDayCategory(cur, e.target.value as WorkoutCategory)
+                      changeAdultDayCategory(
+                        cur,
+                        e.target.value as WorkoutCategory,
+                        workoutTypes,
+                        defaultVolumeUnit
+                      )
                     )
                   }
                   className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-bold"
                 >
-                  {ALL_WORKOUT_CATEGORIES.map((c) => (
+                  {Array.from(new Set([...activeCategoryLabels, w.workoutCategory])).map((c) => (
                     <option key={c} value={c}>
                       {c}
                     </option>
@@ -840,9 +1161,15 @@ export function AdultWeeklyPlanner({
                   isLinked={false}
                   isEdited={false}
                   allowMilesOnEasyLong
+                  defaultVolumeUnit={defaultVolumeUnit}
                   raceDistances={ADULT_RACE_DISTANCES}
+                  workoutTypes={workoutTypes}
                   onUpdateFields={(patch) =>
-                    updateDay(day.dayIndex, (cur) => updateAdultDayStructuredCell(cur, patch))
+                    updateDay(
+                      day.dayIndex,
+                      (cur) => updateAdultDayStructuredCell(cur, patch, workoutTypes),
+                      `cell:${day.dayIndex}`
+                    )
                   }
                 />
 
@@ -851,10 +1178,14 @@ export function AdultWeeklyPlanner({
                     type="text"
                     value={w.coachNotes}
                     onChange={(e) =>
-                      updateDay(day.dayIndex, (cur) => ({
-                        ...cur,
-                        workout: { ...cur.workout, coachNotes: e.target.value },
-                      }))
+                      updateDay(
+                        day.dayIndex,
+                        (cur) => ({
+                          ...cur,
+                          workout: { ...cur.workout, coachNotes: e.target.value },
+                        }),
+                        `notes:${day.dayIndex}`
+                      )
                     }
                     placeholder="Coach notes..."
                     aria-label={`Coach notes for ${day.date}`}
@@ -1036,10 +1367,14 @@ export function AdultWeeklyPlanner({
         coachingMode="adult"
         onChangeDay={(updated) => {
           if (drawerDayIndex == null) return;
-          updateDay(drawerDayIndex, (cur) => ({
-            ...cur,
-            workout: updated.workout,
-          }));
+          updateDay(
+            drawerDayIndex,
+            (cur) => ({
+              ...cur,
+              workout: updated.workout,
+            }),
+            `drawer:${drawerDayIndex}`
+          );
         }}
         onClose={() => setDrawerDayIndex(null)}
       />

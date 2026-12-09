@@ -368,4 +368,43 @@ describe('cellFormatter & number-first planner cells', () => {
     expect(repsWithHurdles.details).toBe('4 x 150m @ 95% (5m rest) • 4H @ 36" • 15-step');
     expect(repsWithHurdles.structured?.hurdleHeight).toBe('36"');
   });
+
+  it('supports miles and minutes round-trips on Easy, Long, Tempo, and Progression runs', () => {
+    const easyMi = formatStructuredToPrescription({ miles: 6.5, minutes: null }, 'Easy / Base Run');
+    expect(easyMi.title).toBe('6.5 mi Easy Run');
+    expect(parsePrescriptionToStructured({ title: easyMi.title, details: '' }, 'Easy / Base Run')).toEqual({
+      miles: 6.5,
+    });
+
+    const longMi = formatStructuredToPrescription({ miles: 14, minutes: null }, 'Long Run');
+    expect(longMi.title).toBe('14 mi Long Run');
+    expect(parsePrescriptionToStructured({ title: longMi.title, details: '' }, 'Long Run')).toEqual({
+      miles: 14,
+    });
+
+    const tempoMi = formatStructuredToPrescription(
+      { warmupMin: 10, cooldownMin: 10, mainValue: 4, mainUnit: 'mi' },
+      'Tempo'
+    );
+    expect(tempoMi.title).toBe('4 mi Tempo');
+    expect(tempoMi.details).toBe('WU: 10 min • 4 mi Tempo • CD: 10 min');
+    expect(parsePrescriptionToStructured(tempoMi, 'Tempo')).toEqual({
+      warmupMin: 10,
+      cooldownMin: 10,
+      mainValue: 4,
+      mainUnit: 'mi',
+    });
+
+    const progMi = formatStructuredToPrescription(
+      { warmupMin: 10, cooldownMin: 5, mainValue: 6, mainUnit: 'mi' },
+      'Progression'
+    );
+    expect(progMi.title).toBe('6 mi Progression');
+    expect(parsePrescriptionToStructured(progMi, 'Progression')).toEqual({
+      warmupMin: 10,
+      cooldownMin: 5,
+      mainValue: 6,
+      mainUnit: 'mi',
+    });
+  });
 });
