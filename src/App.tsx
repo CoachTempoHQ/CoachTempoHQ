@@ -67,7 +67,13 @@ import {
   mergeScopedWorkoutSave,
 } from './lib/disciplines';
 import { PLATFORM_NAME } from './lib/platform';
-import { getEffectiveRoutines } from './lib/practiceFlow';
+import {
+  buildAllowedRoutineNameSet,
+  buildRenamedRoutineMap,
+  getEffectiveRoutines,
+  reconcilePlanTemplateRoutines,
+  reconcileWorkoutRoutines,
+} from './lib/practiceFlow';
 import { getSupabaseClient } from './lib/supabase';
 import { isSupabaseConfigured } from './lib/supabaseConfig';
 import {
@@ -560,9 +566,26 @@ export default function App() {
     [dataset.memberProfiles, activeProgramId]
   );
 
+  const allKnownRoutines = useMemo(
+    () =>
+      getEffectiveRoutines(dataset.routines, teamSettings, {
+        includeHidden: true,
+        includeAllBuiltIns: true,
+      }),
+    [dataset.routines, teamSettings]
+  );
+
+  const knownRoutineNames = useMemo(
+    () => buildAllowedRoutineNameSet(allKnownRoutines),
+    [allKnownRoutines]
+  );
+
   const programWorkouts = useMemo(
-    () => dataset.workouts.filter((w) => (w.programId ?? 'cathedral') === activeProgramId),
-    [dataset.workouts, activeProgramId]
+    () =>
+      dataset.workouts
+        .filter((w) => (w.programId ?? 'cathedral') === activeProgramId)
+        .map((w) => reconcileWorkoutRoutines(w, { allowedRoutineNames: knownRoutineNames }).workout),
+    [dataset.workouts, activeProgramId, knownRoutineNames]
   );
 
   const programResults = useMemo(
@@ -581,8 +604,14 @@ export default function App() {
   );
 
   const programTemplates = useMemo(
-    () => (dataset.planTemplates ?? []).filter((t) => (t.programId ?? 'cathedral') === activeProgramId),
-    [dataset.planTemplates, activeProgramId]
+    () =>
+      (dataset.planTemplates ?? [])
+        .filter((t) => (t.programId ?? 'cathedral') === activeProgramId)
+        .map(
+          (t) =>
+            reconcilePlanTemplateRoutines(t, { allowedRoutineNames: knownRoutineNames }).template
+        ),
+    [dataset.planTemplates, activeProgramId, knownRoutineNames]
   );
 
   const programInviteCodes = useMemo(
@@ -1631,9 +1660,47 @@ export default function App() {
           })
         : dataset.athletes;
 
+    const renamedRoutines = buildRenamedRoutineMap(
+      teamSettings.customRoutines,
+      stamped.customRoutines
+    );
+    const nextKnownRoutines = getEffectiveRoutines(dataset.routines, stamped, {
+      includeHidden: true,
+      includeAllBuiltIns: true,
+    });
+    const nextAllowedRoutineNames = buildAllowedRoutineNameSet(nextKnownRoutines);
+
+    const cleanedWorkouts: Workout[] = [];
+    const nextWorkouts = dataset.workouts.map((w) => {
+      if ((w.programId ?? 'cathedral') !== activeProgramId) return w;
+      const res = reconcileWorkoutRoutines(w, {
+        allowedRoutineNames: nextAllowedRoutineNames,
+        renamedRoutines,
+      });
+      if (res.changed) {
+        cleanedWorkouts.push(res.workout);
+      }
+      return res.workout;
+    });
+
+    const cleanedTemplates: PlanTemplate[] = [];
+    const nextTemplates = (dataset.planTemplates ?? []).map((t) => {
+      if ((t.programId ?? 'cathedral') !== activeProgramId) return t;
+      const res = reconcilePlanTemplateRoutines(t, {
+        allowedRoutineNames: nextAllowedRoutineNames,
+        renamedRoutines,
+      });
+      if (res.changed) {
+        cleanedTemplates.push(res.template);
+      }
+      return res.template;
+    });
+
     const nextDataset: AppDataset = {
       ...dataset,
       athletes: nextAthletes,
+      workouts: nextWorkouts,
+      planTemplates: nextTemplates,
       teamSettings: stamped,
     };
 
@@ -1646,14 +1713,37 @@ export default function App() {
       for (const ath of reassignedAthletes) {
         enqueueSyncOp({ type: 'update_athlete', payload: ath });
       }
+      for (const w of cleanedWorkouts) {
+        enqueueSyncOp({ type: 'upsert_workout', payload: w });
+      }
+      for (const tpl of cleanedTemplates) {
+        enqueueSyncOp({ type: 'upsert_plan_template', payload: tpl });
+      }
       const queue = enqueueSyncOp({ type: 'upsert_team_settings', payload: stamped });
       setPendingOpsCount(queue.length);
       syncAfterQueue();
     }
 
+    const summaryParts: string[] = [];
+    if (reassignedAthletes.length > 0) {
+      summaryParts.push(
+        `${reassignedAthletes.length} ${isAdultMode ? 'runner' : 'athlete'}${reassignedAthletes.length === 1 ? '' : 's'} moved`
+      );
+    }
+    if (cleanedWorkouts.length > 0) {
+      summaryParts.push(
+        `${cleanedWorkouts.length} workout${cleanedWorkouts.length === 1 ? '' : 's'} updated`
+      );
+    }
+    if (cleanedTemplates.length > 0) {
+      summaryParts.push(
+        `${cleanedTemplates.length} template${cleanedTemplates.length === 1 ? '' : 's'} updated`
+      );
+    }
+
     showToast(
-      reassignedAthletes.length > 0
-        ? `Settings saved (${reassignedAthletes.length} ${isAdultMode ? 'runner' : 'athlete'}${reassignedAthletes.length === 1 ? '' : 's'} moved)`
+      summaryParts.length > 0
+        ? `Settings saved (${summaryParts.join(', ')})`
         : 'Program settings saved'
     );
   };

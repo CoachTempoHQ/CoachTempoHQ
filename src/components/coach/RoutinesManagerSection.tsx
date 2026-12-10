@@ -216,7 +216,7 @@ export function RoutinesManagerSection({
               Routines &amp; Warmups ({visiblePool.filter((r) => !hiddenSet.has(r.id)).length} active)
             </h3>
             <p className="text-[11px] text-[var(--text-muted)]">
-              Enable built-in warmups/circuits, duplicate presets to customize, or create new routines with timed drills.
+              Enable built-in warmups/circuits, duplicate presets to customize, or create new routines with timed drills. Deleting a custom routine removes it from assigned workouts and templates once settings are saved.
             </p>
           </div>
         </div>
@@ -287,7 +287,7 @@ export function RoutinesManagerSection({
                     <button
                       type="button"
                       onClick={() => handleDeleteCustom(r.id)}
-                      title="Delete custom routine"
+                      title="Delete custom routine (removes from assigned workouts when saved)"
                       className="p-1.5 rounded-lg hover:bg-[var(--rose-soft)] text-[var(--rose)]"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
