@@ -2,6 +2,15 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.25.1',
+    date: '2026-12-10',
+    title: 'Custom Routine Deletion Cleanup Across Workouts & Templates',
+    highlights: [
+      'Deleting a custom routine in Settings now removes it from all assigned workouts, discipline day overrides, practice flow blocks, athlete schedule chips, and plan templates across the app (including routines deleted previously).',
+      'Renaming a custom routine in Settings now propagates cleanly across existing workouts, practice flows, and plan templates on save.',
+    ],
+  },
+  {
     version: '1.25.0',
     date: '2026-12-10',
     title: 'Workout-Sheet Activations & @gocathedral.com Request to Join',

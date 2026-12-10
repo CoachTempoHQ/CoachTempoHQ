@@ -1,11 +1,14 @@
 import { ALL_BUILT_IN_ROUTINES, DEFAULT_ROUTINES, SPRINT_HURDLE_ROUTINES } from '../data/routines';
 import type {
+  DisciplineDayDetails,
   DisciplineId,
+  PlanTemplate,
   PracticeFlowBlock,
   Routine,
   RoutineDefaultSlot,
   RoutineExercise,
   TeamSettings,
+  Workout,
 } from '../types/domain';
 import { getEnabledDisciplines } from './disciplines';
 
@@ -379,4 +382,193 @@ export function sanitizeCustomRoutines(raw: unknown): Routine[] | undefined {
     });
   }
   return out.length > 0 ? out : undefined;
+}
+
+export function buildAllowedRoutineNameSet(routines: Routine[]): Set<string> {
+  const set = new Set<string>();
+  for (const r of routines) {
+    const key = normalizeNameKey(r.name);
+    if (key) set.add(key);
+  }
+  return set;
+}
+
+export function buildRenamedRoutineMap(
+  prevCustom: Routine[] = [],
+  nextCustom: Routine[] = []
+): Map<string, string> {
+  const nextById = new Map<string, Routine>();
+  for (const r of nextCustom) {
+    nextById.set(r.id, r);
+  }
+  const renamed = new Map<string, string>();
+  for (const prev of prevCustom) {
+    const next = nextById.get(prev.id);
+    if (!next) continue;
+    const prevKey = normalizeNameKey(prev.name);
+    const nextName = next.name.trim();
+    const nextKey = normalizeNameKey(nextName);
+    if (prevKey && nextKey && prevKey !== nextKey) {
+      renamed.set(prevKey, nextName);
+    }
+  }
+  return renamed;
+}
+
+function resolveReconciledRoutineName(
+  rawName: string,
+  options: { allowedRoutineNames: Set<string>; renamedRoutines?: Map<string, string> }
+): { name: string; key: string } | null {
+  const trimmed = rawName.trim();
+  if (!trimmed) return null;
+  const origKey = normalizeNameKey(trimmed);
+  const mapped = options.renamedRoutines?.get(origKey);
+  const effectiveName = mapped ? mapped.trim() : trimmed;
+  const effectiveKey = normalizeNameKey(effectiveName);
+  if (!effectiveKey || !options.allowedRoutineNames.has(effectiveKey)) {
+    return null;
+  }
+  return { name: effectiveName, key: effectiveKey };
+}
+
+function reconcileRoutineList(
+  routines: string[],
+  options: { allowedRoutineNames: Set<string>; renamedRoutines?: Map<string, string> }
+): { routines: string[]; changed: boolean } {
+  const next: string[] = [];
+  const seen = new Set<string>();
+  let changed = false;
+
+  for (const raw of routines) {
+    const resolved = resolveReconciledRoutineName(raw, options);
+    if (!resolved || seen.has(resolved.key)) {
+      changed = true;
+      continue;
+    }
+    seen.add(resolved.key);
+    if (resolved.name !== raw) {
+      changed = true;
+    }
+    next.push(resolved.name);
+  }
+
+  return changed ? { routines: next, changed: true } : { routines, changed: false };
+}
+
+function reconcileFlowBlocks(
+  flow: PracticeFlowBlock[] | undefined,
+  options: { allowedRoutineNames: Set<string>; renamedRoutines?: Map<string, string> }
+): { practiceFlow: PracticeFlowBlock[] | undefined; changed: boolean } {
+  if (!flow) {
+    return { practiceFlow: flow, changed: false };
+  }
+  const next: PracticeFlowBlock[] = [];
+  const seenRoutines = new Set<string>();
+  let changed = false;
+
+  for (const block of flow) {
+    if (block.kind !== 'routine') {
+      next.push(block);
+      continue;
+    }
+    const resolved = resolveReconciledRoutineName(block.routineName ?? '', options);
+    if (!resolved || seenRoutines.has(resolved.key)) {
+      changed = true;
+      continue;
+    }
+    seenRoutines.add(resolved.key);
+    if (resolved.name !== block.routineName) {
+      changed = true;
+      next.push({ ...block, routineName: resolved.name });
+    } else {
+      next.push(block);
+    }
+  }
+
+  if (!changed) {
+    return { practiceFlow: flow, changed: false };
+  }
+  return { practiceFlow: next.length > 0 ? next : undefined, changed: true };
+}
+
+export function reconcileWorkoutRoutines(
+  workout: Workout,
+  options: { allowedRoutineNames: Set<string>; renamedRoutines?: Map<string, string> }
+): { workout: Workout; changed: boolean } {
+  const topRoutines = reconcileRoutineList(workout.routines, options);
+  const topFlow = reconcileFlowBlocks(workout.practiceFlow, options);
+  let anyDisciplineChanged = false;
+  let nextDisciplineDetails = workout.disciplineDetails;
+
+  if (workout.disciplineDetails) {
+    const clonedDetails: Partial<Record<DisciplineId, DisciplineDayDetails>> = {
+      ...workout.disciplineDetails,
+    };
+    for (const [discKey, details] of Object.entries(workout.disciplineDetails)) {
+      if (!details) continue;
+      const discRoutines = details.routines
+        ? reconcileRoutineList(details.routines, options)
+        : null;
+      const discFlow = details.practiceFlow
+        ? reconcileFlowBlocks(details.practiceFlow, options)
+        : null;
+      if (discRoutines?.changed || discFlow?.changed) {
+        anyDisciplineChanged = true;
+        clonedDetails[discKey as DisciplineId] = {
+          ...details,
+          ...(discRoutines ? { routines: discRoutines.routines } : {}),
+          ...(discFlow ? { practiceFlow: discFlow.practiceFlow } : {}),
+        };
+      }
+    }
+    if (anyDisciplineChanged) {
+      nextDisciplineDetails = clonedDetails;
+    }
+  }
+
+  if (!topRoutines.changed && !topFlow.changed && !anyDisciplineChanged) {
+    return { workout, changed: false };
+  }
+
+  return {
+    workout: {
+      ...workout,
+      routines: topRoutines.routines,
+      practiceFlow: topFlow.practiceFlow,
+      ...(workout.disciplineDetails ? { disciplineDetails: nextDisciplineDetails } : {}),
+    },
+    changed: true,
+  };
+}
+
+export function reconcilePlanTemplateRoutines(
+  template: PlanTemplate,
+  options: { allowedRoutineNames: Set<string>; renamedRoutines?: Map<string, string> }
+): { template: PlanTemplate; changed: boolean } {
+  let anyDayChanged = false;
+  const nextDays = template.days.map((day) => {
+    const dayRoutines = reconcileRoutineList(day.routines, options);
+    const dayFlow = reconcileFlowBlocks(day.practiceFlow, options);
+    if (!dayRoutines.changed && !dayFlow.changed) {
+      return day;
+    }
+    anyDayChanged = true;
+    return {
+      ...day,
+      routines: dayRoutines.routines,
+      practiceFlow: dayFlow.practiceFlow,
+    };
+  });
+
+  if (!anyDayChanged) {
+    return { template, changed: false };
+  }
+
+  return {
+    template: {
+      ...template,
+      days: nextDays,
+    },
+    changed: true,
+  };
 }

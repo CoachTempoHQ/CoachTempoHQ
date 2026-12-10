@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_ROUTINES, SPRINT_HURDLE_ROUTINES } from '../data/routines';
-import type { PracticeFlowBlock, Routine } from '../types/domain';
+import type { PlanTemplate, PracticeFlowBlock, Routine, Workout } from '../types/domain';
 import {
+  buildAllowedRoutineNameSet,
+  buildRenamedRoutineMap,
   getEffectiveRoutines,
   hasCustomPracticeFlowOrder,
   movePracticeFlowBlock,
+  reconcilePlanTemplateRoutines,
+  reconcileWorkoutRoutines,
   resolvePracticeFlow,
   sanitizeCustomRoutines,
   syncPracticeFlowWithRoutines,
@@ -159,5 +163,176 @@ describe('practiceFlow & routines engine', () => {
     expect(merged.some((r) => r.id === 'routine-cathedral-cooldown')).toBe(true);
     expect(merged.some((r) => r.id === 'routine-tf-dynamic-30')).toBe(true);
     expect(merged.some((r) => r.id === 'routine-waterloo-core')).toBe(false);
+  });
+
+  it('reconcileWorkoutRoutines strips deleted custom routines across top-level and discipline overrides while keeping built-ins', () => {
+    const allowed = buildAllowedRoutineNameSet(DEFAULT_ROUTINES);
+    const workout: Workout = {
+      id: 'w-prune-1',
+      workoutDate: '2026-08-10',
+      seasonId: 's-1',
+      weekNum: 1,
+      phase: 'Base',
+      practiceTime: '3:30 PM',
+      location: 'Track',
+      isOyo: false,
+      workoutCategory: 'Easy / Base Run',
+      primaryPaceZone: 'Easy',
+      repDistanceM: null,
+      groupPrescriptions: {},
+      structuredSteps: [],
+      stridesRx: '4x100m',
+      routines: ['Alpha Easy', 'Deleted Custom Circuit', 'CORE'],
+      practiceFlow: [
+        { kind: 'routine', routineName: 'deleted custom circuit' },
+        { kind: 'workout' },
+        { kind: 'strides' },
+        { kind: 'routine', routineName: 'Alpha Easy' },
+      ],
+      customAthletePaces: {},
+      coachNotes: '',
+      disciplineDetails: {
+        sprints: {
+          routines: ['Deleted Custom Circuit', 'CORE'],
+          practiceFlow: [
+            { kind: 'routine', routineName: 'Deleted Custom Circuit' },
+            { kind: 'workout' },
+            { kind: 'routine', routineName: 'CORE' },
+          ],
+        },
+        distance: {
+          routines: ['Alpha Easy'],
+        },
+      },
+    };
+
+    const res = reconcileWorkoutRoutines(workout, { allowedRoutineNames: allowed });
+    expect(res.changed).toBe(true);
+    expect(res.workout.routines).toEqual(['Alpha Easy', 'CORE']);
+    expect(res.workout.practiceFlow).toEqual([
+      { kind: 'workout' },
+      { kind: 'strides' },
+      { kind: 'routine', routineName: 'Alpha Easy' },
+    ]);
+    expect(res.workout.disciplineDetails?.sprints?.routines).toEqual(['CORE']);
+    expect(res.workout.disciplineDetails?.sprints?.practiceFlow).toEqual([
+      { kind: 'workout' },
+      { kind: 'routine', routineName: 'CORE' },
+    ]);
+    expect(res.workout.disciplineDetails?.distance?.routines).toEqual(['Alpha Easy']);
+
+    const unchanged = reconcileWorkoutRoutines(res.workout, { allowedRoutineNames: allowed });
+    expect(unchanged.changed).toBe(false);
+    expect(unchanged.workout).toBe(res.workout);
+  });
+
+  it('reconcileWorkoutRoutines propagates renamed custom routines instead of dropping them', () => {
+    const prevCustom: Routine[] = [
+      {
+        id: 'cr-hurdle',
+        name: 'Old Hurdle Prep',
+        category: 'Warmup',
+        description: '',
+        exercises: [],
+        sortOrder: 50,
+        isCustom: true,
+      },
+    ];
+    const nextCustom: Routine[] = [
+      {
+        ...prevCustom[0],
+        name: 'New Hurdle Prep',
+      },
+    ];
+    const renamed = buildRenamedRoutineMap(prevCustom, nextCustom);
+    const allowed = buildAllowedRoutineNameSet([...DEFAULT_ROUTINES, ...nextCustom]);
+    const workout: Workout = {
+      id: 'w-rename-1',
+      workoutDate: '2026-08-11',
+      seasonId: 's-1',
+      weekNum: 1,
+      phase: 'Base',
+      practiceTime: '3:30 PM',
+      location: 'Track',
+      isOyo: false,
+      workoutCategory: 'Speed / Technique',
+      primaryPaceZone: 'Easy',
+      repDistanceM: null,
+      groupPrescriptions: {},
+      structuredSteps: [],
+      stridesRx: '',
+      routines: ['Old Hurdle Prep', 'Alpha Easy'],
+      practiceFlow: [
+        { kind: 'routine', routineName: 'Old Hurdle Prep' },
+        { kind: 'workout' },
+      ],
+      customAthletePaces: {},
+      coachNotes: '',
+    };
+
+    const res = reconcileWorkoutRoutines(workout, {
+      allowedRoutineNames: allowed,
+      renamedRoutines: renamed,
+    });
+    expect(res.changed).toBe(true);
+    expect(res.workout.routines).toEqual(['New Hurdle Prep', 'Alpha Easy']);
+    expect(res.workout.practiceFlow).toEqual([
+      { kind: 'routine', routineName: 'New Hurdle Prep' },
+      { kind: 'workout' },
+    ]);
+  });
+
+  it('reconcilePlanTemplateRoutines strips deleted routines from template days', () => {
+    const allowed = buildAllowedRoutineNameSet(DEFAULT_ROUTINES);
+    const template: PlanTemplate = {
+      id: 'tpl-1',
+      name: 'Week 1 Template',
+      sport: 'XC',
+      durationWeeks: 1,
+      days: [
+        {
+          dayOffset: 0,
+          practiceTime: '3:30 PM',
+          location: 'Track',
+          isOyo: false,
+          workoutCategory: 'Easy / Base Run',
+          primaryPaceZone: 'Easy',
+          repDistanceM: null,
+          groupPrescriptions: {},
+          structuredSteps: [],
+          stridesRx: '',
+          routines: ['Alpha Easy', 'Ghost Custom'],
+          practiceFlow: [
+            { kind: 'workout' },
+            { kind: 'routine', routineName: 'Ghost Custom' },
+            { kind: 'routine', routineName: 'Alpha Easy' },
+          ],
+          coachNotes: '',
+        },
+        {
+          dayOffset: 1,
+          practiceTime: '3:30 PM',
+          location: 'Track',
+          isOyo: false,
+          workoutCategory: 'Off',
+          primaryPaceZone: 'Easy',
+          repDistanceM: null,
+          groupPrescriptions: {},
+          structuredSteps: [],
+          stridesRx: '',
+          routines: ['CORE'],
+          coachNotes: '',
+        },
+      ],
+    };
+
+    const res = reconcilePlanTemplateRoutines(template, { allowedRoutineNames: allowed });
+    expect(res.changed).toBe(true);
+    expect(res.template.days[0].routines).toEqual(['Alpha Easy']);
+    expect(res.template.days[0].practiceFlow).toEqual([
+      { kind: 'workout' },
+      { kind: 'routine', routineName: 'Alpha Easy' },
+    ]);
+    expect(res.template.days[1]).toBe(template.days[1]);
   });
 });
