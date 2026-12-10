@@ -146,8 +146,18 @@ export function AuthView({
   const [reqDisciplines, setReqDisciplines] = useState<DisciplineId[]>(['distance']);
   const [reqNotes, setReqNotes] = useState('');
   const [reqBusy, setReqBusy] = useState(false);
+  const [checkingApproval, setCheckingApproval] = useState(false);
   const [reqError, setReqError] = useState<string | null>(null);
   const [reqStatusMsg, setReqStatusMsg] = useState<string | null>(null);
+  const prefilledNamesRef = useRef(Boolean(guessedNames.firstName || guessedNames.lastName));
+
+  useEffect(() => {
+    if (joinRequestState || prefilledNamesRef.current) return;
+    if (!guessedNames.firstName && !guessedNames.lastName) return;
+    prefilledNamesRef.current = true;
+    setReqFirstName((curr) => curr || guessedNames.firstName);
+    setReqLastName((curr) => curr || guessedNames.lastName);
+  }, [joinRequestState, guessedNames.firstName, guessedNames.lastName]);
 
   useEffect(() => {
     if (mode !== 'claim_profile' || !isSupabaseConfigured || !userProfile?.email) return;
@@ -209,6 +219,27 @@ export function AuthView({
       setReqError(extractAuthError(err, 'Unable to submit Request to Join'));
     } finally {
       setReqBusy(false);
+    }
+  };
+
+  const handleCheckApprovalStatus = async () => {
+    setCheckingApproval(true);
+    setReqError(null);
+    setReqStatusMsg(null);
+    try {
+      await onClaimSuccess();
+      const res = await checkDomainJoinEligibilityInCloud();
+      setDomainEligibility(res);
+      if (res.existingRequest) {
+        setJoinRequestState(res.existingRequest);
+        if (res.existingRequest.status === 'pending') {
+          setReqStatusMsg('Still awaiting coach approval — check back in a moment.');
+        }
+      }
+    } catch (err) {
+      setReqError(extractAuthError(err, 'Unable to check approval status right now.'));
+    } finally {
+      setCheckingApproval(false);
     }
   };
 
@@ -346,6 +377,14 @@ export function AuthView({
   const previewAthletes = invitePreview ? invitePreview.athletes : athletes;
   const filteredAthletes = previewAthletes.filter((a) =>
     a.displayName.toLowerCase().includes(athleteSearch.toLowerCase().trim())
+  );
+  const canRequestToJoinFromInvite = Boolean(
+    invitePreview?.targetRole === 'athlete' &&
+      !invitePreview.autoLinkAthleteId &&
+      domainEligibility?.eligible &&
+      (!domainEligibility.programId ||
+        !invitePreview.programId ||
+        domainEligibility.programId === invitePreview.programId)
   );
   const isAdultDemo = teamSettings.coachingMode === 'adult';
   const showInvitedTeamHeader =
@@ -552,14 +591,20 @@ export function AuthView({
                             </p>
                           )}
 
+                          {reqError && (
+                            <p className="text-xs text-[var(--rose)] bg-[var(--rose-soft)] p-2 rounded-lg">
+                              {reqError}
+                            </p>
+                          )}
+
                           <div className="flex flex-wrap items-center gap-2">
                             <button
                               type="button"
-                              disabled={reqBusy}
-                              onClick={() => void onClaimSuccess()}
-                              className="flex-1 py-2 px-3 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold hover:opacity-95 transition"
+                              disabled={reqBusy || checkingApproval}
+                              onClick={() => void handleCheckApprovalStatus()}
+                              className="flex-1 py-2 px-3 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold hover:opacity-95 disabled:opacity-60 transition"
                             >
-                              Check Approval Status
+                              {checkingApproval ? 'Checking...' : 'Check Approval Status'}
                             </button>
                             <button
                               type="button"
@@ -802,25 +847,48 @@ export function AuthView({
                   </form>
                 </div>
               ) : (
-                <form onSubmit={handleClaimProfile} className="space-y-4">
-                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs">
-                    <span>
-                      Code: <strong className="font-mono">{inviteCode.trim().toUpperCase()}</strong>
-                      {invitePreview?.teamName ? ` • ${invitePreview.teamName}` : ''}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setInvitePreview(null);
-                        setPreviewLegacyMode(false);
-                        setErrorMsg(null);
-                        onClearInviteCode?.();
-                      }}
-                      className="font-semibold text-[var(--brand-accent)] hover:underline"
-                    >
-                      Change code
-                    </button>
-                  </div>
+                <div className="space-y-4">
+                  <form onSubmit={handleClaimProfile} className="space-y-4">
+                    <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs">
+                      <span>
+                        Code: <strong className="font-mono">{inviteCode.trim().toUpperCase()}</strong>
+                        {invitePreview?.teamName ? ` • ${invitePreview.teamName}` : ''}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setInvitePreview(null);
+                          setPreviewLegacyMode(false);
+                          setErrorMsg(null);
+                          onClearInviteCode?.();
+                        }}
+                        className="font-semibold text-[var(--brand-accent)] hover:underline"
+                      >
+                        Change code
+                      </button>
+                    </div>
+
+                    {canRequestToJoinFromInvite && joinRequestState?.status === 'pending' && (
+                      <div className="rounded-xl border border-[var(--brand-accent)]/40 bg-[var(--gold-soft)]/55 p-3 text-xs space-y-2">
+                        <p className="font-semibold text-[var(--text-primary)]">
+                          Pending request found for {joinRequestState.firstName}{' '}
+                          {joinRequestState.lastName}.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setInvitePreview(null);
+                            setPreviewLegacyMode(false);
+                            setShowJoinForm(false);
+                            setErrorMsg(null);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--brand-primary)] text-[var(--brand-on-primary)] font-bold"
+                        >
+                          <Clock className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                          View Request Status
+                        </button>
+                      </div>
+                    )}
 
                   {invitePreview?.targetRole === 'program_owner' ? (
                     <div className="space-y-3 rounded-xl border border-[var(--brand-accent)]/40 bg-[var(--gold-soft)] p-3.5">
@@ -919,6 +987,11 @@ export function AuthView({
                           placeholder="Search first or last name..."
                           className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm"
                         />
+                        {filteredAthletes.length === 0 && athleteSearch.trim() && (
+                          <p className="text-xs text-[var(--text-muted)]">
+                            No roster match for “{athleteSearch.trim()}”.
+                          </p>
+                        )}
                         <select
                           value={selectedAthleteId}
                           onChange={(e) => setSelectedAthleteId(e.target.value)}
@@ -949,7 +1022,13 @@ export function AuthView({
 
                   <button
                     type="submit"
-                    disabled={busy}
+                    disabled={
+                      busy ||
+                      (!previewLegacyMode &&
+                        invitePreview?.targetRole === 'athlete' &&
+                        !invitePreview.autoLinkAthleteId &&
+                        !selectedAthleteId)
+                    }
                     className="w-full py-2.5 px-4 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] font-semibold text-sm disabled:opacity-60"
                   >
                     {busy
@@ -959,6 +1038,40 @@ export function AuthView({
                         : 'Finish Setup'}
                   </button>
                 </form>
+
+                  {canRequestToJoinFromInvite && (
+                    <div className="rounded-xl border border-[var(--brand-accent)]/50 bg-[var(--gold-soft)]/55 p-3.5 space-y-2">
+                      <p className="text-xs font-bold text-[var(--text-primary)]">
+                        Don&apos;t see your name on the roster?
+                      </p>
+                      <p className="text-[11px] text-[var(--text-secondary)]">
+                        Your verified <strong>@gocathedral.com</strong> email lets you request to
+                        join without needing to find your name above.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const typed = athleteSearch.trim();
+                          if (typed && !reqFirstName.trim()) {
+                            const parts = typed.split(/\s+/);
+                            if (parts[0]) setReqFirstName(parts[0]);
+                            if (parts.length > 1) setReqLastName(parts.slice(1).join(' '));
+                          }
+                          setInvitePreview(null);
+                          setPreviewLegacyMode(false);
+                          setErrorMsg(null);
+                          setShowJoinForm(true);
+                        }}
+                        className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl border border-[var(--brand-primary)] bg-[var(--bg-card)] text-xs font-bold text-[var(--text-primary)] hover:border-[var(--brand-accent)] transition"
+                      >
+                        <UserPlus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                        <span>
+                          Request to Join {invitePreview?.teamName || domainEligibility?.teamName}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+                </div>
               )}
 
               {onSignOut && (
