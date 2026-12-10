@@ -11,9 +11,11 @@ import type {
   CompletionStatus,
   DisciplineDayDetails,
   DisciplineId,
+  DomainJoinEligibility,
   EventRsvp,
   GroupPrescription,
   InjuryFlag,
+  JoinRequestStatus,
   PaceZone,
   PlanTemplate,
   PlanTemplateDay,
@@ -21,6 +23,7 @@ import type {
   PracticeFlowBlock,
   ProgramMemberProfile,
   RaceResult,
+  RosterJoinRequest,
   Routine,
   Season,
   TeamAnnouncement,
@@ -61,7 +64,8 @@ function isMissingTableError(err: unknown): boolean {
     ((msg.includes('does not exist') || msg.includes('could not find')) &&
       (msg.includes('team_settings') ||
         msg.includes('announcements') ||
-        msg.includes('announcement_reads')))
+        msg.includes('announcement_reads') ||
+        msg.includes('roster_join_requests')))
   );
 }
 
@@ -1438,15 +1442,17 @@ export async function pullCloudDataset(userId: string): Promise<{
   let planTemplates: PlanTemplate[] = [];
   let inviteCodes: TeamInviteCode[] = [];
   let memberProfiles: ProgramMemberProfile[] = [];
+  let joinRequests: RosterJoinRequest[] = [];
   const contactEmailByAthlete = new Map<string, string>();
   if (userProfile?.role === 'coach' || userProfile?.role === 'admin') {
-    const [tplRes, invRes, contactsRes, membersRes] = await Promise.all([
+    const [tplRes, invRes, contactsRes, membersRes, joinReqRes] = await Promise.all([
       sb.from('plan_templates').select('*').order('updated_at', { ascending: false }),
       sb.from('team_invite_codes').select('*').order('created_at', { ascending: false }),
       sb.from('athlete_contacts').select('athlete_id, email'),
       sb
         .from('user_profiles')
         .select('user_id, email, role, program_id, athlete_id, coach_id, display_name'),
+      sb.from('roster_join_requests').select('*').order('created_at', { ascending: false }),
     ]);
     if (!tplRes.error && tplRes.data) {
       planTemplates = tplRes.data.map((r) => ({
@@ -1489,6 +1495,30 @@ export async function pullCloudDataset(userId: string): Promise<{
         athleteId: r.athlete_id ?? null,
         coachId: r.coach_id ?? null,
         displayName: r.display_name ?? '',
+      }));
+    }
+    if (!joinReqRes.error && Array.isArray(joinReqRes.data)) {
+      joinRequests = joinReqRes.data.map((r) => ({
+        id: String(r.id),
+        programId: r.program_id ?? activeProgramId,
+        userId: String(r.user_id),
+        email: String(r.email ?? ''),
+        firstName: String(r.first_name ?? ''),
+        lastName: String(r.last_name ?? ''),
+        gradYear: r.grad_year != null ? Number(r.grad_year) : null,
+        gender: r.gender === 'F' || r.gender === 'M' ? r.gender : 'X',
+        disciplines: Array.isArray(r.disciplines)
+          ? (r.disciplines as DisciplineId[])
+          : (['distance'] as DisciplineId[]),
+        notes: String(r.notes ?? ''),
+        status: (r.status === 'approved' || r.status === 'rejected'
+          ? r.status
+          : 'pending') as JoinRequestStatus,
+        reviewedBy: r.reviewed_by ?? null,
+        reviewedAt: r.reviewed_at ?? null,
+        linkedAthleteId: r.linked_athlete_id ?? null,
+        createdAt: String(r.created_at),
+        updatedAt: String(r.updated_at),
       }));
     }
   }
@@ -1616,6 +1646,7 @@ export async function pullCloudDataset(userId: string): Promise<{
     announcements,
     announcementReads,
     memberProfiles,
+    joinRequests,
     teamSettings,
   };
 
@@ -1785,4 +1816,84 @@ export async function demoteCoachToAthleteInCloud(opts: {
     .neq('role', 'admin');
 
   return { athleteId };
+}
+
+export async function checkDomainJoinEligibilityInCloud(): Promise<
+  DomainJoinEligibility & { rpcMissing?: boolean }
+> {
+  const sb = getSupabaseClient();
+  if (!sb) return { eligible: false };
+
+  const { data, error } = await sb.rpc('check_domain_join_eligibility');
+  if (error) {
+    if (isMissingRpcError(error) || isMissingTableError(error)) {
+      return { eligible: false, rpcMissing: true };
+    }
+    throw new Error(formatSyncError(error, 'Unable to check school domain eligibility'));
+  }
+
+  if (!data || typeof data !== 'object') {
+    return { eligible: false };
+  }
+  return data as DomainJoinEligibility;
+}
+
+export async function submitRosterJoinRequestInCloud(payload: {
+  firstName: string;
+  lastName: string;
+  gradYear: number | null;
+  gender: 'F' | 'M' | 'X';
+  disciplines: DisciplineId[];
+  notes?: string;
+}): Promise<RosterJoinRequest> {
+  const sb = getSupabaseClient();
+  if (!sb) throw new Error('Supabase not configured');
+
+  const { data, error } = await sb.rpc('submit_roster_join_request', {
+    p_first_name: payload.firstName.trim(),
+    p_last_name: payload.lastName.trim(),
+    p_grad_year: payload.gradYear,
+    p_gender: payload.gender,
+    p_disciplines: payload.disciplines,
+    p_notes: (payload.notes ?? '').trim(),
+  });
+  if (error) {
+    throw new Error(formatSyncError(error, 'Unable to submit Request to Join'));
+  }
+  return data as RosterJoinRequest;
+}
+
+export async function approveRosterJoinRequestInCloud(opts: {
+  requestId: string;
+  trainingGroup: string;
+  disciplines?: DisciplineId[];
+  manualVdot?: number | null;
+  linkExistingAthleteId?: string | null;
+}): Promise<{ requestId: string; athleteId: string; displayName: string }> {
+  const sb = getSupabaseClient();
+  if (!sb) throw new Error('Supabase not configured');
+
+  const { data, error } = await sb.rpc('approve_roster_join_request', {
+    p_request_id: opts.requestId,
+    p_training_group: opts.trainingGroup,
+    p_disciplines: opts.disciplines ?? null,
+    p_manual_vdot: opts.manualVdot ?? null,
+    p_link_existing_athlete_id: opts.linkExistingAthleteId ?? null,
+  });
+  if (error) {
+    throw new Error(formatSyncError(error, 'Unable to approve join request'));
+  }
+  return data as { requestId: string; athleteId: string; displayName: string };
+}
+
+export async function rejectRosterJoinRequestInCloud(requestId: string): Promise<void> {
+  const sb = getSupabaseClient();
+  if (!sb) throw new Error('Supabase not configured');
+
+  const { error } = await sb.rpc('reject_roster_join_request', {
+    p_request_id: requestId,
+  });
+  if (error) {
+    throw new Error(formatSyncError(error, 'Unable to decline join request'));
+  }
 }

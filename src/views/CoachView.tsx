@@ -23,6 +23,7 @@ import type {
   PlanTemplate,
   ProgramMemberProfile,
   RaceResult,
+  RosterJoinRequest,
   Routine,
   Season,
   TeamAnnouncement,
@@ -123,6 +124,17 @@ interface CoachViewProps {
   ) => Promise<void> | void;
   onDemoteCoachToAthlete?: (coach: Coach) => Promise<void> | void;
   onSaveInviteCode: (invite: TeamInviteCode) => void;
+  joinRequests?: RosterJoinRequest[];
+  onApproveJoinRequest?: (
+    req: RosterJoinRequest,
+    opts: {
+      trainingGroup: string;
+      disciplines?: DisciplineId[];
+      manualVdot?: number | null;
+      linkExistingAthleteId?: string | null;
+    }
+  ) => Promise<void> | void;
+  onRejectJoinRequest?: (req: RosterJoinRequest) => Promise<void> | void;
   onSaveAnnouncement?: (announcement: TeamAnnouncement) => void;
   onDeleteAnnouncement?: (announcementId: string) => void;
 }
@@ -189,6 +201,9 @@ export function CoachView({
   onPromoteAthleteToCoach,
   onDemoteCoachToAthlete,
   onSaveInviteCode,
+  joinRequests = [],
+  onApproveJoinRequest,
+  onRejectJoinRequest,
   onSaveAnnouncement,
   onDeleteAnnouncement,
 }: CoachViewProps) {
@@ -247,6 +262,11 @@ export function CoachView({
     [workoutLogs]
   );
 
+  const pendingJoinRequests = useMemo(
+    () => joinRequests.filter((r) => r.status === 'pending'),
+    [joinRequests]
+  );
+
   const handleCopyDigest = async () => {
     const digest = generateWeeklyTeamDigest(
       athletes,
@@ -283,7 +303,12 @@ export function CoachView({
       icon: ShieldAlert,
     },
     { id: 'plan', label: 'Plan', icon: CalendarRange },
-    { id: 'team', label: 'Team', icon: Users },
+    {
+      id: 'team',
+      label: 'Team',
+      badge: pendingJoinRequests.length > 0 ? pendingJoinRequests.length : undefined,
+      icon: Users,
+    },
     { id: 'compete', label: 'Compete', icon: Trophy },
   ];
 
@@ -460,6 +485,13 @@ export function CoachView({
                 setTeamSection('accountability');
                 handleSelectSubtab('team');
               }}
+              onOpenRoster={() => {
+                setTeamSection('roster');
+                handleSelectSubtab('team');
+              }}
+              joinRequests={pendingJoinRequests}
+              onApproveJoinRequest={onApproveJoinRequest}
+              onRejectJoinRequest={onRejectJoinRequest}
               onOpenNewEvent={onOpenNewEvent}
             />
           )}
@@ -557,7 +589,12 @@ export function CoachView({
       {subtab === 'team' && (
         <div className="space-y-4">
           {renderSectionToggle(teamSection, setTeamSection, [
-            { id: 'roster', label: 'Roster & Staff', icon: KeyRound },
+            {
+              id: 'roster',
+              label: 'Roster & Staff',
+              badge: pendingJoinRequests.length > 0 ? pendingJoinRequests.length : undefined,
+              icon: KeyRound,
+            },
             { id: 'accountability', label: '7-Day Accountability', icon: Users },
           ])}
 
@@ -583,6 +620,9 @@ export function CoachView({
               onPromoteAthleteToCoach={onPromoteAthleteToCoach}
               onDemoteCoachToAthlete={onDemoteCoachToAthlete}
               onSaveInviteCode={onSaveInviteCode}
+              joinRequests={pendingJoinRequests}
+              onApproveJoinRequest={onApproveJoinRequest}
+              onRejectJoinRequest={onRejectJoinRequest}
             />
           ) : (
             <AccountabilityMatrix

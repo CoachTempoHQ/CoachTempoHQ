@@ -27,11 +27,13 @@ import type {
   PostseasonGroup,
   ProgramMemberProfile,
   RaceResult,
+  RosterJoinRequest,
   TeamInviteCode,
   TrainingBand,
   TrainingGroup,
   VdotEntry,
 } from '../../types/domain';
+import { pickDefaultBandForJoinRequest } from '../../lib/joinRequests';
 import { POSTSEASON_GROUPS } from '../../engine/schedule';
 import { VDOT_TABLE } from '../../data/vdotTable';
 import { formatSeconds, getVdotEntry, resolveAthleteVdot } from '../../engine/vdot';
@@ -90,6 +92,17 @@ interface RosterManagerPanelProps {
   ) => Promise<void> | void;
   onDemoteCoachToAthlete?: (coach: Coach) => Promise<void> | void;
   onSaveInviteCode: (invite: TeamInviteCode) => void;
+  joinRequests?: RosterJoinRequest[];
+  onApproveJoinRequest?: (
+    req: RosterJoinRequest,
+    opts: {
+      trainingGroup: string;
+      disciplines?: DisciplineId[];
+      manualVdot?: number | null;
+      linkExistingAthleteId?: string | null;
+    }
+  ) => Promise<void> | void;
+  onRejectJoinRequest?: (req: RosterJoinRequest) => Promise<void> | void;
 }
 
 const SORTABLE_COLUMNS: { key: RosterSortKey; label: string }[] = [
@@ -236,7 +249,14 @@ export function RosterManagerPanel({
   onPromoteAthleteToCoach,
   onDemoteCoachToAthlete,
   onSaveInviteCode,
+  joinRequests = [],
+  onApproveJoinRequest,
+  onRejectJoinRequest,
 }: RosterManagerPanelProps) {
+  const [joinBandDrafts, setJoinBandDrafts] = useState<Record<string, string>>({});
+  const [joinVdotDrafts, setJoinVdotDrafts] = useState<Record<string, string>>({});
+  const [joinLinkAthleteDrafts, setJoinLinkAthleteDrafts] = useState<Record<string, string>>({});
+  const [joinBusyId, setJoinBusyId] = useState<string | null>(null);
   const isAdult = coachingMode === 'adult';
   const showDisciplineTools =
     !isAdult &&
@@ -896,6 +916,213 @@ export function RosterManagerPanel({
 
   return (
     <div className="space-y-4">
+      {/* Pending Join Requests */}
+      {joinRequests.length > 0 && (
+        <section className="rounded-2xl border border-[var(--brand-primary)]/40 bg-[var(--gold-soft)]/50 p-4 sm:p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <UserPlus className="w-4 h-4 text-[var(--brand-primary)] dark:text-[var(--brand-accent)]" />
+              <h3 className="text-sm font-extrabold text-[var(--text-primary)]">
+                Pending Join Requests ({joinRequests.length})
+              </h3>
+            </div>
+            <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+              Verified school email requests awaiting roster approval
+            </span>
+          </div>
+          <div className="space-y-2.5">
+            {joinRequests.map((req) => {
+              const selectedLinkId = joinLinkAthleteDrafts[req.id] ?? '';
+              const linkedAthlete = selectedLinkId
+                ? athletes.find((a) => a.id === selectedLinkId) ?? null
+                : null;
+              const selectedBand =
+                joinBandDrafts[req.id] ??
+                (linkedAthlete?.trainingGroup ||
+                  pickDefaultBandForJoinRequest(req.disciplines, trainingBands));
+              const vdotDraft = joinVdotDrafts[req.id] ?? '';
+              const parsedVdot = vdotDraft.trim() ? Number(vdotDraft) : null;
+              const validVdot =
+                parsedVdot != null && Number.isFinite(parsedVdot) && parsedVdot >= 20 && parsedVdot <= 85
+                  ? parsedVdot
+                  : null;
+              const disciplineLabels = req.disciplines
+                .map((id) => ALL_DISCIPLINES.find((d) => d.id === id)?.label ?? id)
+                .join(', ');
+              const isBusy = joinBusyId === req.id;
+
+              return (
+                <div
+                  key={req.id}
+                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5 space-y-3"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-bold text-[var(--text-primary)]">
+                          {req.firstName} {req.lastName}
+                        </span>
+                        {req.gradYear && (
+                          <span className="px-2 py-0.5 rounded bg-[var(--bg-subtle)] text-[11px] font-bold text-[var(--text-secondary)]">
+                            Class of {req.gradYear}
+                          </span>
+                        )}
+                        {req.gender && (
+                          <span className="px-2 py-0.5 rounded bg-[var(--bg-subtle)] text-[11px] font-bold text-[var(--text-secondary)]">
+                            Gender: {req.gender}
+                          </span>
+                        )}
+                        {disciplineLabels && (
+                          <span className="px-2 py-0.5 rounded bg-[var(--gold-soft)] text-[11px] font-bold text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">
+                            {disciplineLabels}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-[var(--text-muted)]">
+                        {req.email} · Requested{' '}
+                        {new Date(req.createdAt).toLocaleDateString('en-US', {
+                          month: 'short',
+                          day: 'numeric',
+                        })}
+                      </p>
+                      {req.notes && (
+                        <p className="text-xs text-[var(--text-secondary)] italic pt-0.5">
+                          Note: “{req.notes}”
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <label className="block space-y-1">
+                      <span className="text-[11px] font-bold text-[var(--text-muted)] uppercase">
+                        Link Existing Athlete (Opt.)
+                      </span>
+                      <select
+                        value={selectedLinkId}
+                        disabled={isBusy}
+                        onChange={(e) => {
+                          const nextId = e.target.value;
+                          setJoinLinkAthleteDrafts((prev) => ({ ...prev, [req.id]: nextId }));
+                          const target = athletes.find((a) => a.id === nextId);
+                          if (target?.trainingGroup) {
+                            setJoinBandDrafts((prev) => ({
+                              ...prev,
+                              [req.id]: target.trainingGroup,
+                            }));
+                          }
+                        }}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-semibold text-[var(--text-primary)]"
+                      >
+                        <option value="">Create new roster athlete</option>
+                        {[...athletes]
+                          .sort((a, b) => a.displayName.localeCompare(b.displayName))
+                          .map((a) => (
+                            <option key={a.id} value={a.id}>
+                              {a.displayName} ({a.trainingGroup})
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+
+                    <label className="block space-y-1">
+                      <span className="text-[11px] font-bold text-[var(--text-muted)] uppercase">
+                        Training Group
+                      </span>
+                      <select
+                        value={selectedBand}
+                        disabled={isBusy}
+                        onChange={(e) =>
+                          setJoinBandDrafts((prev) => ({ ...prev, [req.id]: e.target.value }))
+                        }
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-semibold text-[var(--text-primary)]"
+                      >
+                        {trainingBands.map((band) => (
+                          <option key={band.id} value={band.id}>
+                            {band.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label className="block space-y-1">
+                      <span className="text-[11px] font-bold text-[var(--text-muted)] uppercase">
+                        Manual VDOT (Opt.)
+                      </span>
+                      <input
+                        type="number"
+                        step="0.5"
+                        min={20}
+                        max={85}
+                        disabled={isBusy}
+                        placeholder="Leave blank for auto"
+                        value={vdotDraft}
+                        onChange={(e) =>
+                          setJoinVdotDrafts((prev) => ({ ...prev, [req.id]: e.target.value }))
+                        }
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-semibold text-[var(--text-primary)]"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    {onRejectJoinRequest && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => {
+                          setJoinBusyId(req.id);
+                          Promise.resolve(onRejectJoinRequest(req))
+                            .catch(() => undefined)
+                            .finally(() =>
+                              setJoinBusyId((curr) => (curr === req.id ? null : curr))
+                            );
+                        }}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:bg-[var(--bg-subtle)] disabled:opacity-60 text-xs font-semibold text-[var(--text-secondary)] transition"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        <span>Decline</span>
+                      </button>
+                    )}
+                    {onApproveJoinRequest && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => {
+                          setJoinBusyId(req.id);
+                          Promise.resolve(
+                            onApproveJoinRequest(req, {
+                              trainingGroup: selectedBand,
+                              disciplines: req.disciplines,
+                              manualVdot: validVdot,
+                              linkExistingAthleteId: selectedLinkId || null,
+                            })
+                          )
+                            .catch(() => undefined)
+                            .finally(() =>
+                              setJoinBusyId((curr) => (curr === req.id ? null : curr))
+                            );
+                        }}
+                        className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold transition"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        <span>
+                          {isBusy
+                            ? 'Saving...'
+                            : selectedLinkId
+                              ? 'Approve & Link Athlete'
+                              : 'Approve & Add to Roster'}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* Team Invite Codes */}
       <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">

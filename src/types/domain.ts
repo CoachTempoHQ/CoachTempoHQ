@@ -68,6 +68,7 @@ export interface TeamSettings {
   weatherLon?: number | null;
   practiceLocations?: string[];
   practiceTimes?: string[];
+  allowedJoinDomains?: string[];
   isSuspended?: boolean;
   suspendedAt?: string | null;
   suspendedReason?: string;
@@ -612,6 +613,38 @@ export interface ProgramMemberProfile {
   displayName: string;
 }
 
+export type JoinRequestStatus = 'pending' | 'approved' | 'rejected';
+
+export interface RosterJoinRequest {
+  id: string;
+  programId: string;
+  userId: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  gradYear: number | null;
+  gender: 'F' | 'M' | 'X';
+  disciplines: DisciplineId[];
+  notes: string;
+  status: JoinRequestStatus;
+  reviewedBy?: string | null;
+  reviewedAt?: string | null;
+  linkedAthleteId?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DomainJoinEligibility {
+  eligible: boolean;
+  domain?: string;
+  programId?: string;
+  teamName?: string;
+  teamSubtitle?: string;
+  coachingMode?: CoachingMode;
+  enabledDisciplines?: DisciplineId[];
+  existingRequest?: RosterJoinRequest | null;
+}
+
 export interface AppDataset {
   seasons: Season[];
   coaches: Coach[];
@@ -628,5 +661,6 @@ export interface AppDataset {
   announcements?: TeamAnnouncement[];
   announcementReads?: AnnouncementRead[];
   memberProfiles?: ProgramMemberProfile[];
+  joinRequests?: RosterJoinRequest[];
   teamSettings?: TeamSettings;
 }

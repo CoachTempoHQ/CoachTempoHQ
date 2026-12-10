@@ -71,14 +71,17 @@ import { getEffectiveRoutines } from './lib/practiceFlow';
 import { getSupabaseClient } from './lib/supabase';
 import { isSupabaseConfigured } from './lib/supabaseConfig';
 import {
+  approveRosterJoinRequestInCloud,
   demoteCoachToAthleteInCloud,
   enqueueSyncOp,
   flushSyncQueue,
   formatSyncError,
   promoteAthleteToCoachInCloud,
   pullCloudDataset,
+  rejectRosterJoinRequestInCloud,
   type SyncStatus,
 } from './lib/sync';
+import { pickDefaultBandForJoinRequest } from './lib/joinRequests';
 import {
   getNotificationPermissionStatus,
   getVisiblePinnedAnnouncements,
@@ -99,9 +102,11 @@ import type {
   AppDataset,
   Athlete,
   Coach,
+  DisciplineId,
   EventRsvp,
   PlanTemplate,
   RaceResult,
+  RosterJoinRequest,
   Routine,
   Season,
   TeamAnnouncement,
@@ -596,6 +601,17 @@ export default function App() {
         (r) => (r.programId ?? 'cathedral') === activeProgramId
       ),
     [dataset.announcementReads, activeProgramId]
+  );
+  const programJoinRequests = useMemo(
+    () =>
+      (dataset.joinRequests ?? []).filter(
+        (r) => (r.programId ?? 'cathedral') === activeProgramId
+      ),
+    [dataset.joinRequests, activeProgramId]
+  );
+  const pendingJoinRequests = useMemo(
+    () => programJoinRequests.filter((r) => r.status === 'pending'),
+    [programJoinRequests]
   );
 
   const activeReadUserId = isSupabaseConfigured
@@ -1372,6 +1388,119 @@ export default function App() {
     showToast(`Invite code ${stamped.code} updated`);
   };
 
+  const handleApproveJoinRequest = async (
+    req: RosterJoinRequest,
+    opts: {
+      trainingGroup: string;
+      disciplines?: DisciplineId[];
+      manualVdot?: number | null;
+      linkExistingAthleteId?: string | null;
+    }
+  ) => {
+    const resolvedDisciplines =
+      opts.disciplines && opts.disciplines.length > 0
+        ? opts.disciplines
+        : req.disciplines.length > 0
+          ? req.disciplines
+          : (['distance'] as DisciplineId[]);
+    const resolvedGroup =
+      opts.trainingGroup ||
+      pickDefaultBandForJoinRequest(resolvedDisciplines, teamSettings.trainingBands);
+
+    if (isSupabaseConfigured && session?.user) {
+      try {
+        const res = await approveRosterJoinRequestInCloud({
+          requestId: req.id,
+          trainingGroup: resolvedGroup,
+          disciplines: resolvedDisciplines,
+          manualVdot: opts.manualVdot ?? null,
+          linkExistingAthleteId: opts.linkExistingAthleteId ?? null,
+        });
+        await refreshFromCloud(session.user.id);
+        showToast(`${res.displayName} added to roster`);
+      } catch (err) {
+        showToast(formatSyncError(err));
+        throw err;
+      }
+      return;
+    }
+
+    const fullName = `${req.firstName} ${req.lastName}`.trim();
+    const existingList = dataset.athletes;
+    let nextAthletes = existingList;
+    if (opts.linkExistingAthleteId) {
+      nextAthletes = existingList.map((a) =>
+        a.id === opts.linkExistingAthleteId
+          ? {
+              ...a,
+              gradYear: req.gradYear ?? a.gradYear,
+              gender: req.gender ?? a.gender,
+              trainingGroup: resolvedGroup || a.trainingGroup,
+              disciplines: resolvedDisciplines,
+              manualVdot: opts.manualVdot ?? a.manualVdot,
+              isActive: true,
+            }
+          : a
+      );
+    } else {
+      const newAthlete: Athlete = {
+        id: `ath-${Date.now().toString(36)}`,
+        programId: req.programId || activeProgramId,
+        firstName: req.firstName,
+        lastName: req.lastName,
+        displayName: fullName || req.email,
+        aliases: [],
+        gradYear: req.gradYear ?? null,
+        gender: req.gender ?? 'X',
+        trainingGroup: resolvedGroup,
+        postseasonGroup: null,
+        manualVdot: opts.manualVdot ?? null,
+        isActive: true,
+        email: req.email,
+        disciplines: resolvedDisciplines,
+      };
+      nextAthletes = [...existingList, newAthlete];
+    }
+
+    const nextRequests = (dataset.joinRequests ?? []).map((r) =>
+      r.id === req.id
+        ? { ...r, status: 'approved' as const, reviewedAt: new Date().toISOString() }
+        : r
+    );
+    const nextDataset: AppDataset = {
+      ...dataset,
+      athletes: nextAthletes,
+      joinRequests: nextRequests,
+    };
+    setDataset(nextDataset);
+    persistLocalBundle(nextDataset);
+    showToast(`${fullName || req.email} added to roster`);
+  };
+
+  const handleRejectJoinRequest = async (req: RosterJoinRequest) => {
+    if (isSupabaseConfigured && session?.user) {
+      try {
+        await rejectRosterJoinRequestInCloud(req.id);
+        await refreshFromCloud(session.user.id);
+        showToast(`Declined join request from ${req.firstName} ${req.lastName}`.trim());
+      } catch (err) {
+        showToast(formatSyncError(err));
+        throw err;
+      }
+      return;
+    }
+
+    const nextRequests = (dataset.joinRequests ?? []).map((r) =>
+      r.id === req.id
+        ? { ...r, status: 'rejected' as const, reviewedAt: new Date().toISOString() }
+        : r
+    );
+    const nextDataset: AppDataset = { ...dataset, joinRequests: nextRequests };
+    setDataset(nextDataset);
+    persistLocalBundle(nextDataset);
+    showToast(`Declined join request from ${req.firstName} ${req.lastName}`.trim());
+  };
+
   const handleSaveAnnouncement = (saved: TeamAnnouncement) => {
     const stamped: TeamAnnouncement = {
       ...saved,
@@ -1705,6 +1834,7 @@ export default function App() {
   const unackedCount = programLogs.filter(
     (l) => l.injuryFlag !== 'None' && !l.injuryAcknowledgedAt
   ).length;
+  const coachAlertCount = unackedCount + pendingJoinRequests.length;
   const isCoachWorkspaceView = isCoach && (activeTab === 'coach' || activeTab === 'settings');
   const athleteMetricBadge = isCurrentAthleteSprintOnly
     ? currentAthleteSprintPrs.primaryPr
@@ -1951,9 +2081,9 @@ export default function App() {
                 >
                   <ShieldCheck className="w-3.5 h-3.5" />
                   <span>Coach Hub</span>
-                  {unackedCount > 0 && (
+                  {coachAlertCount > 0 && (
                     <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-[var(--rose)] text-white tabular-nums">
-                      {unackedCount}
+                      {coachAlertCount}
                     </span>
                   )}
                 </button>
@@ -2288,6 +2418,9 @@ export default function App() {
               onPromoteAthleteToCoach={handlePromoteAthleteToCoach}
               onDemoteCoachToAthlete={handleDemoteCoachToAthlete}
               onSaveInviteCode={handleSaveInviteCode}
+              joinRequests={programJoinRequests}
+              onApproveJoinRequest={handleApproveJoinRequest}
+              onRejectJoinRequest={handleRejectJoinRequest}
               onSaveAnnouncement={handleSaveAnnouncement}
               onDeleteAnnouncement={handleDeleteAnnouncement}
             />
@@ -2399,6 +2532,11 @@ export default function App() {
             >
               <Users className="w-4 h-4" />
               <span>Team</span>
+              {pendingJoinRequests.length > 0 && (
+                <span className="px-1.5 rounded-full text-[9px] font-bold bg-[var(--brand-primary)] text-white tabular-nums">
+                  {pendingJoinRequests.length}
+                </span>
+              )}
             </button>
 
             <button

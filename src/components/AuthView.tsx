@@ -1,10 +1,41 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Activity, Building2, KeyRound, Lock, LogIn, ShieldCheck, UserCheck, Users } from 'lucide-react';
-import type { Athlete, CoachingMode, TeamSettings, UserProfile } from '../types/domain';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Activity,
+  Building2,
+  CheckCircle2,
+  Clock,
+  KeyRound,
+  Lock,
+  LogIn,
+  ShieldCheck,
+  UserCheck,
+  UserPlus,
+  Users,
+} from 'lucide-react';
+import type {
+  Athlete,
+  CoachingMode,
+  DisciplineId,
+  DomainJoinEligibility,
+  RosterJoinRequest,
+  TeamSettings,
+  UserProfile,
+} from '../types/domain';
+import { ALL_DISCIPLINES } from '../lib/disciplines';
 import { buildInviteUrl } from '../lib/invites';
+import {
+  getGradYearOptions,
+  guessNameFromEmailOrDisplay,
+  isCathedralEmail,
+  validateJoinRequestInput,
+} from '../lib/joinRequests';
 import { PLATFORM_NAME, PLATFORM_TAGLINE } from '../lib/platform';
 import { getSupabaseClient } from '../lib/supabase';
 import { isSupabaseConfigured } from '../lib/supabaseConfig';
+import {
+  checkDomainJoinEligibilityInCloud,
+  submitRosterJoinRequestInCloud,
+} from '../lib/sync';
 import { getBandDisplayName, getBandPillProps } from '../lib/groupColors';
 import { DEFAULT_TEAM_SETTINGS } from '../lib/teamSettings';
 import { TeamLogo } from './TeamLogo';
@@ -96,6 +127,90 @@ export function AuthView({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const autoVerifiedCodeRef = useRef<string | null>(null);
+
+  // Domain auto-eligibility ("Request to Join" for @gocathedral.com unrostered athletes)
+  const gradYearOptions = useMemo(() => getGradYearOptions(), []);
+  const guessedNames = useMemo(
+    () => guessNameFromEmailOrDisplay(userProfile?.displayName, userProfile?.email),
+    [userProfile?.displayName, userProfile?.email]
+  );
+  const [domainEligibility, setDomainEligibility] = useState<
+    (DomainJoinEligibility & { rpcMissing?: boolean }) | null
+  >(null);
+  const [joinRequestState, setJoinRequestState] = useState<RosterJoinRequest | null>(null);
+  const [showJoinForm, setShowJoinForm] = useState(false);
+  const [reqFirstName, setReqFirstName] = useState(() => guessedNames.firstName);
+  const [reqLastName, setReqLastName] = useState(() => guessedNames.lastName);
+  const [reqGradYear, setReqGradYear] = useState<number>(() => gradYearOptions[1] ?? gradYearOptions[0] ?? 2028);
+  const [reqGender, setReqGender] = useState<'F' | 'M' | 'X'>('F');
+  const [reqDisciplines, setReqDisciplines] = useState<DisciplineId[]>(['distance']);
+  const [reqNotes, setReqNotes] = useState('');
+  const [reqBusy, setReqBusy] = useState(false);
+  const [reqError, setReqError] = useState<string | null>(null);
+  const [reqStatusMsg, setReqStatusMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (mode !== 'claim_profile' || !isSupabaseConfigured || !userProfile?.email) return;
+    let cancelled = false;
+    void checkDomainJoinEligibilityInCloud()
+      .then((res) => {
+        if (cancelled) return;
+        setDomainEligibility(res);
+        if (res.existingRequest) {
+          setJoinRequestState(res.existingRequest);
+          setReqFirstName(res.existingRequest.firstName);
+          setReqLastName(res.existingRequest.lastName);
+          if (res.existingRequest.gradYear) setReqGradYear(res.existingRequest.gradYear);
+          setReqGender(res.existingRequest.gender);
+          if (res.existingRequest.disciplines.length > 0) {
+            setReqDisciplines(res.existingRequest.disciplines);
+          }
+          setReqNotes(res.existingRequest.notes ?? '');
+        }
+      })
+      .catch(() => {
+        // Non-blocking fallback to standard invite code screen
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, userProfile?.email]);
+
+  const handleSubmitJoinRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setReqError(null);
+    setReqStatusMsg(null);
+    const check = validateJoinRequestInput({
+      firstName: reqFirstName,
+      lastName: reqLastName,
+      gradYear: reqGradYear,
+      gender: reqGender,
+      disciplines: reqDisciplines,
+    });
+    if (!check.valid) {
+      setReqError(check.error ?? 'Please complete all required fields.');
+      return;
+    }
+
+    setReqBusy(true);
+    try {
+      const saved = await submitRosterJoinRequestInCloud({
+        firstName: reqFirstName,
+        lastName: reqLastName,
+        gradYear: reqGradYear,
+        gender: reqGender,
+        disciplines: reqDisciplines,
+        notes: reqNotes,
+      });
+      setJoinRequestState(saved);
+      setShowJoinForm(false);
+      setReqStatusMsg('Request sent to coaches!');
+    } catch (err) {
+      setReqError(extractAuthError(err, 'Unable to submit Request to Join'));
+    } finally {
+      setReqBusy(false);
+    }
+  };
 
   const handleGoogleLogin = async () => {
     const sb = getSupabaseClient();
@@ -382,38 +497,310 @@ export function AuthView({
               </div>
 
               {!invitePreview && !previewLegacyMode ? (
-                <form onSubmit={handleCheckInviteCode} className="space-y-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
-                      Invite or Coach Setup Code
-                    </label>
-                    <div className="relative">
-                      <KeyRound className="w-4 h-4 absolute left-3 top-3 text-[var(--text-muted)]" />
-                      <input
-                        type="text"
-                        required
-                        value={inviteCode}
-                        onChange={(e) => setInviteCode(e.target.value)}
-                        placeholder="e.g. IRISH-XC-2027 or COACH-SETUP-01"
-                        className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm focus:outline-none focus:ring-2 focus:ring-[var(--brand-accent)]"
-                      />
+                <div className="space-y-4">
+                  {domainEligibility?.rpcMissing && isCathedralEmail(userProfile?.email) && (
+                    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-3 text-xs text-[var(--text-secondary)]">
+                      Signed in with your <strong>@gocathedral.com</strong> email. Your coach can
+                      link your account using a team invite code below, or once the join-request
+                      database update is applied.
                     </div>
-                  </div>
-
-                  {errorMsg && (
-                    <p className="text-xs text-[var(--rose)] bg-[var(--rose-soft)] p-2.5 rounded-lg">
-                      {errorMsg}
-                    </p>
                   )}
 
-                  <button
-                    type="submit"
-                    disabled={busy || !inviteCode.trim()}
-                    className="w-full py-2.5 px-4 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] font-semibold text-sm disabled:opacity-60"
-                  >
-                    {busy ? 'Checking code...' : 'Continue with Code'}
-                  </button>
-                </form>
+                  {domainEligibility?.eligible && (
+                    <div className="rounded-2xl border border-[var(--brand-accent)]/50 bg-[var(--gold-soft)]/55 p-4 space-y-3">
+                      {joinRequestState?.status === 'pending' && !showJoinForm ? (
+                        <>
+                          <div className="flex items-start gap-2.5">
+                            <Clock className="w-5 h-5 text-[var(--brand-accent)] shrink-0 mt-0.5" />
+                            <div className="min-w-0 space-y-1">
+                              <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                                Request Sent — Pending Coach Approval
+                              </h3>
+                              <p className="text-xs text-[var(--text-secondary)]">
+                                Coaches for <strong>{domainEligibility.teamName}</strong> have been
+                                alerted to add you to the roster. Once approved, tap below or reload
+                                to enter.
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-2.5 text-xs space-y-1">
+                            <p className="font-bold text-[var(--text-primary)]">
+                              {joinRequestState.firstName} {joinRequestState.lastName}
+                              {joinRequestState.gradYear ? ` • Class of ${joinRequestState.gradYear}` : ''}
+                              {joinRequestState.gender !== 'X'
+                                ? ` • ${joinRequestState.gender === 'F' ? 'Girls' : 'Boys'}`
+                                : ''}
+                            </p>
+                            <p className="text-[11px] text-[var(--text-secondary)]">
+                              Groups:{' '}
+                              {joinRequestState.disciplines
+                                .map((d) => ALL_DISCIPLINES.find((m) => m.id === d)?.label ?? d)
+                                .join(', ')}
+                            </p>
+                            {joinRequestState.notes && (
+                              <p className="text-[11px] text-[var(--text-muted)]">
+                                Note: {joinRequestState.notes}
+                              </p>
+                            )}
+                          </div>
+
+                          {reqStatusMsg && (
+                            <p className="flex items-center gap-1.5 text-xs font-semibold text-[var(--emerald)]">
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              {reqStatusMsg}
+                            </p>
+                          )}
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={reqBusy}
+                              onClick={() => void onClaimSuccess()}
+                              className="flex-1 py-2 px-3 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold hover:opacity-95 transition"
+                            >
+                              Check Approval Status
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setShowJoinForm(true)}
+                              className="py-2 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs font-semibold text-[var(--text-secondary)] hover:border-[var(--brand-accent)]"
+                            >
+                              Edit Details
+                            </button>
+                          </div>
+                        </>
+                      ) : !showJoinForm ? (
+                        <div className="space-y-3">
+                          {joinRequestState?.status === 'rejected' && (
+                            <p className="text-xs text-[var(--rose)] bg-[var(--rose-soft)] p-2.5 rounded-lg">
+                              Your previous join request was declined. Double-check your details and
+                              submit again or ask your coach directly.
+                            </p>
+                          )}
+                          <div className="space-y-1">
+                            <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                              <UserPlus className="w-4 h-4 text-[var(--brand-accent)]" />
+                              Not on the {domainEligibility.teamName} roster yet?
+                            </h3>
+                            <p className="text-xs text-[var(--text-secondary)]">
+                              Your verified school email (<strong>{userProfile?.email}</strong>) is
+                              eligible to join. Submit your info and a coach will add you.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setShowJoinForm(true)}
+                            className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-sm font-bold shadow-xs hover:opacity-95 transition"
+                          >
+                            <UserPlus className="w-4 h-4 text-[var(--brand-accent)]" />
+                            Request to Join
+                          </button>
+                        </div>
+                      ) : (
+                        <form onSubmit={handleSubmitJoinRequest} className="space-y-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                              Request to Join {domainEligibility.teamName}
+                            </h3>
+                            <button
+                              type="button"
+                              onClick={() => setShowJoinForm(false)}
+                              className="text-xs font-semibold text-[var(--text-muted)] hover:underline"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <label className="block space-y-1">
+                              <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                                First Name *
+                              </span>
+                              <input
+                                type="text"
+                                required
+                                value={reqFirstName}
+                                onChange={(e) => setReqFirstName(e.target.value)}
+                                placeholder="First name"
+                                className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs font-semibold"
+                              />
+                            </label>
+                            <label className="block space-y-1">
+                              <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                                Last Name *
+                              </span>
+                              <input
+                                type="text"
+                                required
+                                value={reqLastName}
+                                onChange={(e) => setReqLastName(e.target.value)}
+                                placeholder="Last name"
+                                className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs font-semibold"
+                              />
+                            </label>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <label className="block space-y-1">
+                              <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                                Graduation Year *
+                              </span>
+                              <select
+                                value={reqGradYear}
+                                onChange={(e) => setReqGradYear(Number(e.target.value))}
+                                aria-label="Graduation Year"
+                                className="w-full px-2.5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs font-semibold"
+                              >
+                                {gradYearOptions.map((yr) => (
+                                  <option key={yr} value={yr}>
+                                    Class of {yr}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+
+                            <div className="space-y-1">
+                              <span className="block text-[11px] font-semibold text-[var(--text-secondary)]">
+                                Roster Division *
+                              </span>
+                              <div className="grid grid-cols-3 gap-1">
+                                {(
+                                  [
+                                    { id: 'F', label: 'Girls' },
+                                    { id: 'M', label: 'Boys' },
+                                    { id: 'X', label: 'Other' },
+                                  ] as const
+                                ).map((g) => (
+                                  <button
+                                    key={g.id}
+                                    type="button"
+                                    onClick={() => setReqGender(g.id)}
+                                    className={`py-2 rounded-xl border text-[11px] font-bold transition ${
+                                      reqGender === g.id
+                                        ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-[var(--brand-primary)]'
+                                        : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
+                                    }`}
+                                  >
+                                    {g.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="space-y-1">
+                            <span className="block text-[11px] font-semibold text-[var(--text-secondary)]">
+                              Event Group(s) *
+                            </span>
+                            <div className="flex flex-wrap gap-1.5">
+                              {ALL_DISCIPLINES.filter(
+                                (d) =>
+                                  !domainEligibility.enabledDisciplines?.length ||
+                                  domainEligibility.enabledDisciplines.includes(d.id)
+                              ).map((disc) => {
+                                const selected = reqDisciplines.includes(disc.id);
+                                return (
+                                  <button
+                                    key={disc.id}
+                                    type="button"
+                                    onClick={() =>
+                                      setReqDisciplines((prev) =>
+                                        prev.includes(disc.id)
+                                          ? prev.length > 1
+                                            ? prev.filter((x) => x !== disc.id)
+                                            : prev
+                                          : [...prev, disc.id]
+                                      )
+                                    }
+                                    className={`px-2.5 py-1 rounded-full border text-[11px] font-bold transition ${
+                                      selected
+                                        ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-[var(--brand-primary)]'
+                                        : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
+                                    }`}
+                                  >
+                                    {disc.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <label className="block space-y-1">
+                            <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                              Notes for Coaches (optional — prior PRs, new vs. returning)
+                            </span>
+                            <input
+                              type="text"
+                              value={reqNotes}
+                              onChange={(e) => setReqNotes(e.target.value)}
+                              maxLength={250}
+                              placeholder="e.g. Ran 5:18 mile last track season / new to XC"
+                              className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs"
+                            />
+                          </label>
+
+                          {reqError && (
+                            <p className="text-xs text-[var(--rose)] bg-[var(--rose-soft)] p-2 rounded-lg">
+                              {reqError}
+                            </p>
+                          )}
+
+                          <button
+                            type="submit"
+                            disabled={reqBusy}
+                            className="w-full py-2.5 px-4 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-sm font-bold disabled:opacity-60"
+                          >
+                            {reqBusy ? 'Sending Request...' : 'Submit Request to Join'}
+                          </button>
+                        </form>
+                      )}
+                    </div>
+                  )}
+
+                  {domainEligibility?.eligible && (
+                    <div className="relative flex items-center py-0.5">
+                      <div className="flex-grow border-t border-[var(--border-subtle)]" />
+                      <span className="px-2.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                        or use an invite code
+                      </span>
+                      <div className="flex-grow border-t border-[var(--border-subtle)]" />
+                    </div>
+                  )}
+
+                  <form onSubmit={handleCheckInviteCode} className="space-y-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+                        Invite or Coach Setup Code
+                      </label>
+                      <div className="relative">
+                        <KeyRound className="w-4 h-4 absolute left-3 top-3 text-[var(--text-muted)]" />
+                        <input
+                          type="text"
+                          required
+                          value={inviteCode}
+                          onChange={(e) => setInviteCode(e.target.value)}
+                          placeholder="e.g. IRISH-XC-2027 or COACH-SETUP-01"
+                          className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm focus:outline-none focus:ring-2 focus:ring-[var(--brand-accent)]"
+                        />
+                      </div>
+                    </div>
+
+                    {errorMsg && (
+                      <p className="text-xs text-[var(--rose)] bg-[var(--rose-soft)] p-2.5 rounded-lg">
+                        {errorMsg}
+                      </p>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={busy || !inviteCode.trim()}
+                      className="w-full py-2.5 px-4 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] font-semibold text-sm disabled:opacity-60"
+                    >
+                      {busy ? 'Checking code...' : 'Continue with Code'}
+                    </button>
+                  </form>
+                </div>
               ) : (
                 <form onSubmit={handleClaimProfile} className="space-y-4">
                   <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs">

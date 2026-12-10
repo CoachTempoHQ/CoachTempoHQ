@@ -17,13 +17,17 @@ import {
   Send,
   ShieldAlert,
   TrendingUp,
+  UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import type {
   AnnouncementRead,
   Athlete,
   CoachingMode,
+  DisciplineId,
   EventRsvp,
+  RosterJoinRequest,
   Season,
   TeamAnnouncement,
   TeamEvent,
@@ -32,6 +36,8 @@ import type {
   WorkoutCategory,
   WorkoutLog,
 } from '../../types/domain';
+import { ALL_DISCIPLINES } from '../../lib/disciplines';
+import { pickDefaultBandForJoinRequest } from '../../lib/joinRequests';
 import {
   buildAdultCoachingSnapshot,
   buildCoachAlertsSummary,
@@ -73,6 +79,18 @@ interface CoachHomeDashboardProps {
   onOpenAnnouncements?: () => void;
   onOpenAccountability?: () => void;
   onOpenNewEvent?: () => void;
+  onOpenRoster?: () => void;
+  joinRequests?: RosterJoinRequest[];
+  onApproveJoinRequest?: (
+    req: RosterJoinRequest,
+    opts: {
+      trainingGroup: string;
+      disciplines?: DisciplineId[];
+      manualVdot?: number | null;
+      linkExistingAthleteId?: string | null;
+    }
+  ) => Promise<void> | void;
+  onRejectJoinRequest?: (req: RosterJoinRequest) => Promise<void> | void;
 }
 
 function formatReadableDate(isoDate: string): string {
@@ -136,7 +154,13 @@ export function CoachHomeDashboard({
   onOpenAnnouncements,
   onOpenAccountability,
   onOpenNewEvent,
+  onOpenRoster,
+  joinRequests = [],
+  onApproveJoinRequest,
+  onRejectJoinRequest,
 }: CoachHomeDashboardProps) {
+  const [joinBandDrafts, setJoinBandDrafts] = useState<Record<string, string>>({});
+  const [joinBusyId, setJoinBusyId] = useState<string | null>(null);
   const isAdultMode = coachingMode === 'adult';
   const formatInjuryLabel = (flag: string) =>
     isAdultMode && flag === 'Pain - Need Trainer' ? 'Pain / Injured' : flag;
@@ -414,6 +438,132 @@ export function CoachHomeDashboard({
             )}
           </div>
         </div>
+
+        {joinRequests && joinRequests.length > 0 && (
+          <section className="rounded-2xl border border-[var(--brand-primary)]/40 bg-[var(--gold-soft)]/50 p-4 sm:p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <UserPlus className="w-4 h-4 text-[var(--brand-primary)] dark:text-[var(--brand-accent)]" />
+                <h2 className="text-sm font-extrabold text-[var(--text-primary)]">
+                  Pending Roster Join Requests ({joinRequests.length})
+                </h2>
+              </div>
+              {onOpenRoster && (
+                <button
+                  type="button"
+                  onClick={onOpenRoster}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-[var(--brand-primary)] dark:text-[var(--brand-accent)] hover:underline"
+                >
+                  Review in Roster
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+            <div className="space-y-2">
+              {joinRequests.map((req) => {
+                const selectedBand =
+                  joinBandDrafts[req.id] ??
+                  pickDefaultBandForJoinRequest(req.disciplines, trainingBands);
+                const disciplineLabels = req.disciplines
+                  .map((id) => ALL_DISCIPLINES.find((d) => d.id === id)?.shortLabel ?? id)
+                  .join(', ');
+                const isBusy = joinBusyId === req.id;
+                return (
+                  <div
+                    key={req.id}
+                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3.5 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-bold text-[var(--text-primary)]">
+                          {req.firstName} {req.lastName}
+                        </span>
+                        {req.gradYear && (
+                          <span className="px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[10px] font-bold text-[var(--text-secondary)]">
+                            &apos;{String(req.gradYear).slice(-2)}
+                          </span>
+                        )}
+                        {req.gender && (
+                          <span className="px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[10px] font-bold text-[var(--text-secondary)]">
+                            {req.gender}
+                          </span>
+                        )}
+                        {disciplineLabels && (
+                          <span className="px-1.5 py-0.5 rounded bg-[var(--gold-soft)] text-[10px] font-bold text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">
+                            {disciplineLabels}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-[var(--text-muted)] truncate">{req.email}</p>
+                      {req.notes && (
+                        <p className="text-xs text-[var(--text-secondary)] italic">“{req.notes}”</p>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <select
+                        aria-label={`Training group for ${req.firstName} ${req.lastName}`}
+                        value={selectedBand}
+                        disabled={isBusy}
+                        onChange={(e) =>
+                          setJoinBandDrafts((prev) => ({ ...prev, [req.id]: e.target.value }))
+                        }
+                        className="px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-semibold text-[var(--text-primary)]"
+                      >
+                        {trainingBands.map((band) => (
+                          <option key={band.id} value={band.id}>
+                            {band.name}
+                          </option>
+                        ))}
+                      </select>
+                      {onApproveJoinRequest && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => {
+                            setJoinBusyId(req.id);
+                            Promise.resolve(
+                              onApproveJoinRequest(req, {
+                                trainingGroup: selectedBand,
+                                disciplines: req.disciplines,
+                              })
+                            )
+                              .catch(() => undefined)
+                              .finally(() =>
+                                setJoinBusyId((curr) => (curr === req.id ? null : curr))
+                              );
+                          }}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold transition"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>{isBusy ? 'Adding...' : 'Approve & Add'}</span>
+                        </button>
+                      )}
+                      {onRejectJoinRequest && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => {
+                            setJoinBusyId(req.id);
+                            Promise.resolve(onRejectJoinRequest(req))
+                              .catch(() => undefined)
+                              .finally(() =>
+                                setJoinBusyId((curr) => (curr === req.id ? null : curr))
+                              );
+                          }}
+                          title="Decline request"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:bg-[var(--bg-subtle)] disabled:opacity-60 text-xs font-semibold text-[var(--text-secondary)] transition"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                          <span>Decline</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {/* 4 At-a-Glance KPI Tiles */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">

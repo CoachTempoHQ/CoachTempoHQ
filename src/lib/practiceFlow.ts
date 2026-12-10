@@ -1,4 +1,4 @@
-import { ALL_BUILT_IN_ROUTINES, SPRINT_HURDLE_ROUTINES } from '../data/routines';
+import { ALL_BUILT_IN_ROUTINES, DEFAULT_ROUTINES, SPRINT_HURDLE_ROUTINES } from '../data/routines';
 import type {
   DisciplineId,
   PracticeFlowBlock,
@@ -71,6 +71,14 @@ export function getEffectiveRoutines(
     const enriched = enrichBuiltInMetadata(r);
     byId.set(enriched.id, enriched);
     seenNames.add(normalizeNameKey(enriched.name));
+  }
+
+  for (const preset of DEFAULT_ROUTINES) {
+    const nameKey = normalizeNameKey(preset.name);
+    if (!byId.has(preset.id) && !seenNames.has(nameKey)) {
+      byId.set(preset.id, preset);
+      seenNames.add(nameKey);
+    }
   }
 
   if (needsSprintPresets) {

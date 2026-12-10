@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.25.0',
+    date: '2026-12-10',
+    title: 'Workout-Sheet Activations & @gocathedral.com Request to Join',
+    highlights: [
+      'Added 7 activation, warmup, and cooldown routines audited from prior Cathedral workout sheets (Dynamic Flex, XC Dynamic Warmup, T&F 30-Drill Dynamic Warmup, Hip Series, Waterloo Core, Cathedral Cool Down, and Recovery Activation & Hurdle Drills), auto-merging built-in routines into legacy rosters.',
+      'Added a Request to Join self-registration flow for signed-in @gocathedral.com athletes not yet on the roster, collecting first/last name, graduation year, gender, event group(s), and optional notes.',
+      'Added coach alert badges on the Coach Hub header, Team tab, and Roster & Staff section plus one-click Approve & Add, Link Existing Athlete, and Decline cards on Coach Home and Roster & Staff.',
+    ],
+  },
+  {
     version: '1.24.0',
     date: '2026-12-09',
     title: 'Default Units (mi/min), Adult Workout Types, Planner Undo & Roster Controls',
