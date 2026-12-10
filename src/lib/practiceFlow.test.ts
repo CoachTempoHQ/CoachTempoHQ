@@ -145,4 +145,19 @@ describe('practiceFlow & routines engine', () => {
     expect(cleaned?.[0].isCustom).toBe(true);
     expect(cleaned?.[0].exercises[0].reps).toBe('30s');
   });
+
+  it('merges newly added Cathedral workout sheet activations even if Supabase only returns legacy 6 base routines', () => {
+    const legacyBase = DEFAULT_ROUTINES.slice(0, 6);
+    const merged = getEffectiveRoutines(legacyBase, {
+      enabledDisciplines: ['distance'],
+      hiddenRoutineIds: ['routine-waterloo-core'],
+    });
+
+    expect(merged.some((r) => r.id === 'routine-dynamic-flex')).toBe(true);
+    expect(merged.some((r) => r.id === 'routine-xc-warmup')).toBe(true);
+    expect(merged.some((r) => r.id === 'routine-hip-series')).toBe(true);
+    expect(merged.some((r) => r.id === 'routine-cathedral-cooldown')).toBe(true);
+    expect(merged.some((r) => r.id === 'routine-tf-dynamic-30')).toBe(true);
+    expect(merged.some((r) => r.id === 'routine-waterloo-core')).toBe(false);
+  });
 });
