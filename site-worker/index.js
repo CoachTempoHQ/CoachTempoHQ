@@ -2,12 +2,247 @@ const APP_ORIGIN = 'https://coachtempohq.github.io/CoachTempoHQ/';
 const CONTACT_EMAIL = 'tempohq@foundrylift.com';
 
 const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect width="64" height="64" rx="14" fill="#0B1D3A" />
-  <rect x="4" y="4" width="56" height="56" rx="11" stroke="#C8A951" stroke-width="2.5" />
-  <path d="M16 20H40M28 20V45" stroke="#C8A951" stroke-width="5.5" stroke-linecap="round" />
-  <path d="M35 33H48M43 27L49 33L43 39" stroke="#F8FAFC" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
+  <defs>
+    <radialGradient id="thq-bg" cx="44" cy="16" r="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#163668" />
+      <stop offset="1" stop-color="#08162E" />
+    </radialGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#thq-bg)" />
+  <rect x="3.5" y="3.5" width="57" height="57" rx="11" stroke="#C8A951" stroke-opacity="0.55" stroke-width="1.8" />
+  <path d="M10 53.5Q34 52.5 54 42.5" stroke="#C8A951" stroke-width="3.2" stroke-linecap="round" />
+  <path d="M14 57.5Q37 56.5 54.5 48" stroke="#E8D59B" stroke-opacity="0.75" stroke-width="1.8" stroke-linecap="round" />
+  <path d="M11 26.5H20.5" stroke="#C8A951" stroke-opacity="0.8" stroke-width="2.2" stroke-linecap="round" />
+  <path d="M13.5 32H19.5" stroke="#C8A951" stroke-opacity="0.6" stroke-width="1.8" stroke-linecap="round" />
+  <circle cx="41" cy="15.5" r="4.3" fill="#F8FAFC" />
+  <path d="M37 23L31.5 34.5" stroke="#F8FAFC" stroke-width="5.2" stroke-linecap="round" />
+  <path d="M37 23.5L43.5 27.5L49.5 23.5" stroke="#F8FAFC" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M35.5 24L27.5 25L23.5 30.5" stroke="#F8FAFC" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M32 34.5L42.5 36L40.5 45" stroke="#F8FAFC" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M31.5 34.5L25.5 42L17.5 45" stroke="#F8FAFC" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
 </svg>
 `;
+
+const PNG_CACHE = new Map();
+
+function clamp01(v) {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+function sdRoundRect(px, py, cx, cy, hw, hh, r) {
+  const dx = Math.abs(px - cx) - (hw - r);
+  const dy = Math.abs(py - cy) - (hh - r);
+  return Math.min(Math.max(dx, dy), 0) + Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) - r;
+}
+
+function distSeg(px, py, ax, ay, bx, by) {
+  const vx = bx - ax;
+  const vy = by - ay;
+  const wx = px - ax;
+  const wy = py - ay;
+  const lenSq = vx * vx + vy * vy;
+  const t = lenSq > 0 ? clamp01((wx * vx + wy * vy) / lenSq) : 0;
+  return Math.hypot(px - (ax + t * vx), py - (ay + t * vy));
+}
+
+function sampleQuadBezier(x0, y0, cx, cy, x1, y1, steps = 12) {
+  const segs = [];
+  let px = x0;
+  let py = y0;
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    const mt = 1 - t;
+    const nx = mt * mt * x0 + 2 * mt * t * cx + t * t * x1;
+    const ny = mt * mt * y0 + 2 * mt * t * cy + t * t * y1;
+    segs.push([px, py, nx, ny]);
+    px = nx;
+    py = ny;
+  }
+  return segs;
+}
+
+const OUTER_LANE_SEGS = sampleQuadBezier(10, 53.5, 34, 52.5, 54, 42.5, 12);
+const INNER_LANE_SEGS = sampleQuadBezier(14, 57.5, 37, 56.5, 54.5, 48, 12);
+const RUNNER_CAPSULES = [
+  [37, 23, 31.5, 34.5, 2.6],
+  [37, 23.5, 43.5, 27.5, 1.7],
+  [43.5, 27.5, 49.5, 23.5, 1.7],
+  [35.5, 24, 27.5, 25, 1.7],
+  [27.5, 25, 23.5, 30.5, 1.7],
+  [32, 34.5, 42.5, 36, 2.0],
+  [42.5, 36, 40.5, 45, 2.0],
+  [31.5, 34.5, 25.5, 42, 2.0],
+  [25.5, 42, 17.5, 45, 2.0],
+];
+
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) {
+      c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(bytes) {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) {
+    c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function makePngChunk(type, data) {
+  const len = data.length;
+  const out = new Uint8Array(12 + len);
+  const view = new DataView(out.buffer);
+  view.setUint32(0, len, false);
+  out[4] = type.charCodeAt(0);
+  out[5] = type.charCodeAt(1);
+  out[6] = type.charCodeAt(2);
+  out[7] = type.charCodeAt(3);
+  out.set(data, 8);
+  view.setUint32(8 + len, crc32(out.subarray(4, 8 + len)), false);
+  return out;
+}
+
+async function renderIconPng(size) {
+  if (PNG_CACHE.has(size)) return PNG_CACHE.get(size);
+
+  const scale = size / 64;
+  const rowBytes = 1 + size * 4;
+  const raw = new Uint8Array(size * rowBytes);
+
+  for (let y = 0; y < size; y++) {
+    const py = (y + 0.5) / scale;
+    const rowOff = y * rowBytes;
+    raw[rowOff] = 0;
+
+    for (let x = 0; x < size; x++) {
+      const px = (x + 0.5) / scale;
+      const sdOuter = sdRoundRect(px, py, 32, 32, 32, 32, 14);
+      const badgeA = clamp01(0.5 - sdOuter * scale);
+      if (badgeA <= 0) continue;
+
+      const gradT = clamp01(Math.hypot(px - 44, py - 16) / 56);
+      let r = 22 + (8 - 22) * gradT;
+      let g = 54 + (22 - 54) * gradT;
+      let b = 104 + (46 - 104) * gradT;
+
+      const sdInner = sdRoundRect(px, py, 32, 32, 28.5, 28.5, 11);
+      const borderA = 0.55 * clamp01(0.5 - (Math.abs(sdInner) - 0.9) * scale);
+      if (borderA > 0) {
+        r = r + (200 - r) * borderA;
+        g = g + (169 - g) * borderA;
+        b = b + (81 - b) * borderA;
+      }
+
+      if (py >= 38 && py <= 61 && px >= 7 && px <= 58) {
+        let minOuter = 1e9;
+        for (let i = 0; i < OUTER_LANE_SEGS.length; i++) {
+          const s = OUTER_LANE_SEGS[i];
+          const d = distSeg(px, py, s[0], s[1], s[2], s[3]) - 1.6;
+          if (d < minOuter) minOuter = d;
+        }
+        const outerA = clamp01(0.5 - minOuter * scale);
+        if (outerA > 0) {
+          r = r + (200 - r) * outerA;
+          g = g + (169 - g) * outerA;
+          b = b + (81 - b) * outerA;
+        }
+
+        let minInner = 1e9;
+        for (let i = 0; i < INNER_LANE_SEGS.length; i++) {
+          const s = INNER_LANE_SEGS[i];
+          const d = distSeg(px, py, s[0], s[1], s[2], s[3]) - 0.9;
+          if (d < minInner) minInner = d;
+        }
+        const innerA = 0.75 * clamp01(0.5 - minInner * scale);
+        if (innerA > 0) {
+          r = r + (232 - r) * innerA;
+          g = g + (213 - g) * innerA;
+          b = b + (155 - b) * innerA;
+        }
+      }
+
+      if (py >= 23 && py <= 35 && px >= 8 && px <= 23) {
+        const dDash1 = distSeg(px, py, 11, 26.5, 20.5, 26.5) - 1.1;
+        const dash1A = 0.8 * clamp01(0.5 - dDash1 * scale);
+        if (dash1A > 0) {
+          r = r + (200 - r) * dash1A;
+          g = g + (169 - g) * dash1A;
+          b = b + (81 - b) * dash1A;
+        }
+
+        const dDash2 = distSeg(px, py, 13.5, 32, 19.5, 32) - 0.9;
+        const dash2A = 0.6 * clamp01(0.5 - dDash2 * scale);
+        if (dash2A > 0) {
+          r = r + (200 - r) * dash2A;
+          g = g + (169 - g) * dash2A;
+          b = b + (81 - b) * dash2A;
+        }
+      }
+
+      if (py >= 9 && py <= 50 && px >= 13 && px <= 54) {
+        let minRunner = Math.hypot(px - 41, py - 15.5) - 4.3;
+        for (let i = 0; i < RUNNER_CAPSULES.length; i++) {
+          const c = RUNNER_CAPSULES[i];
+          const d = distSeg(px, py, c[0], c[1], c[2], c[3]) - c[4];
+          if (d < minRunner) minRunner = d;
+        }
+        const runnerA = clamp01(0.5 - minRunner * scale);
+        if (runnerA > 0) {
+          r = r + (248 - r) * runnerA;
+          g = g + (250 - g) * runnerA;
+          b = b + (252 - b) * runnerA;
+        }
+      }
+
+      const idx = rowOff + 1 + x * 4;
+      raw[idx] = Math.round(r);
+      raw[idx + 1] = Math.round(g);
+      raw[idx + 2] = Math.round(b);
+      raw[idx + 3] = Math.round(badgeA * 255);
+    }
+  }
+
+  const cs = new CompressionStream('deflate');
+  const writer = cs.writable.getWriter();
+  writer.write(raw);
+  writer.close();
+  const idat = new Uint8Array(await new Response(cs.readable).arrayBuffer());
+
+  const ihdr = new Uint8Array(13);
+  const ihdrView = new DataView(ihdr.buffer);
+  ihdrView.setUint32(0, size, false);
+  ihdrView.setUint32(4, size, false);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+
+  const sig = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  const ihdrChunk = makePngChunk('IHDR', ihdr);
+  const idatChunk = makePngChunk('IDAT', idat);
+  const iendChunk = makePngChunk('IEND', new Uint8Array(0));
+
+  const png = new Uint8Array(sig.length + ihdrChunk.length + idatChunk.length + iendChunk.length);
+  let off = 0;
+  png.set(sig, off);
+  off += sig.length;
+  png.set(ihdrChunk, off);
+  off += ihdrChunk.length;
+  png.set(idatChunk, off);
+  off += idatChunk.length;
+  png.set(iendChunk, off);
+
+  PNG_CACHE.set(size, png);
+  return png;
+}
 
 const BASE_STYLES = `
   :root {
@@ -568,9 +803,17 @@ function renderHeader(activePath = '/') {
       <div class="container header-inner">
         <a class="brand" href="/">
           <span class="brand-mark" aria-hidden="true">
-            <svg width="20" height="20" viewBox="0 0 64 64" fill="none">
-              <path d="M12 16H44M28 16V48" stroke="#C8A951" stroke-width="6.5" stroke-linecap="round"/>
-              <path d="M35 33H52M45 26L53 33L45 40" stroke="#F8FAFC" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+            <svg width="24" height="24" viewBox="0 0 64 64" fill="none">
+              <path d="M10 53.5Q34 52.5 54 42.5" stroke="#C8A951" stroke-width="3.4" stroke-linecap="round"/>
+              <path d="M14 57.5Q37 56.5 54.5 48" stroke="#E8D59B" stroke-opacity="0.75" stroke-width="2" stroke-linecap="round"/>
+              <path d="M11 26.5H20.5" stroke="#C8A951" stroke-opacity="0.85" stroke-width="2.4" stroke-linecap="round"/>
+              <path d="M13.5 32H19.5" stroke="#C8A951" stroke-opacity="0.65" stroke-width="2" stroke-linecap="round"/>
+              <circle cx="41" cy="15.5" r="4.3" fill="#F8FAFC"/>
+              <path d="M37 23L31.5 34.5" stroke="#F8FAFC" stroke-width="5.2" stroke-linecap="round"/>
+              <path d="M37 23.5L43.5 27.5L49.5 23.5" stroke="#F8FAFC" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M35.5 24L27.5 25L23.5 30.5" stroke="#F8FAFC" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M32 34.5L42.5 36L40.5 45" stroke="#F8FAFC" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M31.5 34.5L25.5 42L17.5 45" stroke="#F8FAFC" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
           </span>
           <span>Tempo<span class="accent">HQ</span></span>
@@ -617,6 +860,8 @@ function renderPage({ title, description, body, activePath = '/' }) {
     <meta name="theme-color" content="#0B1D3A" />
     <meta name="description" content="${description}" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>${title}</title>
     <style>${BASE_STYLES}</style>
   </head>
@@ -1189,6 +1434,30 @@ export default {
         status: 200,
         headers: {
           'Content-Type': 'image/svg+xml; charset=utf-8',
+          'Cache-Control': 'public, max-age=86400',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
+    }
+
+    if (path === '/icon-192.png' || path === '/apple-touch-icon.png') {
+      const png = await renderIconPng(192);
+      return new Response(png, {
+        status: 200,
+        headers: {
+          'Content-Type': 'image/png',
+          'Cache-Control': 'public, max-age=86400',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
+    }
+
+    if (path === '/icon-512.png') {
+      const png = await renderIconPng(512);
+      return new Response(png, {
+        status: 200,
+        headers: {
+          'Content-Type': 'image/png',
           'Cache-Control': 'public, max-age=86400',
           'X-Content-Type-Options': 'nosniff',
         },

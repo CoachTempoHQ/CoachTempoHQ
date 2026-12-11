@@ -2,6 +2,15 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.25.2',
+    date: '2026-12-11',
+    title: 'New TempoHQ Running Emblem & Branded Billing Polish',
+    highlights: [
+      'Introduced the new TempoHQ running emblem across the app icon, mobile home screen shortcuts, and sign-in header.',
+      'Synced TempoHQ Stripe Checkout and the Head Coach Billing Portal with dedicated TempoHQ branding, receipts, and product icons.',
+    ],
+  },
+  {
     version: '1.25.1',
     date: '2026-12-10',
     title: 'Custom Routine Deletion Cleanup Across Workouts & Templates',
