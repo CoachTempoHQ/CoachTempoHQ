@@ -1845,6 +1845,7 @@ export async function submitRosterJoinRequestInCloud(payload: {
   gender: 'F' | 'M' | 'X';
   disciplines: DisciplineId[];
   notes?: string;
+  inviteCode?: string | null;
 }): Promise<RosterJoinRequest> {
   const sb = getSupabaseClient();
   if (!sb) throw new Error('Supabase not configured');
@@ -1856,6 +1857,7 @@ export async function submitRosterJoinRequestInCloud(payload: {
     p_gender: payload.gender,
     p_disciplines: payload.disciplines,
     p_notes: (payload.notes ?? '').trim(),
+    p_invite_code: payload.inviteCode?.trim() || null,
   });
   if (error) {
     throw new Error(formatSyncError(error, 'Unable to submit Request to Join'));
@@ -1877,7 +1879,7 @@ export async function approveRosterJoinRequestInCloud(opts: {
     p_request_id: opts.requestId,
     p_training_group: opts.trainingGroup,
     p_disciplines: opts.disciplines ?? null,
-    p_manual_vdot: opts.manualVdot ?? null,
+    p_manual_vdot: opts.manualVdot != null ? Math.round(opts.manualVdot) : null,
     p_link_existing_athlete_id: opts.linkExistingAthleteId ?? null,
   });
   if (error) {

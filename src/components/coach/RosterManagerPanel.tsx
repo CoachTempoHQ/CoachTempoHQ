@@ -943,8 +943,8 @@ export function RosterManagerPanel({
               const vdotDraft = joinVdotDrafts[req.id] ?? '';
               const parsedVdot = vdotDraft.trim() ? Number(vdotDraft) : null;
               const validVdot =
-                parsedVdot != null && Number.isFinite(parsedVdot) && parsedVdot >= 20 && parsedVdot <= 85
-                  ? parsedVdot
+                parsedVdot != null && Number.isFinite(parsedVdot) && parsedVdot >= 30 && parsedVdot <= 85
+                  ? Math.round(parsedVdot)
                   : null;
               const disciplineLabels = req.disciplines
                 .map((id) => ALL_DISCIPLINES.find((d) => d.id === id)?.label ?? id)
@@ -1051,8 +1051,8 @@ export function RosterManagerPanel({
                       </span>
                       <input
                         type="number"
-                        step="0.5"
-                        min={20}
+                        step="1"
+                        min={30}
                         max={85}
                         disabled={isBusy}
                         placeholder="Leave blank for auto"
