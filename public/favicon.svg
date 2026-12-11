@@ -1,17 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect width="64" height="64" rx="14" fill="#0B1D3A" />
-  <rect x="4" y="4" width="56" height="56" rx="11" stroke="#C8A951" stroke-width="2.5" />
-  <path
-    d="M16 20H40M28 20V45"
-    stroke="#C8A951"
-    stroke-width="5.5"
-    stroke-linecap="round"
-  />
-  <path
-    d="M35 33H48M43 27L49 33L43 39"
-    stroke="#F8FAFC"
-    stroke-width="3.5"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-  />
+  <defs>
+    <radialGradient id="thq-bg" cx="44" cy="16" r="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#163668" />
+      <stop offset="1" stop-color="#08162E" />
+    </radialGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#thq-bg)" />
+  <rect x="3.5" y="3.5" width="57" height="57" rx="11" stroke="#C8A951" stroke-opacity="0.55" stroke-width="1.8" />
+  <path d="M10 53.5Q34 52.5 54 42.5" stroke="#C8A951" stroke-width="3.2" stroke-linecap="round" />
+  <path d="M14 57.5Q37 56.5 54.5 48" stroke="#E8D59B" stroke-opacity="0.75" stroke-width="1.8" stroke-linecap="round" />
+  <path d="M11 26.5H20.5" stroke="#C8A951" stroke-opacity="0.8" stroke-width="2.2" stroke-linecap="round" />
+  <path d="M13.5 32H19.5" stroke="#C8A951" stroke-opacity="0.6" stroke-width="1.8" stroke-linecap="round" />
+  <circle cx="41" cy="15.5" r="4.3" fill="#F8FAFC" />
+  <path d="M37 23L31.5 34.5" stroke="#F8FAFC" stroke-width="5.2" stroke-linecap="round" />
+  <path d="M37 23.5L43.5 27.5L49.5 23.5" stroke="#F8FAFC" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M35.5 24L27.5 25L23.5 30.5" stroke="#F8FAFC" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M32 34.5L42.5 36L40.5 45" stroke="#F8FAFC" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M31.5 34.5L25.5 42L17.5 45" stroke="#F8FAFC" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
 </svg>

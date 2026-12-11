@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity,
   Building2,
   CheckCircle2,
   Clock,
@@ -461,15 +460,98 @@ export function AuthView({
               {showDemoTeamHeader ? (
                 <TeamLogo settings={teamSettings} size="md" />
               ) : (
-                <div
-                  className="h-11 w-11 rounded-xl border flex items-center justify-center shrink-0"
-                  style={{
-                    backgroundColor: 'rgba(200, 169, 81, 0.2)',
-                    borderColor: 'var(--brand-accent)',
-                  }}
+                <svg
+                  viewBox="0 0 64 64"
+                  fill="none"
+                  aria-hidden="true"
+                  className="h-11 w-11 rounded-xl shrink-0 shadow-sm"
                 >
-                  <Activity className="w-6 h-6 text-[var(--brand-accent)]" />
-                </div>
+                  <defs>
+                    <radialGradient
+                      id="auth-thq-bg"
+                      cx="44"
+                      cy="16"
+                      r="56"
+                      gradientUnits="userSpaceOnUse"
+                    >
+                      <stop offset="0" stopColor="#163668" />
+                      <stop offset="1" stopColor="#08162E" />
+                    </radialGradient>
+                  </defs>
+                  <rect width="64" height="64" rx="14" fill="url(#auth-thq-bg)" />
+                  <rect
+                    x="3.5"
+                    y="3.5"
+                    width="57"
+                    height="57"
+                    rx="11"
+                    stroke="#C8A951"
+                    strokeOpacity="0.55"
+                    strokeWidth="1.8"
+                  />
+                  <path
+                    d="M10 53.5Q34 52.5 54 42.5"
+                    stroke="#C8A951"
+                    strokeWidth="3.2"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M14 57.5Q37 56.5 54.5 48"
+                    stroke="#E8D59B"
+                    strokeOpacity="0.75"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M11 26.5H20.5"
+                    stroke="#C8A951"
+                    strokeOpacity="0.8"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M13.5 32H19.5"
+                    stroke="#C8A951"
+                    strokeOpacity="0.6"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                  />
+                  <circle cx="41" cy="15.5" r="4.3" fill="#F8FAFC" />
+                  <path
+                    d="M37 23L31.5 34.5"
+                    stroke="#F8FAFC"
+                    strokeWidth="5.2"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M37 23.5L43.5 27.5L49.5 23.5"
+                    stroke="#F8FAFC"
+                    strokeWidth="3.4"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <path
+                    d="M35.5 24L27.5 25L23.5 30.5"
+                    stroke="#F8FAFC"
+                    strokeWidth="3.4"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <path
+                    d="M32 34.5L42.5 36L40.5 45"
+                    stroke="#F8FAFC"
+                    strokeWidth="4"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <path
+                    d="M31.5 34.5L25.5 42L17.5 45"
+                    stroke="#F8FAFC"
+                    strokeWidth="4"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
               )}
               <div className="min-w-0">
                 <h1 className="text-lg font-bold tracking-tight truncate">{headerTitle}</h1>

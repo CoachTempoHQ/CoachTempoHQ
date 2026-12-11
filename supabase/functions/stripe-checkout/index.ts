@@ -46,6 +46,8 @@ const ATHLETE_LIMIT_BY_TIER: Record<PlanTier, number | null> = {
   adult_pro: null,
 };
 
+const TEMPOHQ_PORTAL_CONFIG_ID = "bpc_1UlaBM5SiKHoBOvdyR8aosqH";
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -259,6 +261,15 @@ Deno.serve(async (req: Request) => {
         "subscription_data[metadata][supabase_user_id]": user.id,
         "subscription_data[metadata][plan_tier]": planTierRaw,
         "subscription_data[metadata][billing_interval]": intervalRaw,
+        "branding_settings[display_name]": "TempoHQ",
+        "branding_settings[background_color]": "#F4F6FA",
+        "branding_settings[button_color]": "#0B1D3A",
+        "branding_settings[font_family]": "inter",
+        "branding_settings[border_style]": "rounded",
+        "branding_settings[icon][type]": "url",
+        "branding_settings[icon][url]": "https://tempohq.foundrylift.com/icon-192.png",
+        "custom_text[submit][message]":
+          "TempoHQ is operated by Bebop Solutions LLC. Manage billing, pause off-season, or download receipts anytime in Settings → Billing & Plan.",
       });
 
       if (requestedProgramId) {
@@ -510,6 +521,7 @@ Deno.serve(async (req: Request) => {
       const form = new URLSearchParams({
         customer: String(subRow.stripe_customer_id),
         return_url: returnUrl,
+        configuration: TEMPOHQ_PORTAL_CONFIG_ID,
       });
 
       const portalRes = await fetch("https://api.stripe.com/v1/billing_portal/sessions", {
