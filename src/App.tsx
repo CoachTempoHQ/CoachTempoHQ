@@ -10,6 +10,7 @@ import {
   Eye,
   Flag,
   Gauge,
+  Lock,
   RefreshCw,
   Settings as SettingsIcon,
   ShieldAlert,
@@ -28,6 +29,12 @@ import {
   extractAthleteSprintPrs,
 } from './engine/sprintPaces';
 import { getVdotEntry, resolveAthleteVdot } from './engine/vdot';
+import {
+  canViewWorkoutDate,
+  isProgramReadOnly,
+  isRosterAtLimit,
+  verifyCoachCheckoutSession,
+} from './lib/billing';
 import { applyServiceWorkerUpdate } from './lib/pwa';
 import {
   captureInviteCodeFromWindow,
@@ -135,6 +142,7 @@ import { TeamLogo } from './components/TeamLogo';
 import { WhatsNewModal } from './components/WhatsNewModal';
 import { WorkoutLogModal } from './components/WorkoutLogModal';
 import type { CoachSubtab } from './views/CoachView';
+import type { SettingsSubtab } from './views/SettingsView';
 import { EventsView } from './views/EventsView';
 import { LogView } from './views/LogView';
 import { PacesView } from './views/PacesView';
@@ -314,6 +322,14 @@ export default function App() {
   const [pendingInviteCode, setPendingInviteCode] = useState<string | null>(() =>
     captureInviteCodeFromWindow()
   );
+  const [startCoachCheckoutFlow] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('start') === 'coach';
+  });
+  const [settingsInitialSubtab, setSettingsInitialSubtab] = useState<SettingsSubtab | undefined>(
+    undefined
+  );
+  const verifiedCheckoutSessionRef = useRef<string | null>(null);
   const [notificationStatus, setNotificationStatus] = useState<NotificationPermissionState>(() =>
     getNotificationPermissionStatus()
   );
@@ -482,6 +498,32 @@ export default function App() {
     return () => sub.subscription.unsubscribe();
   }, [refreshFromCloud]);
 
+  useEffect(() => {
+    if (!isSupabaseConfigured || !session?.user || typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const checkoutState = params.get('checkout');
+    const sessionId = params.get('session_id');
+    if (checkoutState !== 'success' || !sessionId) return;
+    if (verifiedCheckoutSessionRef.current === sessionId) return;
+    verifiedCheckoutSessionRef.current = sessionId;
+
+    void verifyCoachCheckoutSession(sessionId)
+      .then(async (res) => {
+        const cleanUrl = `${window.location.origin}${window.location.pathname}`;
+        window.history.replaceState({}, document.title, cleanUrl);
+        loadedCloudUidRef.current = null;
+        await refreshFromCloud(session.user.id);
+        showToast(
+          res.billingStatus === 'trialing'
+            ? '14-day free trial activated! Welcome to TempoHQ.'
+            : 'Head Coach subscription activated! Welcome to TempoHQ.'
+        );
+      })
+      .catch((err) => {
+        showToast(formatSyncError(err, 'Unable to verify Stripe checkout session'));
+      });
+  }, [session?.user, refreshFromCloud, showToast]);
+
   // Online / offline flush
   useEffect(() => {
     const handleOnline = async () => {
@@ -580,12 +622,32 @@ export default function App() {
     [allKnownRoutines]
   );
 
+  const programSubscription = useMemo(
+    () =>
+      dataset.subscription && dataset.subscription.programId === activeProgramId
+        ? dataset.subscription
+        : null,
+    [dataset.subscription, activeProgramId]
+  );
+
+  const isBillingReadOnly = !isAdmin && isProgramReadOnly(programSubscription);
+  const activeProgramAthleteCount = useMemo(
+    () => programAthletes.filter((a) => a.isActive).length,
+    [programAthletes]
+  );
+  const rosterAtLimit =
+    !isAdmin && isRosterAtLimit(activeProgramAthleteCount, programSubscription);
+  const programAthleteLimit = isAdmin ? null : (programSubscription?.athleteLimit ?? null);
+
   const programWorkouts = useMemo(
     () =>
       dataset.workouts
         .filter((w) => (w.programId ?? 'cathedral') === activeProgramId)
+        .filter((w) =>
+          canViewWorkoutDate(w.workoutDate, todayIso, isAdmin ? null : programSubscription)
+        )
         .map((w) => reconcileWorkoutRoutines(w, { allowedRoutineNames: knownRoutineNames }).workout),
-    [dataset.workouts, activeProgramId, knownRoutineNames]
+    [dataset.workouts, activeProgramId, todayIso, isAdmin, programSubscription, knownRoutineNames]
   );
 
   const programResults = useMemo(
@@ -959,7 +1021,26 @@ export default function App() {
     });
   }, []);
 
+  const guardBillingWritable = (): boolean => {
+    if (!isBillingReadOnly) return true;
+    showToast(
+      isCoach
+        ? 'Workspace is paused in Read-Only mode. Resume billing in Settings → Billing & Plan.'
+        : 'Team workspace is in off-season Read-Only mode. Edits are disabled.'
+    );
+    return false;
+  };
+
+  const guardRosterCapacity = (): boolean => {
+    if (!rosterAtLimit) return true;
+    showToast(
+      `Active roster limit (${programAthleteLimit ?? ''}) reached. Upgrade in Settings → Billing & Plan.`
+    );
+    return false;
+  };
+
   const handleSaveWorkoutLog = (savedLog: WorkoutLog) => {
+    if (!guardBillingWritable()) return;
     const stampedLog: WorkoutLog = {
       ...savedLog,
       programId: savedLog.programId ?? activeProgramId,
@@ -984,6 +1065,7 @@ export default function App() {
   };
 
   const handleAcknowledgeInjuries = (logIds: string[]) => {
+    if (!guardBillingWritable()) return;
     if (logIds.length === 0) return;
     const idSet = new Set(logIds);
     const nowIso = new Date().toISOString();
@@ -1010,6 +1092,7 @@ export default function App() {
   };
 
   const handleApplyWorkoutsBatch = (batch: Workout[], toastLabel?: string) => {
+    if (!guardBillingWritable()) return;
     if (batch.length === 0) return;
     const stampedBatch = batch.map((w) => ({
       ...w,
@@ -1072,6 +1155,7 @@ export default function App() {
   };
 
   const handleSavePlanTemplate = (tpl: PlanTemplate) => {
+    if (!guardBillingWritable()) return;
     const stampedTpl: PlanTemplate = {
       ...tpl,
       programId: tpl.programId ?? activeProgramId,
@@ -1098,6 +1182,7 @@ export default function App() {
   };
 
   const handleSaveEvent = (savedEvent: TeamEvent) => {
+    if (!guardBillingWritable()) return;
     const stampedEvent: TeamEvent = {
       ...savedEvent,
       programId: savedEvent.programId ?? activeProgramId,
@@ -1123,6 +1208,7 @@ export default function App() {
   };
 
   const handleSaveEventRsvp = (rsvp: EventRsvp) => {
+    if (!guardBillingWritable()) return;
     const exists = dataset.eventRsvps.some(
       (r) => r.eventId === rsvp.eventId && r.athleteId === rsvp.athleteId
     );
@@ -1146,6 +1232,7 @@ export default function App() {
   };
 
   const handleSaveEventRsvpsBatch = (batch: EventRsvp[], message?: string) => {
+    if (!guardBillingWritable()) return;
     if (batch.length === 0) return;
     const byKey = new Map<string, EventRsvp>();
     for (const r of dataset.eventRsvps) {
@@ -1171,6 +1258,7 @@ export default function App() {
   };
 
   const handleSaveResultsBatch = (batch: RaceResult[]) => {
+    if (!guardBillingWritable()) return;
     if (batch.length === 0) return;
     const stampedBatch = batch.map((r) => ({
       ...r,
@@ -1195,6 +1283,11 @@ export default function App() {
   };
 
   const handleUpdateAthlete = (updated: Athlete) => {
+    if (!guardBillingWritable()) return;
+    const existingAthlete = dataset.athletes.find((a) => a.id === updated.id);
+    if (existingAthlete && !existingAthlete.isActive && updated.isActive && !guardRosterCapacity()) {
+      return;
+    }
     const stamped = normalizeAthleteForState({
       ...updated,
       programId: updated.programId ?? activeProgramId,
@@ -1216,6 +1309,9 @@ export default function App() {
   };
 
   const handleAddAthlete = (created: Athlete) => {
+    if (!guardBillingWritable()) return;
+    const isExisting = dataset.athletes.some((a) => a.id === created.id);
+    if (!isExisting && created.isActive && !guardRosterCapacity()) return;
     const stamped = normalizeAthleteForState({
       ...created,
       programId: created.programId ?? activeProgramId,
@@ -1240,6 +1336,7 @@ export default function App() {
   };
 
   const handleDeleteAthlete = (athlete: Athlete) => {
+    if (!guardBillingWritable()) return;
     setDataset((prev) => {
       const nextDataset: AppDataset = {
         ...prev,
@@ -1266,6 +1363,7 @@ export default function App() {
   };
 
   const handleSaveCoach = (coach: Coach) => {
+    if (!guardBillingWritable()) return;
     const stamped: Coach = {
       ...coach,
       programId: coach.programId ?? activeProgramId,
@@ -1292,6 +1390,7 @@ export default function App() {
     roleTitle: string,
     email: string
   ) => {
+    if (!guardBillingWritable()) return;
     const cleanRole = roleTitle.trim() || 'Coach';
     const cleanEmail = email.trim().toLowerCase();
     if (isSupabaseConfigured && session?.user) {
@@ -1337,6 +1436,8 @@ export default function App() {
   };
 
   const handleDemoteCoachToAthlete = async (coach: Coach) => {
+    if (!guardBillingWritable()) return;
+    if (!guardRosterCapacity()) return;
     const defaultGroup = bandIds[0] ?? 'Blue';
     if (isSupabaseConfigured && session?.user) {
       try {
@@ -1395,6 +1496,7 @@ export default function App() {
   };
 
   const handleSaveInviteCode = (invite: TeamInviteCode) => {
+    if (!guardBillingWritable()) return;
     const stamped: TeamInviteCode = {
       ...invite,
       programId: invite.programId ?? activeProgramId,
@@ -1426,6 +1528,8 @@ export default function App() {
       linkExistingAthleteId?: string | null;
     }
   ) => {
+    if (!guardBillingWritable()) return;
+    if (!opts.linkExistingAthleteId && !guardRosterCapacity()) return;
     const resolvedDisciplines =
       opts.disciplines && opts.disciplines.length > 0
         ? opts.disciplines
@@ -1507,6 +1611,7 @@ export default function App() {
   };
 
   const handleRejectJoinRequest = async (req: RosterJoinRequest) => {
+    if (!guardBillingWritable()) return;
     if (isSupabaseConfigured && session?.user) {
       try {
         await rejectRosterJoinRequestInCloud(req.id);
@@ -1531,6 +1636,7 @@ export default function App() {
   };
 
   const handleSaveAnnouncement = (saved: TeamAnnouncement) => {
+    if (!guardBillingWritable()) return;
     const stamped: TeamAnnouncement = {
       ...saved,
       programId: saved.programId ?? activeProgramId,
@@ -1561,6 +1667,7 @@ export default function App() {
   };
 
   const handleDeleteAnnouncement = (announcementId: string) => {
+    if (!guardBillingWritable()) return;
     const nextAnnouncements = (dataset.announcements ?? []).filter(
       (a) => a.id !== announcementId
     );
@@ -1627,6 +1734,7 @@ export default function App() {
     nextSettings: TeamSettings,
     bandReassignments: Record<string, string>
   ) => {
+    if (!guardBillingWritable()) return;
     const stamped: TeamSettings = {
       ...sanitizeTeamSettings({
         ...nextSettings,
@@ -1808,6 +1916,7 @@ export default function App() {
   };
 
   const handleSaveCoachFeedback = (logId: string, coachFeedback: string) => {
+    if (!guardBillingWritable()) return;
     const coachFeedbackAt = new Date().toISOString();
     const nextLogs = dataset.workoutLogs.map((l) =>
       l.id === logId ? { ...l, coachFeedback, coachFeedbackAt } : l
@@ -1829,6 +1938,7 @@ export default function App() {
   };
 
   const handleSaveSeason = (savedSeason: Season) => {
+    if (!guardBillingWritable()) return;
     const stamped: Season = {
       ...savedSeason,
       programId: savedSeason.programId ?? activeProgramId,
@@ -1950,6 +2060,7 @@ export default function App() {
         userProfile={null}
         teamSettings={teamSettings}
         initialInviteCode={pendingInviteCode}
+        initialStartCoach={startCoachCheckoutFlow}
         onClearInviteCode={() => {
           clearPendingInviteCode();
           setPendingInviteCode(null);
@@ -2063,6 +2174,7 @@ export default function App() {
         userProfile={userProfile}
         teamSettings={teamSettings}
         initialInviteCode={pendingInviteCode}
+        initialStartCoach={startCoachCheckoutFlow}
         onClearInviteCode={() => {
           clearPendingInviteCode();
           setPendingInviteCode(null);
@@ -2248,6 +2360,59 @@ export default function App() {
               className="px-3 py-1 rounded-lg bg-[var(--brand-accent)] text-[var(--brand-on-accent)] text-xs font-bold"
             >
               Update Now
+            </button>
+          </div>
+        )}
+
+        {isBillingReadOnly && (
+          <div className="rounded-xl border border-[var(--amber)]/45 bg-[var(--amber-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-2 shadow-xs">
+            <div className="flex items-start gap-2 min-w-0 flex-1">
+              <Lock className="w-4 h-4 text-[var(--amber)] shrink-0 mt-0.5" />
+              <div className="text-xs min-w-0">
+                <p className="font-bold text-[var(--text-primary)]">
+                  {programSubscription?.status === 'paused'
+                    ? 'Off-Season Pause Active (Read-Only)'
+                    : 'Program Subscription Expired (Read-Only)'}
+                </p>
+                <p className="text-[var(--text-secondary)]">
+                  Past logs, meets, and workouts through today remain readable. Future training
+                  plan dates are locked and edits are disabled until billing is resumed.
+                </p>
+              </div>
+            </div>
+            {isCoach && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSettingsInitialSubtab('billing');
+                  setActiveTab('settings');
+                }}
+                className="px-3 py-1.5 rounded-lg bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold shrink-0"
+              >
+                Resume in Billing
+              </button>
+            )}
+          </div>
+        )}
+
+        {!isBillingReadOnly && programSubscription?.status === 'grace' && isCoach && (
+          <div className="rounded-xl border border-[var(--amber)]/45 bg-[var(--amber-soft)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs shadow-xs">
+            <div className="flex items-center gap-2 font-semibold text-[var(--text-primary)]">
+              <AlertTriangle className="w-4 h-4 text-[var(--amber)] shrink-0" />
+              <span>
+                Head Coach subscription payment is past due. Update your card to avoid off-season
+                read-only lock.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setSettingsInitialSubtab('billing');
+                setActiveTab('settings');
+              }}
+              className="px-3 py-1.5 rounded-lg bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold shrink-0"
+            >
+              Update Billing
             </button>
           </div>
         )}
@@ -2483,6 +2648,8 @@ export default function App() {
               practiceLocations={teamSettings.practiceLocations}
               practiceTimes={teamSettings.practiceTimes}
               isAdmin={isAdmin}
+              athleteLimit={programAthleteLimit}
+              isBillingReadOnly={isBillingReadOnly}
               currentAthlete={currentAthlete}
               eventRsvps={dataset.eventRsvps}
               activeSubtab={activeCoachSubtab}
@@ -2534,6 +2701,17 @@ export default function App() {
               canEditTeamSettings={!isSupabaseConfigured || isCoach}
               isAdmin={isAdmin}
               currentUserId={userProfile?.userId ?? null}
+              coachName={currentCoachRecord?.displayName || userProfile?.displayName || 'Head Coach'}
+              subscription={programSubscription}
+              isBillingReadOnly={isBillingReadOnly}
+              initialSubtab={settingsInitialSubtab}
+              onBillingUpdated={async () => {
+                if (session?.user) {
+                  loadedCloudUidRef.current = null;
+                  await refreshFromCloud(session.user.id);
+                }
+              }}
+              onBillingNotice={showToast}
               userWeatherOverride={userWeatherOverride}
               activeWeatherLabel={resolvedWeather.location?.label ?? ''}
               activeWeatherSource={resolvedWeather.source}

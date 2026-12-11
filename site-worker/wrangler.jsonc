@@ -1,0 +1,23 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "tempohq-site",
+  "main": "index.js",
+  "compatibility_date": "2026-12-11",
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true
+    },
+    "traces": {
+      "enabled": true
+    }
+  },
+  "routes": [
+    {
+      "pattern": "tempohq.foundrylift.com",
+      "custom_domain": true
+    }
+  ]
+}

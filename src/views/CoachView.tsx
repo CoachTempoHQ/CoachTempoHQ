@@ -95,6 +95,8 @@ interface CoachViewProps {
   practiceLocations?: string[];
   practiceTimes?: string[];
   isAdmin?: boolean;
+  athleteLimit?: number | null;
+  isBillingReadOnly?: boolean;
   currentAthlete?: Athlete;
   eventRsvps?: EventRsvp[];
   activeSubtab?: CoachSubtab;
@@ -176,6 +178,8 @@ export function CoachView({
   practiceLocations,
   practiceTimes,
   isAdmin = false,
+  athleteLimit = null,
+  isBillingReadOnly = false,
   currentAthlete,
   eventRsvps = [],
   activeSubtab,
@@ -613,6 +617,8 @@ export function CoachView({
               coachingMode={coachingMode}
               teamName={teamName}
               isAdmin={isAdmin}
+              athleteLimit={athleteLimit}
+              isBillingReadOnly={isBillingReadOnly}
               onUpdateAthlete={onUpdateAthlete}
               onAddAthlete={onAddAthlete}
               onDeleteAthlete={onDeleteAthlete}

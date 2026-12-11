@@ -81,6 +81,8 @@ interface RosterManagerPanelProps {
   coachingMode?: CoachingMode;
   teamName?: string;
   isAdmin?: boolean;
+  athleteLimit?: number | null;
+  isBillingReadOnly?: boolean;
   onUpdateAthlete: (athlete: Athlete) => void;
   onAddAthlete?: (athlete: Athlete) => void;
   onDeleteAthlete?: (athlete: Athlete) => void;
@@ -242,6 +244,8 @@ export function RosterManagerPanel({
   coachingMode = 'high_school',
   teamName = PLATFORM_NAME,
   isAdmin = false,
+  athleteLimit = null,
+  isBillingReadOnly = false,
   onUpdateAthlete,
   onAddAthlete,
   onDeleteAthlete,
@@ -253,6 +257,11 @@ export function RosterManagerPanel({
   onApproveJoinRequest,
   onRejectJoinRequest,
 }: RosterManagerPanelProps) {
+  const activeAthleteCount = useMemo(
+    () => athletes.filter((a) => a.isActive).length,
+    [athletes]
+  );
+  const rosterAtLimit = athleteLimit != null && activeAthleteCount >= athleteLimit;
   const [joinBandDrafts, setJoinBandDrafts] = useState<Record<string, string>>({});
   const [joinVdotDrafts, setJoinVdotDrafts] = useState<Record<string, string>>({});
   const [joinLinkAthleteDrafts, setJoinLinkAthleteDrafts] = useState<Record<string, string>>({});
@@ -1524,12 +1533,24 @@ export function RosterManagerPanel({
             {onAddAthlete && (
               <button
                 type="button"
+                disabled={rosterAtLimit || isBillingReadOnly}
                 onClick={() => setShowAddAthlete((v) => !v)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold disabled:opacity-45"
               >
                 <Plus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
                 {isAdult ? 'Add Runner' : 'Add Athlete'}
               </button>
+            )}
+            {athleteLimit != null && (
+              <span
+                className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${
+                  rosterAtLimit
+                    ? 'border-[var(--rose)]/40 bg-[var(--rose-soft)] text-[var(--rose)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-input)] text-[var(--text-muted)]'
+                }`}
+              >
+                {activeAthleteCount}/{athleteLimit} active{rosterAtLimit ? ' (Limit Reached — Upgrade in Settings → Billing & Plan)' : ''}
+              </span>
             )}
             <button
               type="button"

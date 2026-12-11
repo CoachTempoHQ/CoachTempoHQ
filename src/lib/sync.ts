@@ -7,6 +7,9 @@ import type {
   AnyTrainingGroup,
   AppDataset,
   Athlete,
+  BillingInterval,
+  BillingPlanTier,
+  BillingStatus,
   Coach,
   CompletionStatus,
   DisciplineDayDetails,
@@ -22,6 +25,7 @@ import type {
   PostseasonGroup,
   PracticeFlowBlock,
   ProgramMemberProfile,
+  ProgramSubscription,
   RaceResult,
   RosterJoinRequest,
   Routine,
@@ -65,7 +69,8 @@ function isMissingTableError(err: unknown): boolean {
       (msg.includes('team_settings') ||
         msg.includes('announcements') ||
         msg.includes('announcement_reads') ||
-        msg.includes('roster_join_requests')))
+        msg.includes('roster_join_requests') ||
+        msg.includes('program_subscriptions')))
   );
 }
 
@@ -1162,6 +1167,7 @@ export async function pullCloudDataset(userId: string): Promise<{
     teamSettingsRes,
     announcementsRes,
     announcementReadsRes,
+    subRes,
   ] = await Promise.all([
     sb.from('user_profiles').select('*').eq('user_id', userId).maybeSingle(),
     sb.from('seasons').select('*').order('start_date', { ascending: false }),
@@ -1177,6 +1183,7 @@ export async function pullCloudDataset(userId: string): Promise<{
     sb.from('team_settings').select('*').limit(1).maybeSingle(),
     sb.from('announcements').select('*').order('created_at', { ascending: false }),
     sb.from('announcement_reads').select('*'),
+    sb.from('program_subscriptions').select('*'),
   ]);
 
   if (profileRes.error) throw profileRes.error;
@@ -1198,6 +1205,9 @@ export async function pullCloudDataset(userId: string): Promise<{
   }
   if (announcementReadsRes.error && !isMissingTableError(announcementReadsRes.error)) {
     throw announcementReadsRes.error;
+  }
+  if (subRes.error && !isMissingTableError(subRes.error)) {
+    throw subRes.error;
   }
 
   const pRow = profileRes.data;
@@ -1630,6 +1640,36 @@ export async function pullCloudDataset(userId: string): Promise<{
         }))
       : [];
 
+  const rawSubRow =
+    !subRes.error && Array.isArray(subRes.data)
+      ? (subRes.data.find((r) => r.program_id === activeProgramId) ?? null)
+      : null;
+
+  const subscription: ProgramSubscription | null = rawSubRow
+    ? {
+        programId: String(rawSubRow.program_id ?? activeProgramId),
+        ownerUserId: rawSubRow.owner_user_id ? String(rawSubRow.owner_user_id) : null,
+        stripeCustomerId: rawSubRow.stripe_customer_id ? String(rawSubRow.stripe_customer_id) : null,
+        stripeSubscriptionId: rawSubRow.stripe_subscription_id
+          ? String(rawSubRow.stripe_subscription_id)
+          : null,
+        stripePriceId: rawSubRow.stripe_price_id ? String(rawSubRow.stripe_price_id) : null,
+        planTier: (rawSubRow.plan_tier as BillingPlanTier) ?? 'hs_standard',
+        billingInterval: (rawSubRow.billing_interval as BillingInterval) ?? 'annual',
+        status: (rawSubRow.billing_status as BillingStatus) ?? 'active',
+        athleteLimit:
+          rawSubRow.athlete_limit != null ? Number(rawSubRow.athlete_limit) : null,
+        promoCodeUsed: rawSubRow.promo_code ? String(rawSubRow.promo_code) : null,
+        trialEndsAt: rawSubRow.trial_ends_at ? String(rawSubRow.trial_ends_at) : null,
+        currentPeriodEnd: rawSubRow.current_period_end
+          ? String(rawSubRow.current_period_end)
+          : null,
+        pausedAt: rawSubRow.paused_at ? String(rawSubRow.paused_at) : null,
+        cancelAtPeriodEnd: Boolean(rawSubRow.cancel_at_period_end),
+        updatedAt: String(rawSubRow.updated_at ?? new Date().toISOString()),
+      }
+    : null;
+
   const serverDataset: AppDataset = {
     seasons,
     coaches,
@@ -1648,6 +1688,7 @@ export async function pullCloudDataset(userId: string): Promise<{
     memberProfiles,
     joinRequests,
     teamSettings,
+    subscription,
   };
 
   const pendingQueue = loadSyncQueue();

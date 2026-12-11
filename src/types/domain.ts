@@ -663,4 +663,39 @@ export interface AppDataset {
   memberProfiles?: ProgramMemberProfile[];
   joinRequests?: RosterJoinRequest[];
   teamSettings?: TeamSettings;
+  subscription?: ProgramSubscription | null;
+}
+
+export type BillingPlanTier =
+  | 'hs_standard'
+  | 'hs_program'
+  | 'adult_starter'
+  | 'adult_pro';
+
+export type BillingInterval = 'monthly' | 'seasonal' | 'annual' | 'comped';
+
+export type BillingStatus =
+  | 'trialing'
+  | 'active'
+  | 'grace'
+  | 'paused'
+  | 'expired'
+  | 'comped';
+
+export interface ProgramSubscription {
+  programId: string;
+  ownerUserId: string | null;
+  stripeCustomerId: string | null;
+  stripeSubscriptionId: string | null;
+  stripePriceId: string | null;
+  planTier: BillingPlanTier;
+  billingInterval: BillingInterval;
+  status: BillingStatus;
+  athleteLimit: number | null;
+  promoCodeUsed: string | null;
+  trialEndsAt: string | null;
+  currentPeriodEnd: string | null;
+  pausedAt: string | null;
+  cancelAtPeriodEnd: boolean;
+  updatedAt: string;
 }
