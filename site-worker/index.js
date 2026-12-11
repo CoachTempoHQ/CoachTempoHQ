@@ -432,6 +432,134 @@ const BASE_STYLES = `
     color: var(--navy);
   }
   .legal-card a { color: #1D4ED8; }
+  .pricing-promo {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    background: var(--gold-tint);
+    border: 1px solid rgba(200, 169, 81, 0.45);
+    color: var(--navy);
+    border-radius: 12px;
+    padding: 10px 16px;
+    font-size: 0.9rem;
+    font-weight: 600;
+    margin-top: 14px;
+  }
+  .pricing-promo code {
+    background: var(--navy);
+    color: var(--gold);
+    padding: 3px 9px;
+    border-radius: 6px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    font-size: 0.85rem;
+  }
+  .pricing-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 24px;
+  }
+  @media (max-width: 820px) { .pricing-grid { grid-template-columns: 1fr; } }
+  .pricing-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 26px;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .pricing-card.featured {
+    border-color: var(--gold);
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.09);
+  }
+  .pricing-tier-row {
+    border-top: 1px solid var(--border);
+    padding: 14px 0;
+  }
+  .pricing-tier-row:first-of-type { margin-top: 10px; }
+  .pricing-tier-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .pricing-tier-name {
+    font-weight: 800;
+    color: var(--navy);
+    font-size: 1.02rem;
+  }
+  .pricing-tier-cap {
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--muted);
+  }
+  .pricing-rates {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin-top: 10px;
+  }
+  @media (max-width: 520px) { .pricing-rates { grid-template-columns: 1fr; } }
+  .rate-box {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 11px;
+  }
+  .rate-box.best {
+    background: rgba(200, 169, 81, 0.12);
+    border-color: rgba(200, 169, 81, 0.55);
+  }
+  .rate-label {
+    font-size: 0.72rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+  }
+  .rate-price {
+    font-size: 1.15rem;
+    font-weight: 900;
+    color: var(--navy);
+    margin-top: 2px;
+  }
+  .rate-sub {
+    font-size: 0.76rem;
+    color: var(--secondary);
+    margin-top: 2px;
+  }
+  .pricing-cta {
+    margin-top: 18px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    padding: 12px 18px;
+    border-radius: 10px;
+    background: var(--navy);
+    color: #FFFFFF;
+    font-weight: 700;
+    text-decoration: none;
+    transition: background 0.15s ease;
+  }
+  .pricing-cta:hover { background: var(--navy-soft); }
+  .pricing-notes {
+    margin-top: 20px;
+    padding: 16px 20px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    font-size: 0.9rem;
+    color: var(--secondary);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px 28px;
+    justify-content: space-between;
+  }
 `;
 
 function renderHeader(activePath = '/') {
@@ -451,6 +579,7 @@ function renderHeader(activePath = '/') {
           <a href="/#features">Features</a>
           <a href="/#high-school">High School</a>
           <a href="/#private-coaches">Private Coaches</a>
+          <a href="/#pricing">Pricing</a>
           <a href="/privacy.html"${activePath === '/privacy.html' ? ' aria-current="page"' : ''}>Privacy</a>
           <a href="/terms.html"${activePath === '/terms.html' ? ' aria-current="page"' : ''}>Terms</a>
           <a class="btn-launch" href="${APP_ORIGIN}">Launch App &rarr;</a>
@@ -710,6 +839,157 @@ function renderHomePage() {
                   submit workout logs in seconds.
                 </p>
               </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="pricing" class="section">
+          <div class="container">
+            <div class="section-head">
+              <div class="eyebrow">Head Coach Pricing</div>
+              <h2>Simple Program Pricing — Athletes &amp; Assistants Are Always Free</h2>
+              <p>
+                Only Head Coach accounts subscribe. Seasonal (6-month, 10% off) and Annual (20% off)
+                plans start with a <strong>14-day free trial</strong> for easy school or club
+                reimbursement, and teams can pause off-season anytime.
+              </p>
+              <div class="pricing-promo">
+                <span>Indiana High School Coaches:</span>
+                <span>Enter promo code <code>IHSAA-2027</code> at checkout for $15/mo (Standard) or $25/mo (Program) rates with full seasonal &amp; annual discounts.</span>
+              </div>
+            </div>
+
+            <div class="pricing-grid">
+              <div class="pricing-card featured">
+                <div>
+                  <div class="feature-tag">High School XC &amp; Track</div>
+                  <h3>High School Head Coach</h3>
+                  <p>
+                    Built for full XC and Track programs with event-group training bands, meet entry
+                    matrices, VDOT &amp; sprint paces, and trainer alerts.
+                  </p>
+
+                  <div class="pricing-tier-row">
+                    <div class="pricing-tier-head">
+                      <span class="pricing-tier-name">HS Standard</span>
+                      <span class="pricing-tier-cap">Up to 40 active athletes</span>
+                    </div>
+                    <div class="pricing-rates">
+                      <div class="rate-box">
+                        <div class="rate-label">Monthly</div>
+                        <div class="rate-price">$20<span style="font-size:0.75rem;font-weight:600;">/mo</span></div>
+                        <div class="rate-sub">$15/mo w/ IHSAA-2027</div>
+                      </div>
+                      <div class="rate-box">
+                        <div class="rate-label">Seasonal &bull; 6 mo</div>
+                        <div class="rate-price">$108</div>
+                        <div class="rate-sub">14d trial &bull; $81 w/ code</div>
+                      </div>
+                      <div class="rate-box best">
+                        <div class="rate-label">Annual &bull; 20% off</div>
+                        <div class="rate-price">$192</div>
+                        <div class="rate-sub">14d trial &bull; $144 w/ code</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="pricing-tier-row">
+                    <div class="pricing-tier-head">
+                      <span class="pricing-tier-name">HS Program</span>
+                      <span class="pricing-tier-cap">41+ Unlimited athletes</span>
+                    </div>
+                    <div class="pricing-rates">
+                      <div class="rate-box">
+                        <div class="rate-label">Monthly</div>
+                        <div class="rate-price">$30<span style="font-size:0.75rem;font-weight:600;">/mo</span></div>
+                        <div class="rate-sub">$25/mo w/ IHSAA-2027</div>
+                      </div>
+                      <div class="rate-box">
+                        <div class="rate-label">Seasonal &bull; 6 mo</div>
+                        <div class="rate-price">$162</div>
+                        <div class="rate-sub">14d trial &bull; $135 w/ code</div>
+                      </div>
+                      <div class="rate-box best">
+                        <div class="rate-label">Annual &bull; 20% off</div>
+                        <div class="rate-price">$288</div>
+                        <div class="rate-sub">14d trial &bull; $240 w/ code</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <a class="pricing-cta" href="${APP_ORIGIN}?start=coach">
+                  Start 14-Day Free Trial (High School) &rarr;
+                </a>
+              </div>
+
+              <div class="pricing-card">
+                <div>
+                  <div class="feature-tag">Adult &amp; Private Coaching</div>
+                  <h3>Adult &amp; Club Head Coach</h3>
+                  <p>
+                    Individualized miles-or-minutes training calendars, race buildouts, custom run
+                    categories, and private athlete logs for adult distance coaches.
+                  </p>
+
+                  <div class="pricing-tier-row">
+                    <div class="pricing-tier-head">
+                      <span class="pricing-tier-name">Adult Starter</span>
+                      <span class="pricing-tier-cap">Up to 15 active runners</span>
+                    </div>
+                    <div class="pricing-rates">
+                      <div class="rate-box">
+                        <div class="rate-label">Monthly</div>
+                        <div class="rate-price">$15<span style="font-size:0.75rem;font-weight:600;">/mo</span></div>
+                        <div class="rate-sub">Cancel or pause anytime</div>
+                      </div>
+                      <div class="rate-box">
+                        <div class="rate-label">Seasonal &bull; 6 mo</div>
+                        <div class="rate-price">$81</div>
+                        <div class="rate-sub">10% off &bull; 14-day trial</div>
+                      </div>
+                      <div class="rate-box best">
+                        <div class="rate-label">Annual &bull; 20% off</div>
+                        <div class="rate-price">$144</div>
+                        <div class="rate-sub">Best value &bull; 14-day trial</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="pricing-tier-row">
+                    <div class="pricing-tier-head">
+                      <span class="pricing-tier-name">Adult Pro</span>
+                      <span class="pricing-tier-cap">16+ Unlimited runners</span>
+                    </div>
+                    <div class="pricing-rates">
+                      <div class="rate-box">
+                        <div class="rate-label">Monthly</div>
+                        <div class="rate-price">$25<span style="font-size:0.75rem;font-weight:600;">/mo</span></div>
+                        <div class="rate-sub">Cancel or pause anytime</div>
+                      </div>
+                      <div class="rate-box">
+                        <div class="rate-label">Seasonal &bull; 6 mo</div>
+                        <div class="rate-price">$135</div>
+                        <div class="rate-sub">10% off &bull; 14-day trial</div>
+                      </div>
+                      <div class="rate-box best">
+                        <div class="rate-label">Annual &bull; 20% off</div>
+                        <div class="rate-price">$240</div>
+                        <div class="rate-sub">Best value &bull; 14-day trial</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <a class="pricing-cta" href="${APP_ORIGIN}?start=coach">
+                  Start 14-Day Free Trial (Adult Coach) &rarr;
+                </a>
+              </div>
+            </div>
+
+            <div class="pricing-notes">
+              <span><strong>Off-Season Pause:</strong> Suspend billing between XC and Track while preserving every past log &amp; PR in read-only mode (future plan locked until resumed).</span>
+              <span><strong>$0 Per Athlete &amp; Assistant:</strong> Every runner and assistant staff member joins free.</span>
             </div>
           </div>
         </section>

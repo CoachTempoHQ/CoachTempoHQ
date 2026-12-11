@@ -5,6 +5,7 @@ import {
   Bell,
   CalendarPlus,
   Check,
+  CreditCard,
   Edit3,
   Image as ImageIcon,
   Layers,
@@ -30,6 +31,7 @@ import type {
   DisciplineId,
   MeetEventDefaults,
   MeetType,
+  ProgramSubscription,
   Routine,
   Season,
   TeamSettings,
@@ -93,6 +95,7 @@ import { LATEST_RELEASE } from '../data/releases';
 import { TeamLogo, renderTeamLogoGlyph } from '../components/TeamLogo';
 import { SeasonManagerPanel } from '../components/coach/SeasonManagerPanel';
 import { AdminProgramsPanel } from '../components/coach/AdminProgramsPanel';
+import { BillingSettingsPanel } from '../components/coach/BillingSettingsPanel';
 
 interface SettingsViewProps {
   settings: TeamSettings;
@@ -103,6 +106,12 @@ interface SettingsViewProps {
   canEditTeamSettings: boolean;
   isAdmin?: boolean;
   currentUserId?: string | null;
+  coachName?: string;
+  subscription?: ProgramSubscription | null;
+  isBillingReadOnly?: boolean;
+  initialSubtab?: SettingsSubtab;
+  onBillingUpdated?: () => Promise<void> | void;
+  onBillingNotice?: (message: string) => void;
   userWeatherOverride?: WeatherLocationPreference | null;
   activeWeatherLabel?: string;
   activeWeatherSource?: WeatherTargetSource;
@@ -123,7 +132,7 @@ interface SettingsViewProps {
   userEmail?: string;
 }
 
-type SettingsSubtab = 'account' | 'branding' | 'training' | 'admin';
+export type SettingsSubtab = 'account' | 'branding' | 'training' | 'billing' | 'admin';
 
 const DEFAULT_NEW_BAND_NAMES = [
   'Purple',
@@ -175,6 +184,12 @@ export function SettingsView({
   canEditTeamSettings,
   isAdmin = false,
   currentUserId = null,
+  coachName = 'Head Coach',
+  subscription = null,
+  isBillingReadOnly = false,
+  initialSubtab,
+  onBillingUpdated,
+  onBillingNotice,
   userWeatherOverride = null,
   activeWeatherLabel = '',
   activeWeatherSource = 'none',
@@ -192,8 +207,14 @@ export function SettingsView({
   userEmail = '',
 }: SettingsViewProps) {
   const [settingsTab, setSettingsTab] = useState<SettingsSubtab>(() =>
-    canEditTeamSettings ? 'branding' : 'account'
+    initialSubtab ?? (canEditTeamSettings ? 'branding' : 'account')
   );
+
+  useEffect(() => {
+    if (initialSubtab) {
+      setSettingsTab(initialSubtab);
+    }
+  }, [initialSubtab]);
   const [draft, setDraft] = useState<TeamSettings>(() => cloneSettings(settings));
   const [bandReassignments, setBandReassignments] = useState<Record<string, string>>({});
   const [expandedColorBandId, setExpandedColorBandId] = useState<string | null>(null);
@@ -748,6 +769,7 @@ export function SettingsView({
       ? [
           { id: 'branding' as const, label: 'Program & Branding', icon: Palette },
           { id: 'training' as const, label: 'Training Setup', icon: Layers },
+          { id: 'billing' as const, label: 'Billing & Plan', icon: CreditCard },
         ]
       : []),
     ...(isAdmin ? [{ id: 'admin' as const, label: 'Platform Admin', icon: ShieldCheck }] : []),
@@ -2706,6 +2728,21 @@ export function SettingsView({
           seasons={seasons}
           coachingMode={draft.coachingMode}
           onSaveSeason={onSaveSeason}
+        />
+      )}
+
+      {activeSettingsTab === 'billing' && canEditTeamSettings && (
+        <BillingSettingsPanel
+          programId={settings.programId ?? 'cathedral'}
+          programName={settings.teamName}
+          coachingMode={settings.coachingMode}
+          coachName={coachName}
+          activeAthleteCount={athletes.filter((a) => a.isActive).length}
+          subscription={subscription}
+          isBillingReadOnly={isBillingReadOnly}
+          canManageBilling={canEditTeamSettings}
+          onBillingUpdated={onBillingUpdated}
+          onNotice={onBillingNotice}
         />
       )}
 
