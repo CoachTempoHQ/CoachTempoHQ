@@ -137,6 +137,12 @@ export function AuthView({
   const [domainEligibility, setDomainEligibility] = useState<
     (DomainJoinEligibility & { rpcMissing?: boolean }) | null
   >(null);
+  const [domainCheckError, setDomainCheckError] = useState<string | null>(null);
+  const [joinRequestTeamContext, setJoinRequestTeamContext] = useState<{
+    teamName: string;
+    inviteCode?: string | null;
+    enabledDisciplines?: DisciplineId[];
+  } | null>(null);
   const [joinRequestState, setJoinRequestState] = useState<RosterJoinRequest | null>(null);
   const [showJoinForm, setShowJoinForm] = useState(false);
   const [reqFirstName, setReqFirstName] = useState(() => guessedNames.firstName);
@@ -160,8 +166,9 @@ export function AuthView({
   }, [joinRequestState, guessedNames.firstName, guessedNames.lastName]);
 
   useEffect(() => {
-    if (mode !== 'claim_profile' || !isSupabaseConfigured || !userProfile?.email) return;
+    if (mode !== 'claim_profile' || !isSupabaseConfigured) return;
     let cancelled = false;
+    setDomainCheckError(null);
     void checkDomainJoinEligibilityInCloud()
       .then((res) => {
         if (cancelled) return;
@@ -178,8 +185,11 @@ export function AuthView({
           setReqNotes(res.existingRequest.notes ?? '');
         }
       })
-      .catch(() => {
-        // Non-blocking fallback to standard invite code screen
+      .catch((err) => {
+        if (cancelled) return;
+        setDomainCheckError(
+          extractAuthError(err, 'Unable to check Request to Join eligibility right now.')
+        );
       });
     return () => {
       cancelled = true;
@@ -211,6 +221,7 @@ export function AuthView({
         gender: reqGender,
         disciplines: reqDisciplines,
         notes: reqNotes,
+        inviteCode: joinRequestTeamContext?.inviteCode || inviteCode.trim() || null,
       });
       setJoinRequestState(saved);
       setShowJoinForm(false);
@@ -360,9 +371,10 @@ export function AuthView({
         });
         if (error) throw error;
       } else {
+        const targetAthleteId = invitePreview?.autoLinkAthleteId || effectiveSelectedAthleteId;
         const { error } = await sb.rpc('claim_athlete_profile', {
           p_invite_code: inviteCode.trim(),
-          p_athlete_id: selectedAthleteId || null,
+          p_athlete_id: targetAthleteId || null,
         });
         if (error) throw error;
       }
@@ -378,14 +390,32 @@ export function AuthView({
   const filteredAthletes = previewAthletes.filter((a) =>
     a.displayName.toLowerCase().includes(athleteSearch.toLowerCase().trim())
   );
-  const canRequestToJoinFromInvite = Boolean(
-    invitePreview?.targetRole === 'athlete' &&
+  const effectiveSelectedAthleteId = filteredAthletes.some((a) => a.id === selectedAthleteId)
+    ? selectedAthleteId
+    : '';
+  const canRequestToJoinViaInviteCode = Boolean(
+    invitePreview?.valid &&
+      invitePreview.targetRole === 'athlete' &&
       !invitePreview.autoLinkAthleteId &&
-      domainEligibility?.eligible &&
-      (!domainEligibility.programId ||
-        !invitePreview.programId ||
-        domainEligibility.programId === invitePreview.programId)
+      invitePreview.coachingMode !== 'adult'
   );
+  const canRequestToJoinFromInvite =
+    canRequestToJoinViaInviteCode ||
+    Boolean(
+      invitePreview?.targetRole === 'athlete' &&
+        !invitePreview.autoLinkAthleteId &&
+        domainEligibility?.eligible &&
+        (!domainEligibility.programId ||
+          !invitePreview.programId ||
+          domainEligibility.programId === invitePreview.programId)
+    );
+  const canShowJoinRequestCard = Boolean(
+    domainEligibility?.eligible || joinRequestTeamContext || joinRequestState
+  );
+  const activeJoinTeamName =
+    joinRequestTeamContext?.teamName || domainEligibility?.teamName || 'your team';
+  const activeEnabledDisciplines =
+    joinRequestTeamContext?.enabledDisciplines ?? domainEligibility?.enabledDisciplines;
   const isAdultDemo = teamSettings.coachingMode === 'adult';
   const showInvitedTeamHeader =
     mode === 'claim_profile' &&
@@ -537,15 +567,28 @@ export function AuthView({
 
               {!invitePreview && !previewLegacyMode ? (
                 <div className="space-y-4">
-                  {domainEligibility?.rpcMissing && isCathedralEmail(userProfile?.email) && (
-                    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-3 text-xs text-[var(--text-secondary)]">
-                      Signed in with your <strong>@gocathedral.com</strong> email. Your coach can
-                      link your account using a team invite code below, or once the join-request
-                      database update is applied.
-                    </div>
-                  )}
+                  {(domainEligibility?.rpcMissing || domainCheckError) &&
+                    isCathedralEmail(userProfile?.email) &&
+                    !canShowJoinRequestCard && (
+                      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-3 text-xs text-[var(--text-secondary)]">
+                        {domainCheckError ? (
+                          <>
+                            Signed in with your <strong>@gocathedral.com</strong> email, but
+                            Request to Join couldn&apos;t load yet ({domainCheckError}). Ask your
+                            coach to run the latest Supabase SQL migration or use a team invite
+                            code below.
+                          </>
+                        ) : (
+                          <>
+                            Signed in with your <strong>@gocathedral.com</strong> email. Your coach
+                            can link your account using a team invite code below, or once the
+                            join-request database update is applied.
+                          </>
+                        )}
+                      </div>
+                    )}
 
-                  {domainEligibility?.eligible && (
+                  {canShowJoinRequestCard && (
                     <div className="rounded-2xl border border-[var(--brand-accent)]/50 bg-[var(--gold-soft)]/55 p-4 space-y-3">
                       {joinRequestState?.status === 'pending' && !showJoinForm ? (
                         <>
@@ -556,7 +599,7 @@ export function AuthView({
                                 Request Sent — Pending Coach Approval
                               </h3>
                               <p className="text-xs text-[var(--text-secondary)]">
-                                Coaches for <strong>{domainEligibility.teamName}</strong> have been
+                                Coaches for <strong>{activeJoinTeamName}</strong> have been
                                 alerted to add you to the roster. Once approved, tap below or reload
                                 to enter.
                               </p>
@@ -626,11 +669,20 @@ export function AuthView({
                           <div className="space-y-1">
                             <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-1.5">
                               <UserPlus className="w-4 h-4 text-[var(--brand-accent)]" />
-                              Not on the {domainEligibility.teamName} roster yet?
+                              Not on the {activeJoinTeamName} roster yet?
                             </h3>
                             <p className="text-xs text-[var(--text-secondary)]">
-                              Your verified school email (<strong>{userProfile?.email}</strong>) is
-                              eligible to join. Submit your info and a coach will add you.
+                              {domainEligibility?.eligible ? (
+                                <>
+                                  Your verified school email (<strong>{userProfile?.email}</strong>)
+                                  is eligible to join. Submit your info and a coach will add you.
+                                </>
+                              ) : (
+                                <>
+                                  Enter your details below and coaches for{' '}
+                                  <strong>{activeJoinTeamName}</strong> will add you to the roster.
+                                </>
+                              )}
                             </p>
                           </div>
                           <button
@@ -646,7 +698,7 @@ export function AuthView({
                         <form onSubmit={handleSubmitJoinRequest} className="space-y-3">
                           <div className="flex items-center justify-between gap-2">
                             <h3 className="text-sm font-bold text-[var(--text-primary)]">
-                              Request to Join {domainEligibility.teamName}
+                              Request to Join {activeJoinTeamName}
                             </h3>
                             <button
                               type="button"
@@ -741,8 +793,8 @@ export function AuthView({
                             <div className="flex flex-wrap gap-1.5">
                               {ALL_DISCIPLINES.filter(
                                 (d) =>
-                                  !domainEligibility.enabledDisciplines?.length ||
-                                  domainEligibility.enabledDisciplines.includes(d.id)
+                                  !activeEnabledDisciplines?.length ||
+                                  activeEnabledDisciplines.includes(d.id)
                               ).map((disc) => {
                                 const selected = reqDisciplines.includes(disc.id);
                                 return (
@@ -803,7 +855,7 @@ export function AuthView({
                     </div>
                   )}
 
-                  {domainEligibility?.eligible && (
+                  {canShowJoinRequestCard && (
                     <div className="relative flex items-center py-0.5">
                       <div className="flex-grow border-t border-[var(--border-subtle)]" />
                       <span className="px-2.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
@@ -988,12 +1040,13 @@ export function AuthView({
                           className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm"
                         />
                         {filteredAthletes.length === 0 && athleteSearch.trim() && (
-                          <p className="text-xs text-[var(--text-muted)]">
-                            No roster match for “{athleteSearch.trim()}”.
+                          <p className="text-xs text-[var(--amber)] bg-[var(--amber-soft)] px-3 py-2 rounded-lg font-medium">
+                            No roster match for “{athleteSearch.trim()}” — tap Request to Join
+                            below and your coaches will add you.
                           </p>
                         )}
                         <select
-                          value={selectedAthleteId}
+                          value={effectiveSelectedAthleteId}
                           onChange={(e) => setSelectedAthleteId(e.target.value)}
                           required={!previewLegacyMode}
                           className="w-full px-3 py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm"
@@ -1027,7 +1080,7 @@ export function AuthView({
                       (!previewLegacyMode &&
                         invitePreview?.targetRole === 'athlete' &&
                         !invitePreview.autoLinkAthleteId &&
-                        !selectedAthleteId)
+                        !effectiveSelectedAthleteId)
                     }
                     className="w-full py-2.5 px-4 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] font-semibold text-sm disabled:opacity-60"
                   >
@@ -1045,8 +1098,17 @@ export function AuthView({
                         Don&apos;t see your name on the roster?
                       </p>
                       <p className="text-[11px] text-[var(--text-secondary)]">
-                        Your verified <strong>@gocathedral.com</strong> email lets you request to
-                        join without needing to find your name above.
+                        {domainEligibility?.eligible ? (
+                          <>
+                            Your verified <strong>@gocathedral.com</strong> email lets you request
+                            to join without needing to find your name above.
+                          </>
+                        ) : (
+                          <>
+                            Use your verified school email or team invite code to request coach
+                            approval and get added to the roster.
+                          </>
+                        )}
                       </p>
                       <button
                         type="button"
@@ -1057,6 +1119,12 @@ export function AuthView({
                             if (parts[0]) setReqFirstName(parts[0]);
                             if (parts.length > 1) setReqLastName(parts.slice(1).join(' '));
                           }
+                          setJoinRequestTeamContext({
+                            teamName:
+                              invitePreview?.teamName || domainEligibility?.teamName || 'Cathedral',
+                            inviteCode: inviteCode.trim() || null,
+                            enabledDisciplines: domainEligibility?.enabledDisciplines,
+                          });
                           setInvitePreview(null);
                           setPreviewLegacyMode(false);
                           setErrorMsg(null);

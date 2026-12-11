@@ -127,7 +127,7 @@ BEGIN
     'teamName', COALESCE(v_settings.team_name, 'Cathedral Distance Hub'),
     'teamSubtitle', COALESCE(v_settings.team_subtitle, ''),
     'coachingMode', COALESCE(v_settings.coaching_mode, 'high_school'),
-    'enabledDisciplines', COALESCE(v_settings.enabled_disciplines, ARRAY['distance']::text[]),
+    'enabledDisciplines', COALESCE(v_settings.enabled_disciplines, '["distance"]'::jsonb),
     'existingRequest', CASE
       WHEN v_req.id IS NULL THEN NULL
       ELSE jsonb_build_object(
@@ -375,7 +375,7 @@ BEGIN
       NULL,
       v_vdot,
       true,
-      v_disciplines
+      to_jsonb(v_disciplines)
     );
   END IF;
 
