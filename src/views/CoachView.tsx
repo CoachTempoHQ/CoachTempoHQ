@@ -117,6 +117,7 @@ interface CoachViewProps {
   onEditEvent?: (evt: TeamEvent) => void;
   onUpdateAthlete: (athlete: Athlete) => void;
   onAddAthlete?: (athlete: Athlete) => void;
+  onImportAthletes?: (payload: { created: Athlete[]; updated: Athlete[] }) => void;
   onDeleteAthlete?: (athlete: Athlete) => void;
   onSaveCoach?: (coach: Coach) => void;
   onPromoteAthleteToCoach?: (
@@ -200,6 +201,7 @@ export function CoachView({
   onEditEvent,
   onUpdateAthlete,
   onAddAthlete,
+  onImportAthletes,
   onDeleteAthlete,
   onSaveCoach,
   onPromoteAthleteToCoach,
@@ -621,6 +623,7 @@ export function CoachView({
               isBillingReadOnly={isBillingReadOnly}
               onUpdateAthlete={onUpdateAthlete}
               onAddAthlete={onAddAthlete}
+              onImportAthletes={onImportAthletes}
               onDeleteAthlete={onDeleteAthlete}
               onSaveCoach={onSaveCoach}
               onPromoteAthleteToCoach={onPromoteAthleteToCoach}

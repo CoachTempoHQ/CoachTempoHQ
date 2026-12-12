@@ -1335,6 +1335,65 @@ export default function App() {
     showToast(`Added ${stamped.displayName}`);
   };
 
+  const handleBulkImportAthletes = ({
+    created,
+    updated,
+  }: {
+    created: Athlete[];
+    updated: Athlete[];
+  }) => {
+    if (!guardBillingWritable()) return;
+    if (created.length === 0 && updated.length === 0) return;
+
+    const currentActive = dataset.athletes.filter(
+      (a) => (a.programId ?? activeProgramId) === activeProgramId && a.isActive
+    ).length;
+    const netNewActive = created.filter((a) => a.isActive).length;
+    if (programAthleteLimit != null && currentActive + netNewActive > programAthleteLimit) {
+      showToast(
+        `Active roster limit (${programAthleteLimit}) exceeded. Trim selections or upgrade in Settings → Billing & Plan.`
+      );
+      return;
+    }
+
+    const stampedCreated = created.map((a) =>
+      normalizeAthleteForState({ ...a, programId: a.programId ?? activeProgramId })
+    );
+    const stampedUpdated = updated.map((a) =>
+      normalizeAthleteForState({ ...a, programId: a.programId ?? activeProgramId })
+    );
+    const updatedMap = new Map(stampedUpdated.map((a) => [a.id, a]));
+
+    setDataset((prev) => {
+      const mergedExisting = prev.athletes.map((a) => updatedMap.get(a.id) ?? a);
+      const existingIds = new Set(mergedExisting.map((a) => a.id));
+      const uniqueCreated = stampedCreated.filter((a) => !existingIds.has(a.id));
+      const nextDataset: AppDataset = {
+        ...prev,
+        athletes: [...mergedExisting, ...uniqueCreated],
+      };
+      persistLocalBundle(nextDataset);
+      return nextDataset;
+    });
+
+    if (isSupabaseConfigured && session?.user) {
+      let queue = loadSyncQueue();
+      for (const a of stampedUpdated) {
+        queue = enqueueSyncOp({ type: 'update_athlete', payload: a });
+      }
+      for (const a of stampedCreated) {
+        queue = enqueueSyncOp({ type: 'upsert_athlete', payload: a });
+      }
+      setPendingOpsCount(queue.length);
+      syncAfterQueue();
+    }
+
+    const parts: string[] = [];
+    if (stampedCreated.length > 0) parts.push(`imported ${stampedCreated.length} new`);
+    if (stampedUpdated.length > 0) parts.push(`updated/merged ${stampedUpdated.length}`);
+    showToast(`Roster import: ${parts.join(', ')}`);
+  };
+
   const handleDeleteAthlete = (athlete: Athlete) => {
     if (!guardBillingWritable()) return;
     setDataset((prev) => {
@@ -2670,6 +2729,7 @@ export default function App() {
               onEditEvent={(evt) => setEventModalState({ open: true, event: evt })}
               onUpdateAthlete={handleUpdateAthlete}
               onAddAthlete={handleAddAthlete}
+              onImportAthletes={handleBulkImportAthletes}
               onDeleteAthlete={handleDeleteAthlete}
               onSaveCoach={handleSaveCoach}
               onPromoteAthleteToCoach={handlePromoteAthleteToCoach}
@@ -2934,6 +2994,11 @@ export default function App() {
             vdotEntry={activeVdotEntry}
             trainingBands={teamSettings.trainingBands}
             teamName={teamSettings.teamName}
+            canConnectFoundry={Boolean(
+              isSupabaseConfigured &&
+                session?.user &&
+                (teamSettings.showFoundryLink !== false || isCoach)
+            )}
             onClose={() => setWatchExportTarget(null)}
           />
         </Suspense>

@@ -6,9 +6,12 @@ import {
   CalendarPlus,
   Check,
   CreditCard,
+  Dumbbell,
   Edit3,
+  ExternalLink,
   Image as ImageIcon,
   Layers,
+  Link2,
   LogOut,
   MapPin,
   Moon,
@@ -96,6 +99,13 @@ import { TeamLogo, renderTeamLogoGlyph } from '../components/TeamLogo';
 import { SeasonManagerPanel } from '../components/coach/SeasonManagerPanel';
 import { AdminProgramsPanel } from '../components/coach/AdminProgramsPanel';
 import { BillingSettingsPanel } from '../components/coach/BillingSettingsPanel';
+import {
+  DEFAULT_FOUNDRY_STATUS,
+  disconnectFoundryLink,
+  fetchFoundryLinkStatus,
+  mintFoundryConnectUrl,
+  type FoundryLinkStatus,
+} from '../lib/foundryClient';
 
 interface SettingsViewProps {
   settings: TeamSettings;
@@ -243,7 +253,24 @@ export function SettingsView({
   const [myWeatherQuery, setMyWeatherQuery] = useState('');
   const [myWeatherBusy, setMyWeatherBusy] = useState(false);
   const [myWeatherError, setMyWeatherError] = useState<string | null>(null);
+  const [foundryStatus, setFoundryStatus] = useState<FoundryLinkStatus>(DEFAULT_FOUNDRY_STATUS);
+  const [foundryBusy, setFoundryBusy] = useState(false);
+  const [foundryError, setFoundryError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!isSignedIn) {
+      setFoundryStatus(DEFAULT_FOUNDRY_STATUS);
+      return;
+    }
+    let cancelled = false;
+    void fetchFoundryLinkStatus().then((st) => {
+      if (!cancelled) setFoundryStatus(st);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isSignedIn]);
 
   useEffect(() => {
     setDraft(cloneSettings(settings));
@@ -1157,6 +1184,112 @@ export function SettingsView({
         </section>
       )}
 
+      {/* Foundry Lift Interop + 50% Runner Discount (available when enabled by coach or for coaches) */}
+      {(settings.showFoundryLink !== false || canEditTeamSettings) && (
+        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="flex items-start gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-accent)] flex items-center justify-center shrink-0">
+                <Dumbbell className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-sm font-bold">Foundry Lift Calendar Sync</h3>
+                  <span className="px-2 py-0.5 rounded-full bg-[var(--emerald-soft)] text-[var(--emerald)] text-[10px] font-bold">
+                    50% Off TempoHQ Runners
+                  </span>
+                </div>
+                <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                  Send your upcoming TempoHQ runs straight to your Foundry Lift calendar with baked VDOT paces, plus unlock 50% off Foundry App Unlock &amp; Sync Pass forever.
+                </p>
+              </div>
+            </div>
+            {foundryStatus.connected && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--emerald-soft)] text-[var(--emerald)] text-[11px] font-bold">
+                <Check className="w-3 h-3" />
+                Connected
+              </span>
+            )}
+          </div>
+
+          {!isSignedIn ? (
+            <p className="text-xs text-[var(--text-muted)]">
+              Sign in with your TempoHQ account above to connect Foundry Lift.
+            </p>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <span className="text-[11px] text-[var(--text-muted)]">
+                {foundryStatus.connected && foundryStatus.lastSyncedAt
+                  ? `Last synced ${new Date(foundryStatus.lastSyncedAt).toLocaleString()}`
+                  : foundryStatus.connected
+                    ? 'Linked — Foundry automatically pulls your next 4 weeks of runs.'
+                    : 'One-click handoff links your account and syncs your next 4 weeks.'}
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={foundryBusy}
+                  onClick={async () => {
+                    setFoundryBusy(true);
+                    setFoundryError(null);
+                    const popup = window.open('about:blank', '_blank');
+                    try {
+                      const { connectUrl } = await mintFoundryConnectUrl();
+                      if (popup && !popup.closed) {
+                        popup.location.href = connectUrl;
+                      } else {
+                        window.location.assign(connectUrl);
+                      }
+                    } catch (err) {
+                      if (popup && !popup.closed) popup.close();
+                      setFoundryError(
+                        err instanceof Error ? err.message : 'Unable to start Foundry connection.'
+                      );
+                    } finally {
+                      setFoundryBusy(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold disabled:opacity-50"
+                >
+                  <Link2 className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                  {foundryBusy
+                    ? 'Connecting...'
+                    : foundryStatus.connected
+                      ? 'Open Foundry / Re-link'
+                      : 'Connect to Foundry (50% Off)'}
+                  <ExternalLink className="w-3 h-3 opacity-80" />
+                </button>
+                {foundryStatus.connected && (
+                  <button
+                    type="button"
+                    disabled={foundryBusy}
+                    onClick={async () => {
+                      setFoundryBusy(true);
+                      setFoundryError(null);
+                      try {
+                        const next = await disconnectFoundryLink();
+                        setFoundryStatus(next);
+                      } catch (err) {
+                        setFoundryError(
+                          err instanceof Error ? err.message : 'Failed to disconnect Foundry.'
+                        );
+                      } finally {
+                        setFoundryBusy(false);
+                      }
+                    }}
+                    className="px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold hover:border-[var(--rose)]"
+                  >
+                    Disconnect
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {foundryError && <p className="text-xs text-[var(--rose)]">{foundryError}</p>}
+        </section>
+      )}
+
       {/* App Version, What's New & Account */}
       <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -1549,6 +1682,30 @@ export function SettingsView({
                 );
               })}
             </div>
+          </div>
+        </section>
+
+        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold uppercase tracking-wide text-[var(--text-secondary)]">
+                Foundry Lift Athlete Sync Link
+              </h3>
+              <p className="text-xs text-[var(--text-muted)]">
+                Allow athletes on your roster to see the one-click &ldquo;Connect to Foundry (50% Off)&rdquo; calendar sync button in their Settings and Watch Export modal.
+              </p>
+            </div>
+            <label className="inline-flex items-center gap-2 text-xs font-bold cursor-pointer shrink-0">
+              <input
+                type="checkbox"
+                checked={draft.showFoundryLink !== false}
+                onChange={(e) =>
+                  setDraft((prev) => ({ ...prev, showFoundryLink: e.target.checked }))
+                }
+                className="rounded"
+              />
+              <span>{draft.showFoundryLink !== false ? 'Visible to Athletes' : 'Hidden from Athletes'}</span>
+            </label>
           </div>
         </section>
 
