@@ -119,6 +119,7 @@ input[type="number"] {
 @media print {
   .print-hide,
   header,
+  aside,
   nav {
     display: none !important;
   }

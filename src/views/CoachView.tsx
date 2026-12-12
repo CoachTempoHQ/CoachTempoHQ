@@ -318,12 +318,16 @@ export function CoachView({
     { id: 'compete', label: 'Compete', icon: Trophy },
   ];
 
+  const sectionToggleClass =
+    'print-hide inline-flex flex-wrap items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-1';
+
   const renderSectionToggle = <T extends string>(
     value: T,
     onChange: (next: T) => void,
-    items: { id: T; label: string; icon: typeof ShieldAlert; badge?: number }[]
+    items: { id: T; label: string; icon: typeof ShieldAlert; badge?: number }[],
+    className = 'lg:hidden'
   ) => (
-    <div className="print-hide inline-flex flex-wrap items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-1">
+    <div className={`${sectionToggleClass} ${className}`.trim()}>
       {items.map((item) => {
         const Icon = item.icon;
         const active = value === item.id;
@@ -356,10 +360,104 @@ export function CoachView({
     Boolean(coachScopeControl) &&
     (enabledDisciplines.length > 1 || enabledDisciplines.some((d) => d !== 'distance'));
 
+  const showHomeToggle = Boolean(onSaveAnnouncement && onDeleteAnnouncement);
+  const homeToggleItems: { id: 'feed' | 'announcements'; label: string; icon: typeof ShieldAlert; badge?: number }[] = [
+    {
+      id: 'feed',
+      label: 'Overview',
+      icon: LayoutDashboard,
+      badge: unackedInjuries.length > 0 ? unackedInjuries.length : undefined,
+    },
+    {
+      id: 'announcements',
+      label: 'Announcements',
+      icon: Megaphone,
+      badge: pinnedAnnouncementsCount > 0 ? pinnedAnnouncementsCount : undefined,
+    },
+  ];
+  const planToggleItems: { id: 'planner' | 'monthly' | 'splits'; label: string; icon: typeof ShieldAlert }[] = [
+    { id: 'planner', label: 'Weekly', icon: CalendarRange },
+    { id: 'monthly', label: 'Monthly', icon: CalendarDays },
+    { id: 'splits', label: 'Trackside Splits', icon: BarChart3 },
+  ];
+  const teamToggleItems: { id: 'roster' | 'accountability'; label: string; icon: typeof ShieldAlert; badge?: number }[] = [
+    {
+      id: 'roster',
+      label: 'Roster & Staff',
+      badge: pendingJoinRequests.length > 0 ? pendingJoinRequests.length : undefined,
+      icon: KeyRound,
+    },
+    { id: 'accountability', label: '7-Day Accountability', icon: Users },
+  ];
+  const showCompeteToggle = Boolean(
+    onSaveRsvp && onOpenNewEvent && onEditEvent && (allAthletes?.length || athletes.length > 0 || currentAthlete)
+  );
+  const competeToggleItems: { id: 'registration' | 'meets' | 'results'; label: string; icon: typeof ShieldAlert }[] =
+    isAdultMode
+      ? [
+          { id: 'meets', label: 'Goal Races', icon: Flag },
+          { id: 'results', label: 'Results & Import', icon: Trophy },
+        ]
+      : [
+          { id: 'registration', label: 'Meet Registration', icon: ClipboardCheck },
+          { id: 'meets', label: 'Meets & Relays', icon: Flag },
+          { id: 'results', label: 'Results & Import', icon: Trophy },
+        ];
+
+  const desktopHeaderMeta: Record<CoachSubtab, { title: string; subtitle: string }> = {
+    home: {
+      title: isAdultMode ? 'Coaching Hub' : 'Coaching Command',
+      subtitle: isAdultMode
+        ? 'Daily check-ins, pain flags, runner messages, and upcoming goal races.'
+        : 'Week snapshot, soreness & injury alerts, team check-ins, and announcements.',
+    },
+    plan: {
+      title: isAdultMode ? 'Training Plans' : 'Workout & Season Planner',
+      subtitle: isAdultMode
+        ? 'Build 1-on-1 weekly plans, inspect monthly load, and review workout splits.'
+        : 'Program weekly band grids, inspect the monthly calendar, and pull trackside pace splits.',
+    },
+    team: {
+      title: 'Team & Accountability',
+      subtitle: isAdultMode
+        ? 'Manage runner profiles, cohorts, invite links, and weekly training consistency.'
+        : 'Manage your roster, Final Forms imports, join requests, staff access, and 7-day check-ins.',
+    },
+    compete: {
+      title: isAdultMode ? 'Goal Races & Results' : 'Meets & Results',
+      subtitle: isAdultMode
+        ? 'Track upcoming client goal races and official finish marks.'
+        : 'Coordinate meet entries, relays, race results, and live VDOT updates.',
+    },
+  };
+
   return (
-    <div className="space-y-4">
-      {/* Coach Sub-navigation + Compact Inline Discipline Scope */}
-      <div className="print-hide rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2 flex flex-wrap items-center justify-between gap-2">
+    <div className="space-y-4 lg:space-y-5">
+      {/* Desktop Workspace Header */}
+      <div className="hidden lg:flex items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-4 print-hide">
+        <div className="min-w-0">
+          <h2 className="text-2xl font-extrabold tracking-tight text-[var(--text-primary)]">
+            {desktopHeaderMeta[subtab].title}
+          </h2>
+          <p className="text-sm text-[var(--text-secondary)] mt-0.5">
+            {desktopHeaderMeta[subtab].subtitle}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {subtab === 'home' && showHomeToggle &&
+            renderSectionToggle(homeSection, setHomeSection, homeToggleItems, '')}
+          {subtab === 'plan' &&
+            renderSectionToggle(planSection, setPlanSection, planToggleItems, '')}
+          {subtab === 'team' &&
+            renderSectionToggle(teamSection, setTeamSection, teamToggleItems, '')}
+          {subtab === 'compete' && showCompeteToggle &&
+            renderSectionToggle(competeSection, setCompeteSection, competeToggleItems, '')}
+        </div>
+      </div>
+
+      {/* Mobile / Tablet Coach Sub-navigation + Compact Inline Discipline Scope */}
+      <div className="print-hide lg:hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0 flex-1">
           {tabs.map((t) => {
             const Icon = t.icon;
@@ -421,20 +519,7 @@ export function CoachView({
       {/* Pillar 1: Home (Overview Snapshot Dashboard + Announcements Manager) */}
       {subtab === 'home' && (
         <div className="space-y-4">
-          {onSaveAnnouncement && onDeleteAnnouncement && renderSectionToggle(homeSection, setHomeSection, [
-            {
-              id: 'feed',
-              label: 'Overview',
-              icon: LayoutDashboard,
-              badge: unackedInjuries.length > 0 ? unackedInjuries.length : undefined,
-            },
-            {
-              id: 'announcements',
-              label: 'Announcements',
-              icon: Megaphone,
-              badge: pinnedAnnouncementsCount > 0 ? pinnedAnnouncementsCount : undefined,
-            },
-          ])}
+          {showHomeToggle && renderSectionToggle(homeSection, setHomeSection, homeToggleItems)}
 
           {homeSection === 'announcements' && onSaveAnnouncement && onDeleteAnnouncement ? (
             <AnnouncementsManagerPanel
@@ -507,11 +592,7 @@ export function CoachView({
       {/* Pillar 2: Plan (Weekly Planner + Monthly Calendar + Trackside Splits) */}
       {subtab === 'plan' && (
         <div className="space-y-4">
-          {renderSectionToggle(planSection, setPlanSection, [
-            { id: 'planner', label: 'Weekly', icon: CalendarRange },
-            { id: 'monthly', label: 'Monthly', icon: CalendarDays },
-            { id: 'splits', label: 'Trackside Splits', icon: BarChart3 },
-          ])}
+          {renderSectionToggle(planSection, setPlanSection, planToggleItems)}
 
           {planSection === 'planner' ? (
             isAdultMode ? (
@@ -594,15 +675,7 @@ export function CoachView({
       {/* Pillar 3: Team (Roster & Staff + 7-Day Accountability) */}
       {subtab === 'team' && (
         <div className="space-y-4">
-          {renderSectionToggle(teamSection, setTeamSection, [
-            {
-              id: 'roster',
-              label: 'Roster & Staff',
-              badge: pendingJoinRequests.length > 0 ? pendingJoinRequests.length : undefined,
-              icon: KeyRound,
-            },
-            { id: 'accountability', label: '7-Day Accountability', icon: Users },
-          ])}
+          {renderSectionToggle(teamSection, setTeamSection, teamToggleItems)}
 
           {teamSection === 'roster' ? (
             <RosterManagerPanel
@@ -648,21 +721,8 @@ export function CoachView({
       {/* Pillar 4: Compete (Meet Registration + Meets & Relays / Goal Races + Results & Import) */}
       {subtab === 'compete' && (
         <div className="space-y-4">
-          {onSaveRsvp && onOpenNewEvent && onEditEvent && (allAthletes?.length || athletes.length > 0 || currentAthlete) &&
-            renderSectionToggle(
-              competeSection,
-              setCompeteSection,
-              isAdultMode
-                ? [
-                    { id: 'meets', label: 'Goal Races', icon: Flag },
-                    { id: 'results', label: 'Results & Import', icon: Trophy },
-                  ]
-                : [
-                    { id: 'registration', label: 'Meet Registration', icon: ClipboardCheck },
-                    { id: 'meets', label: 'Meets & Relays', icon: Flag },
-                    { id: 'results', label: 'Results & Import', icon: Trophy },
-                  ]
-            )}
+          {showCompeteToggle &&
+            renderSectionToggle(competeSection, setCompeteSection, competeToggleItems)}
 
           {!isAdultMode && competeSection === 'registration' && onSaveRsvp ? (
             <MeetRegistrationSheet

@@ -374,7 +374,7 @@ export function CoachHomeDashboard({
   return (
     <div className="space-y-4">
       {/* 1. Command Header & At-a-Glance KPI Snapshot */}
-      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-4">
+      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 lg:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="flex flex-wrap items-center gap-2">
@@ -856,7 +856,7 @@ export function CoachHomeDashboard({
                 <span>Client Roster Pulse ({adultSnapshot.clients.length})</span>
                 <span>Current Week Volume &amp; Attention Queue</span>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-[260px] overflow-y-auto pr-0.5">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-[260px] lg:max-h-[360px] overflow-y-auto pr-0.5">
                 {adultSnapshot.clients.map((row) => {
                   const pill = getBandPillProps(row.athlete.trainingGroup, trainingBands);
                   return (
@@ -1141,7 +1141,7 @@ export function CoachHomeDashboard({
                   All clear — zero unacknowledged soreness or injury alerts.
                 </p>
               ) : (
-                <div className="space-y-2 max-h-[300px] overflow-y-auto pr-0.5">
+                <div className="space-y-2 max-h-[300px] lg:max-h-[440px] overflow-y-auto pr-0.5">
                   {alerts.unackedInjuries.map((item) => {
                     const ath = athleteMap.get(item.athleteId);
                     const pill = getBandPillProps(item.trainingGroup, trainingBands);
@@ -1191,7 +1191,7 @@ export function CoachHomeDashboard({
               )}
             </div>
           ) : (
-            <div className="space-y-2 max-h-[320px] overflow-y-auto pr-0.5">
+            <div className="space-y-2 max-h-[320px] lg:max-h-[440px] overflow-y-auto pr-0.5">
               {alerts.unrepliedMessages.length === 0 ? (
                 <p className="text-xs text-[var(--text-muted)] bg-[var(--bg-input)] px-3 py-3 rounded-xl">
                   No unanswered {isAdultMode ? 'runner notes' : 'athlete messages'} from the last 7 days.
@@ -1406,7 +1406,7 @@ export function CoachHomeDashboard({
                     )}
                   </div>
                 ) : (
-                  <div className="space-y-2 max-h-[320px] overflow-y-auto pr-0.5">
+                  <div className="space-y-2 max-h-[320px] lg:max-h-[440px] overflow-y-auto pr-0.5">
                     {publishedAnnouncements.map((ann) => {
                       const stats = computeAnnouncementReceiptStats(ann.id, announcementReads);
                       const audienceLabel =

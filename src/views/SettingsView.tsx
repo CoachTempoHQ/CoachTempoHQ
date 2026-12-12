@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   ArrowDown,
   ArrowUp,
   Bell,
+  Calendar,
   CalendarPlus,
   Check,
   CreditCard,
@@ -11,7 +13,9 @@ import {
   ExternalLink,
   Image as ImageIcon,
   Layers,
+  LayoutGrid,
   Link2,
+  ListChecks,
   LogOut,
   MapPin,
   Moon,
@@ -100,6 +104,13 @@ import { SeasonManagerPanel } from '../components/coach/SeasonManagerPanel';
 import { AdminProgramsPanel } from '../components/coach/AdminProgramsPanel';
 import { BillingSettingsPanel } from '../components/coach/BillingSettingsPanel';
 import {
+  computeDirtySettingsSections,
+  mapSubtabToDesktopSection,
+  resolveVisibleDesktopSection,
+  type DesktopSettingsSectionId,
+  type SettingsSubtab,
+} from '../lib/settingsNav';
+import {
   DEFAULT_FOUNDRY_STATUS,
   disconnectFoundryLink,
   fetchFoundryLinkStatus,
@@ -120,6 +131,8 @@ interface SettingsViewProps {
   subscription?: ProgramSubscription | null;
   isBillingReadOnly?: boolean;
   initialSubtab?: SettingsSubtab;
+  navNonce?: number;
+  onActiveAreaChange?: (area: 'settings' | 'billing' | 'admin') => void;
   onBillingUpdated?: () => Promise<void> | void;
   onBillingNotice?: (message: string) => void;
   userWeatherOverride?: WeatherLocationPreference | null;
@@ -142,7 +155,7 @@ interface SettingsViewProps {
   userEmail?: string;
 }
 
-export type SettingsSubtab = 'account' | 'branding' | 'training' | 'billing' | 'admin';
+export type { SettingsSubtab };
 
 const DEFAULT_NEW_BAND_NAMES = [
   'Purple',
@@ -198,6 +211,8 @@ export function SettingsView({
   subscription = null,
   isBillingReadOnly = false,
   initialSubtab,
+  navNonce = 0,
+  onActiveAreaChange,
   onBillingUpdated,
   onBillingNotice,
   userWeatherOverride = null,
@@ -219,12 +234,19 @@ export function SettingsView({
   const [settingsTab, setSettingsTab] = useState<SettingsSubtab>(() =>
     initialSubtab ?? (canEditTeamSettings ? 'branding' : 'account')
   );
+  const [desktopSection, setDesktopSection] = useState<DesktopSettingsSectionId>(() =>
+    mapSubtabToDesktopSection(
+      initialSubtab ?? (canEditTeamSettings ? 'branding' : 'account'),
+      canEditTeamSettings
+    )
+  );
 
   useEffect(() => {
     if (initialSubtab) {
       setSettingsTab(initialSubtab);
+      setDesktopSection(mapSubtabToDesktopSection(initialSubtab, canEditTeamSettings));
     }
-  }, [initialSubtab]);
+  }, [initialSubtab, navNonce, canEditTeamSettings]);
   const [draft, setDraft] = useState<TeamSettings>(() => cloneSettings(settings));
   const [bandReassignments, setBandReassignments] = useState<Record<string, string>>({});
   const [expandedColorBandId, setExpandedColorBandId] = useState<string | null>(null);
@@ -287,6 +309,11 @@ export function SettingsView({
     setWeatherError(null);
   }, [settings]);
 
+  const dirtySections = useMemo(
+    () => computeDirtySettingsSections(draft, settings, bandReassignments),
+    [draft, settings, bandReassignments]
+  );
+
   const isDirty = useMemo(() => {
     return (
       JSON.stringify(sanitizeTeamSettings(draft)) !==
@@ -294,6 +321,23 @@ export function SettingsView({
       Object.keys(bandReassignments).length > 0
     );
   }, [draft, settings, bandReassignments]);
+
+  const effectiveDesktopSection = resolveVisibleDesktopSection(desktopSection, {
+    canEditTeamSettings,
+    isAdmin,
+    coachingMode: draft.coachingMode,
+    hasSeasonManager: Boolean(onSaveSeason),
+  });
+
+  useEffect(() => {
+    onActiveAreaChange?.(
+      effectiveDesktopSection === 'billing'
+        ? 'billing'
+        : effectiveDesktopSection === 'admin'
+          ? 'admin'
+          : 'settings'
+    );
+  }, [effectiveDesktopSection, onActiveAreaChange]);
 
   // Compute effective athlete counts mapped through pending band reassignments
   const athleteCountsByBand = useMemo(() => {
@@ -805,37 +849,264 @@ export function SettingsView({
     ? settingsTab
     : visibleTabs[0].id;
 
-  return (
-    <div className={`space-y-4 ${canEditTeamSettings && isDirty ? 'pb-16' : ''}`}>
-      {/* Page Title & Action Bar */}
-      <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <div
-            className="h-9 w-9 rounded-xl flex items-center justify-center bg-[var(--brand-accent-soft)] border border-[var(--brand-accent)]"
-          >
-            <SettingsIcon className="w-5 h-5 text-[var(--brand-accent)]" />
+  const sectionVisibilityClass = (
+    mobileTabMatch: boolean,
+    desktopId: Exclude<DesktopSettingsSectionId, 'all'>
+  ): string => {
+    const mobileClass = mobileTabMatch ? 'block' : 'hidden';
+    const desktopClass =
+      effectiveDesktopSection === 'all' || effectiveDesktopSection === desktopId
+        ? 'lg:block'
+        : 'lg:hidden';
+    return `${mobileClass} ${desktopClass}`;
+  };
+
+  const desktopNavGroups: Array<{
+    group: string;
+    items: Array<{
+      id: Exclude<DesktopSettingsSectionId, 'all'>;
+      label: string;
+      icon: typeof SlidersHorizontal;
+      dirty?: boolean;
+    }>;
+  }> = canEditTeamSettings
+    ? [
+        {
+          group: 'Program',
+          items: [
+            {
+              id: 'identity',
+              label: 'Identity & Branding',
+              icon: Palette,
+              dirty: dirtySections.identity,
+            },
+            ...(onSaveSeason
+              ? [{ id: 'seasons' as const, label: 'Seasons & Calendar', icon: Calendar }]
+              : []),
+            {
+              id: 'logistics',
+              label: 'Weather & Practice',
+              icon: MapPin,
+              dirty: dirtySections.logistics,
+            },
+          ],
+        },
+        {
+          group: 'Training',
+          items: [
+            {
+              id: 'bands',
+              label: draft.coachingMode === 'adult' ? 'Client Cohorts' : 'Training Bands',
+              icon: Layers,
+              dirty: dirtySections.bands,
+            },
+            ...(draft.coachingMode !== 'adult'
+              ? [
+                  {
+                    id: 'disciplines' as const,
+                    label: 'Disciplines & Meets',
+                    icon: CalendarPlus,
+                    dirty: dirtySections.disciplines,
+                  },
+                ]
+              : []),
+            {
+              id: 'workouts',
+              label: 'Workout Types',
+              icon: ListChecks,
+              dirty: dirtySections.workouts,
+            },
+            ...(draft.coachingMode !== 'adult'
+              ? [
+                  {
+                    id: 'routines' as const,
+                    label: 'Warmup & Routines',
+                    icon: Activity,
+                    dirty: dirtySections.routines,
+                  },
+                ]
+              : []),
+            {
+              id: 'integrations',
+              label: 'Integrations',
+              icon: Link2,
+              dirty: dirtySections.integrations,
+            },
+          ],
+        },
+        {
+          group: 'Personal',
+          items: [{ id: 'account', label: 'My App & Account', icon: SlidersHorizontal }],
+        },
+        {
+          group: 'Workspace',
+          items: [
+            { id: 'billing', label: 'Billing & Plan', icon: CreditCard },
+            ...(isAdmin
+              ? [{ id: 'admin' as const, label: 'Platform Admin', icon: ShieldCheck }]
+              : []),
+          ],
+        },
+      ]
+    : [];
+
+  const foundryConnectCard = (settings.showFoundryLink !== false || canEditTeamSettings) && (
+    <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 lg:p-6 space-y-3">
+      <div className="flex flex-wrap items-start justify-between gap-2 lg:pb-3.5 lg:border-b lg:border-[var(--border-subtle)]">
+        <div className="flex items-start gap-2.5">
+          <div className="w-8 h-8 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-accent)] flex items-center justify-center shrink-0">
+            <Dumbbell className="w-4 h-4" />
           </div>
           <div>
-            <h2 className="text-base font-bold">
-              {canEditTeamSettings ? 'Team & App Settings' : 'My App Settings'}
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm lg:text-base font-bold">Foundry Lift Calendar Sync</h3>
+              <span className="px-2 py-0.5 rounded-full bg-[var(--emerald-soft)] text-[var(--emerald)] text-[10px] font-bold">
+                50% Off TempoHQ Runners
+              </span>
+            </div>
+            <p className="text-xs text-[var(--text-muted)] mt-0.5">
+              Send your upcoming TempoHQ runs straight to your Foundry Lift calendar with baked VDOT paces, plus unlock 50% off Foundry App Unlock &amp; Sync Pass forever.
+            </p>
+          </div>
+        </div>
+        {foundryStatus.connected && (
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--emerald-soft)] text-[var(--emerald)] text-[11px] font-bold">
+            <Check className="w-3 h-3" />
+            Connected
+          </span>
+        )}
+      </div>
+
+      {!isSignedIn ? (
+        <p className="text-xs text-[var(--text-muted)]">
+          Sign in with your TempoHQ account above to connect Foundry Lift.
+        </p>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <span className="text-[11px] text-[var(--text-muted)]">
+            {foundryStatus.connected && foundryStatus.lastSyncedAt
+              ? `Last synced ${new Date(foundryStatus.lastSyncedAt).toLocaleString()}`
+              : foundryStatus.connected
+                ? 'Linked — Foundry automatically pulls your next 4 weeks of runs.'
+                : 'One-click handoff links your account and syncs your next 4 weeks.'}
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={foundryBusy}
+              onClick={async () => {
+                setFoundryBusy(true);
+                setFoundryError(null);
+                const popup = window.open('about:blank', '_blank');
+                try {
+                  const { connectUrl } = await mintFoundryConnectUrl();
+                  if (popup && !popup.closed) {
+                    popup.location.href = connectUrl;
+                  } else {
+                    window.location.assign(connectUrl);
+                  }
+                } catch (err) {
+                  if (popup && !popup.closed) popup.close();
+                  setFoundryError(
+                    err instanceof Error ? err.message : 'Unable to start Foundry connection.'
+                  );
+                } finally {
+                  setFoundryBusy(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold disabled:opacity-50"
+            >
+              <Link2 className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+              {foundryBusy
+                ? 'Connecting...'
+                : foundryStatus.connected
+                  ? 'Open Foundry / Re-link'
+                  : 'Connect to Foundry (50% Off)'}
+              <ExternalLink className="w-3 h-3 opacity-80" />
+            </button>
+            {foundryStatus.connected && (
+              <button
+                type="button"
+                disabled={foundryBusy}
+                onClick={async () => {
+                  setFoundryBusy(true);
+                  setFoundryError(null);
+                  try {
+                    const next = await disconnectFoundryLink();
+                    setFoundryStatus(next);
+                  } catch (err) {
+                    setFoundryError(
+                      err instanceof Error ? err.message : 'Failed to disconnect Foundry.'
+                    );
+                  } finally {
+                    setFoundryBusy(false);
+                  }
+                }}
+                className="px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold hover:border-[var(--rose)]"
+              >
+                Disconnect
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {foundryError && <p className="text-xs text-[var(--rose)]">{foundryError}</p>}
+    </section>
+  );
+
+  return (
+    <div className={`space-y-4 lg:space-y-6 ${canEditTeamSettings && isDirty ? 'pb-16' : ''}`}>
+      {/* Page Title & Action Bar */}
+      <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 lg:rounded-none lg:border-0 lg:border-b lg:bg-transparent lg:px-0 lg:pt-0 lg:pb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="lg:hidden h-9 w-9 rounded-xl flex items-center justify-center bg-[var(--brand-accent-soft)] border border-[var(--brand-accent)] shrink-0">
+            <SettingsIcon className="w-5 h-5 text-[var(--brand-accent)]" />
+          </div>
+          <div className="min-w-0">
+            <h2 className="text-base lg:text-2xl font-extrabold tracking-tight">
+              {canEditTeamSettings ? 'Settings & Program Setup' : 'My App Settings'}
             </h2>
-            <p className="text-xs text-[var(--text-muted)]">
+            <p className="text-xs lg:text-sm text-[var(--text-muted)]">
               {canEditTeamSettings
-                ? 'Customize branding, disciplines, workouts, routines, and personal preferences.'
-                : 'Appearance, notifications, forecast location, and account controls.'}{' '}
-              <span className="font-medium">
+                ? 'Customize branding, training bands, workout formats, routines, integrations, and billing.'
+                : 'Appearance, notifications, forecast location, watch sync, and account controls.'}{' '}
+              <span className="font-medium lg:hidden">
                 Powered by {PLATFORM_NAME} &bull; v{LATEST_RELEASE.version}
               </span>
             </p>
           </div>
         </div>
 
-        {canEditTeamSettings && (activeSettingsTab === 'branding' || activeSettingsTab === 'training') && (
+        {canEditTeamSettings && (
           <div className="flex flex-wrap items-center gap-2">
+            {isDirty && (
+              <span className="hidden lg:inline-flex items-center px-2.5 py-1 rounded-full bg-[var(--amber-soft)] text-[var(--amber)] text-[11px] font-bold">
+                Unsaved changes
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() =>
+                setDesktopSection((cur) =>
+                  cur === 'all'
+                    ? mapSubtabToDesktopSection(activeSettingsTab, canEditTeamSettings)
+                    : 'all'
+                )
+              }
+              className="hidden lg:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[var(--brand-accent)] text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition"
+            >
+              <LayoutGrid className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+              {effectiveDesktopSection === 'all' ? 'Focused View' : 'Show All Sections'}
+            </button>
             <button
               type="button"
               onClick={handleResetDefaults}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-semibold transition"
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-semibold transition ${
+                activeSettingsTab === 'branding' || activeSettingsTab === 'training'
+                  ? ''
+                  : 'hidden lg:inline-flex'
+              }`}
             >
               <RotateCcw className="w-3.5 h-3.5" />
               Reset Defaults
@@ -845,7 +1116,11 @@ export function SettingsView({
               type="button"
               onClick={handleSave}
               disabled={!isDirty}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold shadow-xs hover:opacity-95 disabled:opacity-45 transition"
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold shadow-xs hover:opacity-95 disabled:opacity-45 transition ${
+                activeSettingsTab === 'branding' || activeSettingsTab === 'training'
+                  ? ''
+                  : 'hidden lg:inline-flex'
+              }`}
             >
               <Save className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
               {isDirty ? 'Save Settings' : 'Saved'}
@@ -854,9 +1129,9 @@ export function SettingsView({
         )}
       </div>
 
-      {/* Settings Sub-Navigation */}
+      {/* Mobile-Only Settings Sub-Navigation */}
       {visibleTabs.length > 1 && (
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+        <div className="lg:hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
           {visibleTabs.map((tab) => {
             const Icon = tab.icon;
             const active = activeSettingsTab === tab.id;
@@ -864,7 +1139,10 @@ export function SettingsView({
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setSettingsTab(tab.id)}
+                onClick={() => {
+                  setSettingsTab(tab.id);
+                  setDesktopSection(mapSubtabToDesktopSection(tab.id, canEditTeamSettings));
+                }}
                 className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition ${
                   active
                     ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] shadow-xs'
@@ -879,10 +1157,79 @@ export function SettingsView({
         </div>
       )}
 
-      {activeSettingsTab === 'branding' && canEditTeamSettings && (
-      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="text-xs font-bold uppercase tracking-wide text-[var(--text-muted)]">
+      <div
+        className={
+          canEditTeamSettings
+            ? 'lg:grid lg:grid-cols-[232px_minmax(0,1fr)] lg:gap-7 lg:items-start'
+            : ''
+        }
+      >
+        {canEditTeamSettings && (
+          <aside
+            aria-label="Settings sections"
+            className="hidden lg:block lg:sticky lg:top-6 space-y-5"
+          >
+            {desktopNavGroups.map((grp) => (
+              <div key={grp.group} className="space-y-1">
+                <div className="px-3 text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
+                  {grp.group}
+                </div>
+                {grp.items.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = effectiveDesktopSection === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setDesktopSection(item.id)}
+                      className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-left text-xs transition ${
+                        isActive
+                          ? 'bg-[var(--gold-soft)] text-[var(--brand-primary)] dark:text-[var(--brand-accent)] font-bold'
+                          : 'text-[var(--text-secondary)] hover:bg-[var(--bg-card)] hover:text-[var(--text-primary)] font-semibold'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <Icon className="h-4 w-4 shrink-0" />
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      {item.dirty && (
+                        <span
+                          title="Unsaved changes in this section"
+                          className="h-2 w-2 rounded-full bg-[var(--amber)] shrink-0"
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+
+            <div className="pt-3 border-t border-[var(--border-subtle)]">
+              <button
+                type="button"
+                onClick={() => setDesktopSection('all')}
+                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left text-xs transition ${
+                  effectiveDesktopSection === 'all'
+                    ? 'bg-[var(--gold-soft)] text-[var(--brand-primary)] dark:text-[var(--brand-accent)] font-bold'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-card)] hover:text-[var(--text-primary)] font-semibold'
+                }`}
+              >
+                <LayoutGrid className="h-4 w-4 shrink-0" />
+                <span>All Settings</span>
+              </button>
+            </div>
+          </aside>
+        )}
+
+        <div className="space-y-4 lg:space-y-5 min-w-0">
+      <section
+        className={`${sectionVisibilityClass(
+          activeSettingsTab === 'branding' && canEditTeamSettings,
+          'identity'
+        )} rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 lg:p-6 space-y-3`}
+      >
+        <div className="flex items-center justify-between gap-2 lg:pb-3.5 lg:border-b lg:border-[var(--border-subtle)]">
+          <h3 className="text-xs lg:text-base font-bold uppercase lg:normal-case tracking-wide lg:tracking-normal text-[var(--text-muted)] lg:text-[var(--text-primary)]">
             Live Brand &amp; Band Preview
           </h3>
           {isDirty && (
@@ -952,14 +1299,15 @@ export function SettingsView({
           })}
         </div>
       </section>
-      )}
 
-      {activeSettingsTab === 'account' && (
-      <>
+      <div
+        className={sectionVisibilityClass(activeSettingsTab === 'account', 'account')}
+      >
+      <div className="space-y-4">
       {onSwitchDemoProgram && demoProgramId && (
-        <section className="rounded-2xl border border-[var(--brand-accent)]/40 bg-[var(--gold-soft)] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+        <section className="rounded-2xl border border-[var(--brand-accent)]/40 bg-[var(--gold-soft)] p-4 sm:p-5 lg:p-6 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-sm font-bold">Demo Coach Workspace Isolation</h3>
+            <h3 className="text-sm lg:text-base font-bold">Demo Coach Workspace Isolation</h3>
             <p className="text-xs text-[var(--text-secondary)]">
               Switch between isolated demo coaching workspaces (separate roster, workouts, branding,
               and mode).
@@ -992,10 +1340,12 @@ export function SettingsView({
         </section>
       )}
 
+      {/* Appearance & Notifications 2-Column Desktop Pair */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
       {/* Appearance (Light / Dark Mode) */}
-      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 lg:p-6 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-sm font-bold">Appearance</h3>
+          <h3 className="text-sm lg:text-base font-bold">Appearance</h3>
           <p className="text-xs text-[var(--text-muted)]">
             Switch between light and dark surface mode on this device.
           </p>
@@ -1031,11 +1381,11 @@ export function SettingsView({
 
       {/* Announcement Alert Notifications */}
       {notificationStatus !== 'unsupported' && onEnableNotifications && (
-        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
+        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 lg:p-6 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
             <Bell className="w-4 h-4 text-[var(--brand-accent)] shrink-0" />
-            <div>
-              <h3 className="text-sm font-bold">Announcement Notifications</h3>
+            <div className="min-w-0">
+              <h3 className="text-sm lg:text-base font-bold">Announcement Notifications</h3>
               <p className="text-xs text-[var(--text-muted)]">
                 {notificationStatus === 'granted'
                   ? 'Alerts enabled on this device for pinned coach announcements.'
@@ -1047,18 +1397,18 @@ export function SettingsView({
           </div>
 
           {notificationStatus === 'granted' ? (
-            <span className="px-2.5 py-1 rounded-full bg-[var(--emerald-soft)] text-[var(--emerald)] text-xs font-bold">
+            <span className="px-2.5 py-1 rounded-full bg-[var(--emerald-soft)] text-[var(--emerald)] text-xs font-bold shrink-0">
               Enabled
             </span>
           ) : notificationStatus === 'denied' ? (
-            <span className="px-2.5 py-1 rounded-full bg-[var(--rose-soft)] text-[var(--rose)] text-xs font-bold">
+            <span className="px-2.5 py-1 rounded-full bg-[var(--rose-soft)] text-[var(--rose)] text-xs font-bold shrink-0">
               Blocked in Browser
             </span>
           ) : (
             <button
               type="button"
               onClick={onEnableNotifications}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold shrink-0"
             >
               <Bell className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
               Enable Notifications
@@ -1066,10 +1416,11 @@ export function SettingsView({
           )}
         </section>
       )}
+      </div>
 
       {/* Personal Weather Location Override (available to all Athletes & Coaches) */}
       {onSaveUserWeatherOverride && (
-        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 lg:p-6 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <MapPin className="w-4 h-4 text-[var(--brand-accent)]" />
@@ -1184,116 +1535,21 @@ export function SettingsView({
         </section>
       )}
 
-      {/* Foundry Lift Interop + 50% Runner Discount (available when enabled by coach or for coaches) */}
-      {(settings.showFoundryLink !== false || canEditTeamSettings) && (
-        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div className="flex items-start gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-accent)] flex items-center justify-center shrink-0">
-                <Dumbbell className="w-4 h-4" />
-              </div>
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-sm font-bold">Foundry Lift Calendar Sync</h3>
-                  <span className="px-2 py-0.5 rounded-full bg-[var(--emerald-soft)] text-[var(--emerald)] text-[10px] font-bold">
-                    50% Off TempoHQ Runners
-                  </span>
-                </div>
-                <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                  Send your upcoming TempoHQ runs straight to your Foundry Lift calendar with baked VDOT paces, plus unlock 50% off Foundry App Unlock &amp; Sync Pass forever.
-                </p>
-              </div>
-            </div>
-            {foundryStatus.connected && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--emerald-soft)] text-[var(--emerald)] text-[11px] font-bold">
-                <Check className="w-3 h-3" />
-                Connected
-              </span>
-            )}
-          </div>
-
-          {!isSignedIn ? (
-            <p className="text-xs text-[var(--text-muted)]">
-              Sign in with your TempoHQ account above to connect Foundry Lift.
-            </p>
-          ) : (
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <span className="text-[11px] text-[var(--text-muted)]">
-                {foundryStatus.connected && foundryStatus.lastSyncedAt
-                  ? `Last synced ${new Date(foundryStatus.lastSyncedAt).toLocaleString()}`
-                  : foundryStatus.connected
-                    ? 'Linked — Foundry automatically pulls your next 4 weeks of runs.'
-                    : 'One-click handoff links your account and syncs your next 4 weeks.'}
-              </span>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={foundryBusy}
-                  onClick={async () => {
-                    setFoundryBusy(true);
-                    setFoundryError(null);
-                    const popup = window.open('about:blank', '_blank');
-                    try {
-                      const { connectUrl } = await mintFoundryConnectUrl();
-                      if (popup && !popup.closed) {
-                        popup.location.href = connectUrl;
-                      } else {
-                        window.location.assign(connectUrl);
-                      }
-                    } catch (err) {
-                      if (popup && !popup.closed) popup.close();
-                      setFoundryError(
-                        err instanceof Error ? err.message : 'Unable to start Foundry connection.'
-                      );
-                    } finally {
-                      setFoundryBusy(false);
-                    }
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold disabled:opacity-50"
-                >
-                  <Link2 className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
-                  {foundryBusy
-                    ? 'Connecting...'
-                    : foundryStatus.connected
-                      ? 'Open Foundry / Re-link'
-                      : 'Connect to Foundry (50% Off)'}
-                  <ExternalLink className="w-3 h-3 opacity-80" />
-                </button>
-                {foundryStatus.connected && (
-                  <button
-                    type="button"
-                    disabled={foundryBusy}
-                    onClick={async () => {
-                      setFoundryBusy(true);
-                      setFoundryError(null);
-                      try {
-                        const next = await disconnectFoundryLink();
-                        setFoundryStatus(next);
-                      } catch (err) {
-                        setFoundryError(
-                          err instanceof Error ? err.message : 'Failed to disconnect Foundry.'
-                        );
-                      } finally {
-                        setFoundryBusy(false);
-                      }
-                    }}
-                    className="px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold hover:border-[var(--rose)]"
-                  >
-                    Disconnect
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-
-          {foundryError && <p className="text-xs text-[var(--rose)]">{foundryError}</p>}
-        </section>
+      {/* Foundry Lift Interop + 50% Runner Discount (shown in Account when not already visible in Integrations on desktop) */}
+      {(!canEditTeamSettings || effectiveDesktopSection !== 'all') && (
+        <div
+          className={
+            !canEditTeamSettings || effectiveDesktopSection === 'account' ? 'block' : 'lg:hidden'
+          }
+        >
+          {foundryConnectCard}
+        </div>
       )}
 
       {/* App Version, What's New & Account */}
-      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 lg:p-6 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-sm font-bold">
+          <h3 className="text-sm lg:text-base font-bold">
             {PLATFORM_NAME} &bull; v{LATEST_RELEASE.version}
           </h3>
           <p className="text-xs text-[var(--text-muted)]">
@@ -1326,17 +1582,21 @@ export function SettingsView({
           )}
         </div>
       </section>
-      </>
-      )}
+      </div>
+      </div>
 
       {/* Brand Identity, Coaching Mode & Colors / Training Setup */}
-      {(activeSettingsTab === 'branding' || activeSettingsTab === 'training') && canEditTeamSettings && (
-      <fieldset disabled={!canEditTeamSettings} className="space-y-4 disabled:opacity-75">
-        {activeSettingsTab === 'branding' && (
-        <>
-        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
-          <div>
-            <h3 className="text-sm font-bold uppercase tracking-wide text-[var(--text-secondary)]">
+      {canEditTeamSettings && (
+      <fieldset disabled={!canEditTeamSettings} className="space-y-4 lg:space-y-5 disabled:opacity-75">
+        <div
+          className={`${sectionVisibilityClass(
+            activeSettingsTab === 'branding',
+            'identity'
+          )} space-y-4`}
+        >
+        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 lg:p-6 space-y-3">
+          <div className="lg:pb-3.5 lg:border-b lg:border-[var(--border-subtle)]">
+            <h3 className="text-sm lg:text-base font-bold uppercase lg:normal-case tracking-wide lg:tracking-normal text-[var(--text-secondary)] lg:text-[var(--text-primary)]">
               Coaching Mode
             </h3>
             <p className="text-xs text-[var(--text-muted)]">
@@ -1394,10 +1654,10 @@ export function SettingsView({
           </div>
         </section>
 
-        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-4">
-          <div className="flex items-center gap-2">
+        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 lg:p-6 space-y-4">
+          <div className="flex items-center gap-2 lg:pb-3.5 lg:border-b lg:border-[var(--border-subtle)]">
             <Palette className="w-4 h-4 text-[var(--brand-accent)]" />
-            <h3 className="text-sm font-bold uppercase tracking-wide text-[var(--text-secondary)]">
+            <h3 className="text-sm lg:text-base font-bold uppercase lg:normal-case tracking-wide lg:tracking-normal text-[var(--text-secondary)] lg:text-[var(--text-primary)]">
               Team Identity &amp; Brand Colors
             </h3>
           </div>
@@ -1512,11 +1772,11 @@ export function SettingsView({
         </section>
 
         {/* Team Logo Customization */}
-        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-4">
-          <div className="flex items-center justify-between gap-2">
+        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 lg:p-6 space-y-4">
+          <div className="flex items-center justify-between gap-2 lg:pb-3.5 lg:border-b lg:border-[var(--border-subtle)]">
             <div className="flex items-center gap-2">
               <ImageIcon className="w-4 h-4 text-[var(--brand-accent)]" />
-              <h3 className="text-sm font-bold uppercase tracking-wide text-[var(--text-secondary)]">
+              <h3 className="text-sm lg:text-base font-bold uppercase lg:normal-case tracking-wide lg:tracking-normal text-[var(--text-secondary)] lg:text-[var(--text-primary)]">
                 Team Logo
               </h3>
             </div>
@@ -1646,13 +1906,16 @@ export function SettingsView({
             </div>
           </div>
         </section>
-        </>
-        )}
+        </div>
 
         {/* Disciplines, Events, Workout Types, Routines & Color Bands (Training Setup Tab) */}
-        {activeSettingsTab === 'training' && (
-        <>
-        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
+        <div
+          className={`${sectionVisibilityClass(
+            activeSettingsTab === 'training',
+            'bands'
+          )} space-y-4`}
+        >
+        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 lg:p-6 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="text-sm font-bold uppercase tracking-wide text-[var(--text-secondary)]">
@@ -1684,11 +1947,18 @@ export function SettingsView({
             </div>
           </div>
         </section>
+        </div>
 
-        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5">
+        <div
+          className={`${sectionVisibilityClass(
+            activeSettingsTab === 'training',
+            'integrations'
+          )} space-y-4`}
+        >
+        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 lg:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="text-sm font-bold uppercase tracking-wide text-[var(--text-secondary)]">
+              <h3 className="text-sm lg:text-base font-bold">
                 Foundry Lift Athlete Sync Link
               </h3>
               <p className="text-xs text-[var(--text-muted)]">
@@ -1709,9 +1979,17 @@ export function SettingsView({
           </div>
         </section>
 
+        <div className="hidden lg:block">{foundryConnectCard}</div>
+        </div>
+
         {draft.coachingMode !== 'adult' && (
-          <>
-            <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-4">
+          <div
+            className={`${sectionVisibilityClass(
+              activeSettingsTab === 'training',
+              'disciplines'
+            )} space-y-4`}
+          >
+            <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 lg:p-6 space-y-4">
               <div>
                 <h3 className="text-sm font-bold uppercase tracking-wide text-[var(--text-secondary)]">
                   Coached Disciplines &amp; Race Events
@@ -1952,7 +2230,16 @@ export function SettingsView({
                 </button>
               </section>
             )}
+          </div>
+        )}
 
+        {draft.coachingMode !== 'adult' && (
+          <div
+            className={`${sectionVisibilityClass(
+              activeSettingsTab === 'training',
+              'routines'
+            )} space-y-4`}
+          >
             <RoutinesManagerSection
               baseRoutines={baseRoutines}
               customRoutines={draft.customRoutines ?? []}
@@ -1968,10 +2255,16 @@ export function SettingsView({
                 }))
               }
             />
-          </>
+          </div>
         )}
 
-            <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-4">
+        <div
+          className={`${sectionVisibilityClass(
+            activeSettingsTab === 'training',
+            'workouts'
+          )} space-y-4`}
+        >
+            <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 lg:p-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-bold uppercase tracking-wide text-[var(--text-secondary)]">
@@ -2364,9 +2657,15 @@ export function SettingsView({
                 )}
               </div>
             </section>
+        </div>
 
         {/* Training Color Bands / Client Cohorts Manager */}
-        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-4">
+        <section
+          className={`${sectionVisibilityClass(
+            activeSettingsTab === 'training',
+            'bands'
+          )} rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 lg:p-6 space-y-4`}
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Layers className="w-4 h-4 text-[var(--brand-accent)]" />
@@ -2501,7 +2800,7 @@ export function SettingsView({
                   key={band.id}
                   className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-3 space-y-2.5"
                 >
-                  <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="flex flex-wrap items-center gap-2.5 lg:grid lg:grid-cols-[auto_auto_minmax(160px,1fr)_auto_auto_auto] lg:items-center lg:gap-3">
                     {/* Reorder Up/Down */}
                     <div className="flex items-center gap-1 shrink-0">
                       <button
@@ -2556,15 +2855,16 @@ export function SettingsView({
                       className="flex-1 min-w-[130px] px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-sm font-bold"
                     />
 
-                    {/* Live Preview Pill + Cut-Down Controls + Athlete Count */}
-                    <div className="flex flex-wrap items-center gap-2 ml-auto">
-                      <span
-                        style={pill.style}
-                        className={`px-2.5 py-0.5 rounded-full border text-xs font-extrabold ${pill.className}`}
-                      >
-                        {band.name.trim() || band.id}
-                      </span>
+                    {/* Live Preview Pill */}
+                    <span
+                      style={pill.style}
+                      className={`px-2.5 py-0.5 rounded-full border text-xs font-extrabold shrink-0 lg:ml-auto ${pill.className}`}
+                    >
+                      {band.name.trim() || band.id}
+                    </span>
 
+                    {/* Cut-Down Controls */}
+                    <div className="flex flex-wrap items-center gap-2">
                       {draft.coachingMode !== 'adult' && (
                         <>
                           {showMultiDisciplineControls && (
@@ -2679,22 +2979,22 @@ export function SettingsView({
                       <span className="text-[11px] text-[var(--text-muted)] tabular-nums whitespace-nowrap">
                         &bull; {athleteCount} {athleteCount === 1 ? 'athlete' : 'athletes'}
                       </span>
-
-                      <button
-                        type="button"
-                        disabled={draft.trainingBands.length <= 1}
-                        aria-label={`Remove ${band.name || band.id} band`}
-                        onClick={() => handleRemoveBand(index)}
-                        title={
-                          draft.trainingBands.length <= 1
-                            ? 'At least one training band is required'
-                            : `Remove ${band.name || band.id}`
-                        }
-                        className="p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--rose)] hover:bg-[var(--rose-soft)] disabled:opacity-35"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
                     </div>
+
+                    <button
+                      type="button"
+                      disabled={draft.trainingBands.length <= 1}
+                      aria-label={`Remove ${band.name || band.id} band`}
+                      onClick={() => handleRemoveBand(index)}
+                      title={
+                        draft.trainingBands.length <= 1
+                          ? 'At least one training band is required'
+                          : `Remove ${band.name || band.id}`
+                      }
+                      className="p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--rose)] hover:bg-[var(--rose-soft)] disabled:opacity-35 shrink-0 ml-auto lg:ml-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
 
                   {isExpanded && (
@@ -2760,16 +3060,18 @@ export function SettingsView({
             </div>
           )}
         </section>
-        </>
-        )}
 
         {/* Local Weather & Practice Location Presets (Branding Tab) */}
-        {activeSettingsTab === 'branding' && (
-        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-4 shadow-xs">
-          <div className="flex items-center gap-2">
+        <section
+          className={`${sectionVisibilityClass(
+            activeSettingsTab === 'branding',
+            'logistics'
+          )} rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 lg:p-6 space-y-4 shadow-xs`}
+        >
+          <div className="flex items-center gap-2 lg:pb-3.5 lg:border-b lg:border-[var(--border-subtle)]">
             <MapPin className="w-5 h-5 text-[var(--brand-accent)]" />
             <div>
-              <h2 className="text-sm font-bold uppercase tracking-wide">
+              <h2 className="text-sm lg:text-base font-bold uppercase lg:normal-case tracking-wide lg:tracking-normal">
                 Local Forecast &amp; Practice Defaults
               </h2>
               <p className="text-xs text-[var(--text-muted)]">
@@ -2876,42 +3178,49 @@ export function SettingsView({
             </div>
           )}
         </section>
-        )}
       </fieldset>
       )}
 
-      {activeSettingsTab === 'branding' && canEditTeamSettings && onSaveSeason && (
-        <SeasonManagerPanel
-          seasons={seasons}
-          coachingMode={draft.coachingMode}
-          onSaveSeason={onSaveSeason}
-        />
+      {canEditTeamSettings && onSaveSeason && (
+        <div className={sectionVisibilityClass(activeSettingsTab === 'branding', 'seasons')}>
+          <SeasonManagerPanel
+            seasons={seasons}
+            coachingMode={draft.coachingMode}
+            onSaveSeason={onSaveSeason}
+          />
+        </div>
       )}
 
-      {activeSettingsTab === 'billing' && canEditTeamSettings && (
-        <BillingSettingsPanel
-          programId={settings.programId ?? 'cathedral'}
-          programName={settings.teamName}
-          coachingMode={settings.coachingMode}
-          coachName={coachName}
-          activeAthleteCount={athletes.filter((a) => a.isActive).length}
-          subscription={subscription}
-          isBillingReadOnly={isBillingReadOnly}
-          canManageBilling={canEditTeamSettings}
-          onBillingUpdated={onBillingUpdated}
-          onNotice={onBillingNotice}
-        />
+      {canEditTeamSettings && (
+        <div className={sectionVisibilityClass(activeSettingsTab === 'billing', 'billing')}>
+          <BillingSettingsPanel
+            programId={settings.programId ?? 'cathedral'}
+            programName={settings.teamName}
+            coachingMode={settings.coachingMode}
+            coachName={coachName}
+            activeAthleteCount={athletes.filter((a) => a.isActive).length}
+            subscription={subscription}
+            isBillingReadOnly={isBillingReadOnly}
+            canManageBilling={canEditTeamSettings}
+            onBillingUpdated={onBillingUpdated}
+            onNotice={onBillingNotice}
+          />
+        </div>
       )}
 
-      {activeSettingsTab === 'admin' && isAdmin && (
-        <AdminProgramsPanel
-          currentProgramId={settings.programId ?? null}
-          currentUserId={currentUserId}
-        />
+      {isAdmin && (
+        <div className={sectionVisibilityClass(activeSettingsTab === 'admin', 'admin')}>
+          <AdminProgramsPanel
+            currentProgramId={settings.programId ?? null}
+            currentUserId={currentUserId}
+          />
+        </div>
       )}
+        </div>
+      </div>
 
       {canEditTeamSettings && isDirty && (
-        <div className="fixed bottom-[68px] inset-x-0 z-20 px-4 pointer-events-none">
+        <div className="fixed bottom-[68px] lg:bottom-5 inset-x-0 lg:left-64 z-20 px-4 pointer-events-none">
           <div className="max-w-3xl mx-auto pointer-events-auto rounded-2xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-2 border-[var(--brand-accent)] px-4 py-2.5 shadow-xl flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-bold">Unsaved team settings</span>
             <div className="flex items-center gap-2">
