@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.31.0',
+    date: '2026-12-12',
+    title: 'Interactive High School & Adult Coaching Showcase Demos',
+    highlights: [
+      'Added two full interactive sandbox showcases—Northridge Track & XC (High School Team mode) and Summit Endurance Coaching (Adult 1-on-1 Coaching mode)—loaded with 100% fictional rosters, multi-week schedules, custom pace overrides, inline group XT overrides, meets, goal races, and training logs.',
+      'Launch either showcase directly from the Sign-In screen, inside Settings → Account, or via direct URL links (`?demo=hs` and `?demo=adult`), even when cloud sync is active.',
+      'Use the sticky Interactive Showcase Demo banner to swap between High School and Adult Coaching, toggle Coach vs. Athlete/Runner views, reset sample data, or exit back to your real account without writing any demo changes to cloud or cache.',
+    ],
+  },
+  {
     version: '1.30.0',
     date: '2026-12-12',
     title: 'Inline Per-Group Workout Type & Pace Zone Switching in Weekly Planner',
