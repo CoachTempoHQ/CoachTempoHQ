@@ -24,6 +24,7 @@ import {
   getVdotEntry,
 } from './vdot';
 import { buildWatchStepsForCathedralWorkout } from './watchExport';
+import { stepDistanceToMeters } from '../types/running';
 import type { Athlete, Season, TeamEvent, TenantWorkoutType, Workout } from '../types/domain';
 
 const TEST_SEASON: Season = {
@@ -126,7 +127,11 @@ describe('Adult 1-on-1 Coaching Engine & Multi-Tenant Demo Isolation', () => {
     expect(first.kind).toBe('step');
     if (first.kind === 'step') {
       expect(first.durationType).toBe('distance');
-      expect(first.durationValue).toBe(Math.round(14 * 1609.344));
+      expect(first.durationValue).toBe(14);
+      expect(first.durationUnit).toBe('mi');
+      expect(Math.round(stepDistanceToMeters(first.durationValue ?? 0, first.durationUnit))).toBe(
+        Math.round(14 * 1609.344)
+      );
     }
   });
 

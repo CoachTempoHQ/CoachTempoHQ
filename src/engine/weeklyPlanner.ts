@@ -138,10 +138,14 @@ function formatShortMd(isoDate: string): string {
 }
 
 function cloneStepNodes(nodes: StructuredStepNode[]): StructuredStepNode[] {
-  return nodes.map((n) => ({
-    ...n,
-    children: n.children ? cloneStepNodes(n.children) : undefined,
-  }));
+  return nodes.map((n) =>
+    n.kind === 'repeat'
+      ? {
+          ...n,
+          steps: n.steps.map((ch) => ({ ...ch, target: { ...ch.target } })),
+        }
+      : { ...n, target: { ...n.target } }
+  );
 }
 
 function clonePrescriptions(

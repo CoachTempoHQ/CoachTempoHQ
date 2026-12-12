@@ -7,34 +7,48 @@ import type {
   Workout,
 } from '../types/domain';
 import {
+  createRunStepId,
+  mapVdotZoneToPaceZoneId,
+  normalizeStructuredSteps,
+  stepDistanceToMeters,
+  type RunLeafStep,
+  type RunStepIntensity,
+  type RunWorkoutNode,
+} from '../types/running';
+import {
   type BandOrderInput,
   resolveGroupPrescription,
 } from './schedule';
 import { deriveRoadRaceTimesAndPaces, formatSeconds } from './vdot';
 
-export type WatchIntensity = 'warmup' | 'active' | 'recovery' | 'rest' | 'cooldown';
-
-export interface WatchLeafStep {
-  kind: 'step';
-  label: string;
-  intensity: WatchIntensity;
-  durationType: 'time' | 'distance' | 'open';
-  durationValue: number; // seconds when time, meters when distance
-  fastSecPerKm: number | null;
-  slowSecPerKm: number | null;
-  paceZoneLabel: string;
-}
-
-export interface WatchRepeatBlock {
-  kind: 'repeat';
-  title: string;
-  repeatCount: number;
-  steps: WatchLeafStep[];
-}
-
-export type WatchWorkoutNode = WatchLeafStep | WatchRepeatBlock;
+export type WatchIntensity = RunStepIntensity;
+export type WatchLeafStep = RunLeafStep;
+export type WatchWorkoutNode = RunWorkoutNode;
 
 const METERS_PER_MILE = 1609.344;
+
+const VDOT_ZONE_LABELS: Record<PaceZone, string> = {
+  Easy: 'Easy',
+  Tempo_Low: 'Tempo Low',
+  Tempo_25: 'Tempo 25',
+  Tempo_30: 'Tempo 30',
+  Tempo_45: 'Tempo 45',
+  Tempo_High: 'Tempo High',
+  '5K_Mile': '5K',
+  '5K_1K': '5K',
+  vVO2_Mile: 'vVO2',
+  vVO2_1K: 'vVO2',
+  '3200m': '3200m',
+  '1600m': '1600m',
+  '800m': '800m',
+  Half_Marathon: 'Half Marathon',
+  Marathon: 'Marathon',
+};
+
+export function formatSecPerKmToMinPerMi(secPerKm: number): string {
+  const secPerMile = Math.round(secPerKm * 1.609344);
+  return formatSeconds(secPerMile);
+}
 
 export function resolvePaceBoundsSecPerKm(
   zone: PaceZone,
@@ -146,38 +160,123 @@ export function resolvePaceBoundsSecPerKm(
   return { fastSecPerKm, slowSecPerKm, displayRange };
 }
 
+export function resolveLeafStepPaceLabel(leaf: RunLeafStep): string {
+  if (leaf.intensity === 'recovery' || leaf.intensity === 'rest') {
+    if (
+      leaf.target.type === 'pace_range' &&
+      leaf.target.fastSecPerKm &&
+      leaf.target.slowSecPerKm
+    ) {
+      return `${formatSecPerKmToMinPerMi(leaf.target.fastSecPerKm)}-${formatSecPerKmToMinPerMi(leaf.target.slowSecPerKm)}/mi Pace`;
+    }
+    return 'recovery';
+  }
+  if (
+    leaf.target.type === 'pace_range' &&
+    leaf.target.fastSecPerKm &&
+    leaf.target.slowSecPerKm
+  ) {
+    return `${formatSecPerKmToMinPerMi(leaf.target.fastSecPerKm)}-${formatSecPerKmToMinPerMi(leaf.target.slowSecPerKm)}/mi Pace`;
+  }
+  if (leaf.target.type === 'hr_zone' && leaf.target.hrZone) {
+    return `HR Zone ${leaf.target.hrZone}`;
+  }
+  if (leaf.target.type === 'hr_range' && leaf.target.hrLowBpm && leaf.target.hrHighBpm) {
+    return `${leaf.target.hrLowBpm}-${leaf.target.hrHighBpm} bpm`;
+  }
+  if (leaf.target.type === 'rpe' && (leaf.target.rpeMin || leaf.target.rpeMax)) {
+    const low = leaf.target.rpeMin ?? leaf.target.rpeMax ?? 5;
+    const high = leaf.target.rpeMax ?? low;
+    return low === high ? `RPE ${low}/10` : `RPE ${low}-${high}/10`;
+  }
+  if (leaf.target.type === 'pace_zone' && leaf.target.vdotZone) {
+    return `${VDOT_ZONE_LABELS[leaf.target.vdotZone]} pace`;
+  }
+  return 'Open';
+}
+
 function makePaceLeaf(
-  label: string,
-  intensity: WatchIntensity,
+  baseLabel: string,
+  intensity: RunStepIntensity,
   durationType: 'time' | 'distance' | 'open',
   durationValue: number,
+  durationUnit: 'm' | 'mi' | 'km' | undefined,
   zone: PaceZone,
   entry: VdotEntry
-): WatchLeafStep {
+): RunLeafStep {
   if (intensity === 'recovery' || intensity === 'rest') {
     return {
       kind: 'step',
-      label,
+      id: createRunStepId(),
+      label: baseLabel,
       intensity,
       durationType,
-      durationValue,
-      fastSecPerKm: null,
-      slowSecPerKm: null,
-      paceZoneLabel: 'recovery',
+      ...(durationType !== 'open' ? { durationValue } : {}),
+      ...(durationType === 'distance' ? { durationUnit: durationUnit ?? 'm' } : {}),
+      target: { type: 'open' },
     };
   }
 
   const bounds = resolvePaceBoundsSecPerKm(zone, entry);
+  const zoneName = VDOT_ZONE_LABELS[zone] ?? zone;
+  const cleanBase = baseLabel.trim() || 'Run';
+  const bakedLabel = cleanBase.toLowerCase().includes(zoneName.toLowerCase())
+    ? `${cleanBase} · ${bounds.displayRange.replace('/mi', '/mi')}`
+    : `${cleanBase} · ${zoneName} ${bounds.displayRange}`;
+
   return {
     kind: 'step',
-    label,
+    id: createRunStepId(),
+    label: bakedLabel,
     intensity,
     durationType,
-    durationValue,
-    fastSecPerKm: bounds.fastSecPerKm,
-    slowSecPerKm: bounds.slowSecPerKm,
-    paceZoneLabel: `${bounds.displayRange} Pace`,
+    ...(durationType !== 'open' ? { durationValue } : {}),
+    ...(durationType === 'distance' ? { durationUnit: durationUnit ?? 'm' } : {}),
+    target: {
+      type: 'pace_range',
+      paceZone: mapVdotZoneToPaceZoneId(zone),
+      vdotZone: zone,
+      fastSecPerKm: Number(bounds.fastSecPerKm.toFixed(2)),
+      slowSecPerKm: Number(bounds.slowSecPerKm.toFixed(2)),
+    },
   };
+}
+
+function bakeCanonicalLeafTarget(
+  leaf: RunLeafStep,
+  fallbackZone: PaceZone,
+  entry: VdotEntry
+): RunLeafStep {
+  if (leaf.intensity === 'recovery' || leaf.intensity === 'rest') {
+    return {
+      ...leaf,
+      target: leaf.target.type === 'pace_zone' ? { type: 'open' } : leaf.target,
+    };
+  }
+  if (leaf.target.type === 'pace_range' && leaf.target.fastSecPerKm && leaf.target.slowSecPerKm) {
+    return leaf;
+  }
+  if (leaf.target.type === 'pace_zone') {
+    const zone = leaf.target.vdotZone ?? fallbackZone;
+    const bounds = resolvePaceBoundsSecPerKm(zone, entry);
+    const zoneName = VDOT_ZONE_LABELS[zone] ?? zone;
+    const baseLabel = leaf.label?.trim() || zoneName;
+    const bakedLabel = baseLabel.includes('/mi')
+      ? baseLabel
+      : `${baseLabel} · ${zoneName} ${bounds.displayRange}`;
+    return {
+      ...leaf,
+      label: bakedLabel,
+      target: {
+        type: 'pace_range',
+        paceZone: leaf.target.paceZone ?? mapVdotZoneToPaceZoneId(zone),
+        vdotZone: zone,
+        fastSecPerKm: Number(bounds.fastSecPerKm.toFixed(2)),
+        slowSecPerKm: Number(bounds.slowSecPerKm.toFixed(2)),
+      },
+    };
+  }
+  return leaf;
 }
 
 function parseMinutes(text: string): number | null {
@@ -200,55 +299,36 @@ function parseRepeatSpec(text: string): { count: number; meters: number } | null
 }
 
 /**
- * Synthesizes watch-ready structured steps for any Cathedral daily workout
- * using the athlete's training group prescription + VDOT pace table.
+ * Synthesizes canonical Foundry-compatible `RunWorkoutNode[]` structured steps
+ * for any TempoHQ daily workout using the athlete's training group prescription
+ * and live VDOT pace table (baking exact `pace_range` targets per step).
  */
 export function buildWatchStepsForCathedralWorkout(
   workout: Workout,
   group: AnyTrainingGroup,
   vdotEntry: VdotEntry,
   bands?: BandOrderInput
-): WatchWorkoutNode[] {
+): RunWorkoutNode[] {
   if (workout.workoutCategory === 'Off') return [];
 
   if (workout.structuredSteps && workout.structuredSteps.length > 0) {
-    const converted: WatchWorkoutNode[] = [];
-    for (const node of workout.structuredSteps) {
-      if (node.kind === 'repeat' && node.children?.length) {
-        converted.push({
-          kind: 'repeat',
-          title: 'Main Set',
-          repeatCount: Math.max(2, node.repeatCount ?? 2),
-          steps: node.children.map((ch) =>
-            makePaceLeaf(
-              ch.phase ?? 'Active',
-              (ch.phase?.toLowerCase() as WatchIntensity) ?? 'active',
-              ch.durationType ?? 'distance',
-              ch.durationValue ?? 400,
-              ch.paceZone ?? workout.primaryPaceZone,
-              vdotEntry
-            )
+    const normalized = normalizeStructuredSteps(workout.structuredSteps);
+    return normalized.map((node) => {
+      if (node.kind === 'repeat') {
+        return {
+          ...node,
+          steps: node.steps.map((ch) =>
+            bakeCanonicalLeafTarget(ch, workout.primaryPaceZone, vdotEntry)
           ),
-        });
-      } else {
-        converted.push(
-          makePaceLeaf(
-            node.phase ?? 'Run',
-            (node.phase?.toLowerCase() as WatchIntensity) ?? 'active',
-            node.durationType ?? 'open',
-            node.durationValue ?? 600,
-            node.paceZone ?? workout.primaryPaceZone,
-            vdotEntry
-          )
-        );
+        };
       }
-    }
-    return converted;
+      return bakeCanonicalLeafTarget(node, workout.primaryPaceZone, vdotEntry);
+    });
   }
 
   const rx = resolveGroupPrescription(workout, group, false, bands);
   const combined = `${rx.title} ${rx.details}`.trim();
-  const nodes: WatchWorkoutNode[] = [];
+  const nodes: RunWorkoutNode[] = [];
   const s = rx.structured;
 
   const isQualityOrRace =
@@ -263,12 +343,21 @@ export function buildWatchStepsForCathedralWorkout(
     const wuMatch =
       combined.match(/\bWU\b[:\s]*(\d+)\s*(?:min|minutes|m)\b/i) ??
       combined.match(/(\d+)\s*min\s*WU/i);
-    const wuMin = s?.warmupMin != null && s.warmupMin > 0 ? s.warmupMin : wuMatch ? Number(wuMatch[1]) : 10;
+    const wuMin =
+      s?.warmupMin != null && s.warmupMin > 0 ? s.warmupMin : wuMatch ? Number(wuMatch[1]) : 10;
     if (wuMin > 0) {
-      nodes.push(makePaceLeaf('Warmup', 'warmup', 'time', Math.round(wuMin * 60), 'Easy', vdotEntry));
+      nodes.push(
+        makePaceLeaf('Warmup', 'warmup', 'time', Math.round(wuMin * 60), undefined, 'Easy', vdotEntry)
+      );
     }
 
-    if (workout.workoutCategory === 'Fartlek' && s?.reps && s.reps >= 1 && s.workAmount && s.workAmount > 0) {
+    if (
+      workout.workoutCategory === 'Fartlek' &&
+      s?.reps &&
+      s.reps >= 1 &&
+      s.workAmount &&
+      s.workAmount > 0
+    ) {
       const workSec =
         s.workUnit === 'sec' ? Math.round(s.workAmount) : Math.round(s.workAmount * 60);
       const recSec =
@@ -279,11 +368,19 @@ export function buildWatchStepsForCathedralWorkout(
           : 60;
       nodes.push({
         kind: 'repeat',
-        title: 'Fartlek Set',
+        id: createRunStepId(),
         repeatCount: Math.max(2, Math.round(s.reps)),
         steps: [
-          makePaceLeaf('Surge', 'active', 'time', workSec, workout.primaryPaceZone, vdotEntry),
-          makePaceLeaf('Recovery Jog', 'recovery', 'time', recSec, 'Easy', vdotEntry),
+          makePaceLeaf(
+            'Surge',
+            'active',
+            'time',
+            workSec,
+            undefined,
+            workout.primaryPaceZone,
+            vdotEntry
+          ),
+          makePaceLeaf('Recovery Jog', 'recovery', 'time', recSec, undefined, 'Easy', vdotEntry),
         ],
       });
     } else if (
@@ -306,11 +403,27 @@ export function buildWatchStepsForCathedralWorkout(
           : 120;
       nodes.push({
         kind: 'repeat',
-        title: 'Main Set',
+        id: createRunStepId(),
         repeatCount: Math.max(2, Math.round(s.reps)),
         steps: [
-          makePaceLeaf(`${meters}m Rep`, 'active', 'distance', meters, workout.primaryPaceZone, vdotEntry),
-          makePaceLeaf('Recovery Jog', 'recovery', recType, recVal, 'Easy', vdotEntry),
+          makePaceLeaf(
+            `${meters}m Rep`,
+            'active',
+            'distance',
+            meters,
+            'm',
+            workout.primaryPaceZone,
+            vdotEntry
+          ),
+          makePaceLeaf(
+            'Recovery Jog',
+            'recovery',
+            recType,
+            recVal,
+            recType === 'distance' ? 'm' : undefined,
+            'Easy',
+            vdotEntry
+          ),
         ],
       });
     } else if (s?.mainValue != null && s.mainValue > 0) {
@@ -320,7 +433,8 @@ export function buildWatchStepsForCathedralWorkout(
             rx.title || workout.workoutCategory,
             'active',
             'distance',
-            Math.round(s.mainValue * METERS_PER_MILE),
+            s.mainValue,
+            'mi',
             workout.primaryPaceZone,
             vdotEntry
           )
@@ -332,6 +446,7 @@ export function buildWatchStepsForCathedralWorkout(
             'active',
             'time',
             Math.round(s.mainValue * 60),
+            undefined,
             workout.primaryPaceZone,
             vdotEntry
           )
@@ -342,7 +457,7 @@ export function buildWatchStepsForCathedralWorkout(
       if (repeatSpec) {
         nodes.push({
           kind: 'repeat',
-          title: 'Main Set',
+          id: createRunStepId(),
           repeatCount: repeatSpec.count,
           steps: [
             makePaceLeaf(
@@ -350,10 +465,11 @@ export function buildWatchStepsForCathedralWorkout(
               'active',
               'distance',
               repeatSpec.meters,
+              'm',
               workout.primaryPaceZone,
               vdotEntry
             ),
-            makePaceLeaf('Recovery Jog', 'recovery', 'time', 120, 'Easy', vdotEntry),
+            makePaceLeaf('Recovery Jog', 'recovery', 'time', 120, undefined, 'Easy', vdotEntry),
           ],
         });
       } else {
@@ -365,6 +481,7 @@ export function buildWatchStepsForCathedralWorkout(
             'active',
             'time',
             mainSec,
+            undefined,
             workout.primaryPaceZone,
             vdotEntry
           )
@@ -375,9 +492,12 @@ export function buildWatchStepsForCathedralWorkout(
     const cdMatch =
       combined.match(/\bCD\b[:\s]*(\d+)\s*(?:min|minutes|m)\b/i) ??
       combined.match(/(\d+)\s*min\s*CD/i);
-    const cdMin = s?.cooldownMin != null && s.cooldownMin > 0 ? s.cooldownMin : cdMatch ? Number(cdMatch[1]) : 10;
+    const cdMin =
+      s?.cooldownMin != null && s.cooldownMin > 0 ? s.cooldownMin : cdMatch ? Number(cdMatch[1]) : 10;
     if (cdMin > 0) {
-      nodes.push(makePaceLeaf('Cooldown', 'cooldown', 'time', Math.round(cdMin * 60), 'Easy', vdotEntry));
+      nodes.push(
+        makePaceLeaf('Cooldown', 'cooldown', 'time', Math.round(cdMin * 60), undefined, 'Easy', vdotEntry)
+      );
     }
   } else {
     // Easy, Long Run, Premeet, Recovery
@@ -387,7 +507,8 @@ export function buildWatchStepsForCathedralWorkout(
           rx.title || workout.workoutCategory,
           'active',
           'distance',
-          Math.round(s.miles * METERS_PER_MILE),
+          s.miles,
+          'mi',
           'Easy',
           vdotEntry
         )
@@ -398,7 +519,15 @@ export function buildWatchStepsForCathedralWorkout(
           ? Math.round(s.minutes * 60)
           : parseMinutes(rx.title) ?? 35 * 60;
       nodes.push(
-        makePaceLeaf(rx.title || workout.workoutCategory, 'active', 'time', mainSec, 'Easy', vdotEntry)
+        makePaceLeaf(
+          rx.title || workout.workoutCategory,
+          'active',
+          'time',
+          mainSec,
+          undefined,
+          'Easy',
+          vdotEntry
+        )
       );
     }
 
@@ -407,11 +536,19 @@ export function buildWatchStepsForCathedralWorkout(
     if (strideSpec) {
       nodes.push({
         kind: 'repeat',
-        title: 'Strides',
+        id: createRunStepId(),
         repeatCount: Math.max(2, Number(strideSpec[1])),
         steps: [
-          makePaceLeaf('Stride', 'active', 'time', Number(strideSpec[2]), '1600m', vdotEntry),
-          makePaceLeaf('Walk/Jog Back', 'recovery', 'time', 45, 'Easy', vdotEntry),
+          makePaceLeaf(
+            'Stride',
+            'active',
+            'time',
+            Number(strideSpec[2]),
+            undefined,
+            '1600m',
+            vdotEntry
+          ),
+          makePaceLeaf('Walk/Jog Back', 'recovery', 'time', 45, undefined, 'Easy', vdotEntry),
         ],
       });
     }
@@ -420,40 +557,115 @@ export function buildWatchStepsForCathedralWorkout(
   return nodes;
 }
 
-function leafToFitStep(leaf: WatchLeafStep, messageIndex: number): WorkoutStepMesg {
+export function estimateRunTotalsFromNodes(nodes: RunWorkoutNode[]): {
+  estimatedDistanceMeters: number | null;
+  estimatedDurationSec: number | null;
+} {
+  let meters = 0;
+  let seconds = 0;
+  let hasDist = false;
+  let hasTime = false;
+
+  const walkLeaf = (leaf: RunLeafStep, mult: number) => {
+    if (leaf.durationType === 'distance' && leaf.durationValue && leaf.durationValue > 0) {
+      const m = stepDistanceToMeters(leaf.durationValue, leaf.durationUnit ?? 'm');
+      meters += m * mult;
+      hasDist = true;
+      const pace =
+        leaf.target.type === 'pace_range' && leaf.target.fastSecPerKm && leaf.target.slowSecPerKm
+          ? (leaf.target.fastSecPerKm + leaf.target.slowSecPerKm) / 2
+          : 330;
+      seconds += (m / 1000) * pace * mult;
+      hasTime = true;
+    } else if (leaf.durationType === 'time' && leaf.durationValue && leaf.durationValue > 0) {
+      seconds += leaf.durationValue * mult;
+      hasTime = true;
+      if (leaf.target.type === 'pace_range' && leaf.target.fastSecPerKm && leaf.target.slowSecPerKm) {
+        const pace = (leaf.target.fastSecPerKm + leaf.target.slowSecPerKm) / 2;
+        meters += ((leaf.durationValue / pace) * 1000) * mult;
+        hasDist = true;
+      }
+    }
+  };
+
+  for (const node of nodes) {
+    if (node.kind === 'step') {
+      walkLeaf(node, 1);
+    } else {
+      const reps = Math.max(2, Math.round(node.repeatCount || 2));
+      for (const child of node.steps) {
+        walkLeaf(child, reps);
+      }
+    }
+  }
+
+  return {
+    estimatedDistanceMeters: hasDist ? Math.round(meters) : null,
+    estimatedDurationSec: hasTime ? Math.round(seconds) : null,
+  };
+}
+
+function leafToFitStep(leaf: RunLeafStep, messageIndex: number): WorkoutStepMesg {
   const step: WorkoutStepMesg = {
     messageIndex,
-    wktStepName: leaf.label.slice(0, 63),
+    wktStepName: (leaf.label?.trim() || leaf.intensity).slice(0, 63),
     intensity: leaf.intensity,
   };
 
   if (leaf.durationType === 'distance') {
+    const meters = stepDistanceToMeters(leaf.durationValue ?? 0, leaf.durationUnit ?? 'm');
     step.durationType = 'distance';
-    step.durationValue = Math.max(100, Math.round(leaf.durationValue * 100)); // cm
+    step.durationValue = Math.max(100, Math.round(meters * 100)); // cm
   } else if (leaf.durationType === 'time') {
     step.durationType = 'time';
-    step.durationValue = Math.max(1, Math.round(leaf.durationValue)) * 1000; // ms
+    step.durationValue = Math.max(1, Math.round(leaf.durationValue ?? 60)) * 1000; // ms
   } else {
     step.durationType = 'open';
   }
 
-  if (leaf.fastSecPerKm && leaf.slowSecPerKm) {
+  if (
+    leaf.target.type === 'pace_range' &&
+    leaf.target.fastSecPerKm &&
+    leaf.target.slowSecPerKm &&
+    leaf.intensity !== 'recovery' &&
+    leaf.intensity !== 'rest'
+  ) {
     // Garmin speed target in mm/s (m/s * 1000): slower pace => lower speed
-    const lowMmPerSec = Math.max(500, Math.round((1000 / leaf.slowSecPerKm) * 1000));
-    const highMmPerSec = Math.max(lowMmPerSec + 50, Math.round((1000 / leaf.fastSecPerKm) * 1000));
+    const lowMmPerSec = Math.max(
+      500,
+      Math.round((1000 / Math.max(leaf.target.fastSecPerKm, leaf.target.slowSecPerKm)) * 1000)
+    );
+    const highMmPerSec = Math.max(
+      lowMmPerSec + 50,
+      Math.round((1000 / Math.min(leaf.target.fastSecPerKm, leaf.target.slowSecPerKm)) * 1000)
+    );
     step.targetType = 'speed';
     step.targetValue = 0;
     step.customTargetValueLow = lowMmPerSec;
     step.customTargetValueHigh = highMmPerSec;
+  } else if (leaf.target.type === 'hr_zone' && leaf.target.hrZone) {
+    step.targetType = 'heartRate';
+    step.targetValue = Math.max(1, Math.min(5, Math.round(leaf.target.hrZone)));
+  } else if (leaf.target.type === 'hr_range' && leaf.target.hrLowBpm && leaf.target.hrHighBpm) {
+    const low = Math.max(40, Math.min(leaf.target.hrLowBpm, leaf.target.hrHighBpm));
+    const high = Math.max(low + 1, Math.max(leaf.target.hrLowBpm, leaf.target.hrHighBpm));
+    step.targetType = 'heartRate';
+    step.targetValue = 0;
+    step.customTargetValueLow = Math.round(low + 100);
+    step.customTargetValueHigh = Math.round(high + 100);
   } else {
     step.targetType = 'open';
+  }
+
+  if (leaf.notes?.trim()) {
+    step.notes = leaf.notes.trim().slice(0, 63);
   }
 
   return step;
 }
 
 /**
- * Encodes a Cathedral workout directly into a Garmin/ANT+ binary `.fit` file.
+ * Encodes a TempoHQ workout directly into a Garmin/ANT+ binary `.fit` file.
  */
 export function encodeCathedralWorkoutToFitBytes(
   workout: Workout,
@@ -510,21 +722,24 @@ export function encodeCathedralWorkoutToFitBytes(
   return encoder.close();
 }
 
-function formatIntervalsLeafLine(leaf: WatchLeafStep): string {
+function formatIntervalsLeafLine(leaf: RunLeafStep): string {
   let dur = 'Press lap';
   if (leaf.durationType === 'distance') {
-    dur = `${Math.round(leaf.durationValue)}mtr`;
+    const meters = Math.round(stepDistanceToMeters(leaf.durationValue ?? 0, leaf.durationUnit ?? 'm'));
+    dur = `${meters}mtr`;
   } else if (leaf.durationType === 'time') {
-    const mins = Math.floor(leaf.durationValue / 60);
-    const secs = Math.round(leaf.durationValue % 60);
+    const totalSec = Math.max(1, Math.round(leaf.durationValue ?? 60));
+    const mins = Math.floor(totalSec / 60);
+    const secs = Math.round(totalSec % 60);
     dur = mins > 0 ? (secs > 0 ? `${mins}m${secs}s` : `${mins}m`) : `${secs}s`;
   }
-  const tgt = leaf.paceZoneLabel ? ` ${leaf.paceZoneLabel}` : '';
-  return `- ${leaf.label} ${dur}${tgt}`;
+  const label = leaf.label?.trim() || leaf.intensity;
+  const tgt = resolveLeafStepPaceLabel(leaf);
+  return `- ${label} ${dur} ${tgt}`;
 }
 
 /**
- * Compiles structured Intervals.icu workout DSL with exact Cathedral VDOT paces.
+ * Compiles structured Intervals.icu workout DSL with exact TempoHQ VDOT paces.
  */
 export function compileCathedralWorkoutToIntervalsDsl(
   workout: Workout,
@@ -537,7 +752,9 @@ export function compileCathedralWorkoutToIntervalsDsl(
 
   const sections = nodes.map((node) => {
     if (node.kind === 'repeat') {
-      const lines = [`${node.title} ${node.repeatCount}x`];
+      const hasStride = node.steps.some((s) => (s.label ?? '').toLowerCase().includes('stride'));
+      const title = hasStride ? 'Strides' : 'Main Set';
+      const lines = [`${title} ${node.repeatCount}x`];
       for (const ch of node.steps) lines.push(formatIntervalsLeafLine(ch));
       return lines.join('\n');
     }

@@ -1,5 +1,6 @@
 import { DEFAULT_ROUTINES } from '../data/routines';
 import { VDOT_TABLE } from '../data/vdotTable';
+import { normalizeStructuredSteps } from '../types/running';
 import { normalizeDisciplineDetailsMap, normalizeWorkoutCategory } from './disciplines';
 import type {
   AnnouncementPriority,
@@ -770,6 +771,7 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
     const fullSettingsRow = {
       ...extendedSettingsRow,
       default_volume_unit: s.defaultVolumeUnit ?? null,
+      show_foundry_link: s.showFoundryLink !== false,
     };
     const { error } = await sb
       .from('team_settings')
@@ -1345,7 +1347,7 @@ export async function pullCloudDataset(userId: string): Promise<{
     groupPrescriptions: (r.group_prescriptions ?? {}) as Partial<
       Record<AnyTrainingGroup, GroupPrescription>
     >,
-    structuredSteps: Array.isArray(r.structured_steps) ? r.structured_steps : [],
+    structuredSteps: normalizeStructuredSteps(r.structured_steps),
     stridesRx: r.strides_rx ?? '',
     routines: Array.isArray(r.routines) ? r.routines : [],
     ...(Array.isArray(r.practice_flow)
@@ -1471,7 +1473,12 @@ export async function pullCloudDataset(userId: string): Promise<{
         name: r.name,
         sport: r.sport,
         durationWeeks: Number(r.duration_weeks),
-        days: Array.isArray(r.days) ? (r.days as PlanTemplateDay[]) : [],
+        days: Array.isArray(r.days)
+          ? (r.days as PlanTemplateDay[]).map((d) => ({
+              ...d,
+              structuredSteps: normalizeStructuredSteps(d.structuredSteps),
+            }))
+          : [],
         updatedAt: r.updated_at,
       }));
     }
@@ -1566,6 +1573,7 @@ export async function pullCloudDataset(userId: string): Promise<{
       workout_types?: TenantWorkoutType[] | null;
       custom_routines?: Routine[] | null;
       hidden_routine_ids?: string[] | null;
+      show_foundry_link?: boolean | null;
       is_suspended?: boolean;
       suspended_reason?: string;
       updated_at?: string;
@@ -1603,6 +1611,7 @@ export async function pullCloudDataset(userId: string): Promise<{
       hiddenRoutineIds: Array.isArray(sRow.hidden_routine_ids)
         ? sRow.hidden_routine_ids
         : undefined,
+      showFoundryLink: sRow.show_foundry_link !== false,
       isSuspended: Boolean(sRow.is_suspended),
       suspendedReason: typeof sRow.suspended_reason === 'string' ? sRow.suspended_reason : '',
       updatedAt: sRow.updated_at,

@@ -15,10 +15,12 @@ import {
   Search,
   ShieldCheck,
   Trash2,
+  Upload,
   UserPlus,
   Users,
   X,
 } from 'lucide-react';
+import { RosterImportModal } from './RosterImportModal';
 import type {
   Athlete,
   Coach,
@@ -85,6 +87,7 @@ interface RosterManagerPanelProps {
   isBillingReadOnly?: boolean;
   onUpdateAthlete: (athlete: Athlete) => void;
   onAddAthlete?: (athlete: Athlete) => void;
+  onImportAthletes?: (payload: { created: Athlete[]; updated: Athlete[] }) => void;
   onDeleteAthlete?: (athlete: Athlete) => void;
   onSaveCoach?: (coach: Coach) => void;
   onPromoteAthleteToCoach?: (
@@ -248,6 +251,7 @@ export function RosterManagerPanel({
   isBillingReadOnly = false,
   onUpdateAthlete,
   onAddAthlete,
+  onImportAthletes,
   onDeleteAthlete,
   onSaveCoach,
   onPromoteAthleteToCoach,
@@ -288,6 +292,7 @@ export function RosterManagerPanel({
   const [newRole, setNewRole] = useState<'athlete' | 'coach' | 'program_owner'>('athlete');
   const [newTargetAthleteId, setNewTargetAthleteId] = useState<string>('');
   const [showAddAthlete, setShowAddAthlete] = useState(false);
+  const [showImportModal, setShowImportModal] = useState(false);
   const [newFirst, setNewFirst] = useState('');
   const [newLast, setNewLast] = useState('');
   const [newEmail, setNewEmail] = useState('');
@@ -1541,6 +1546,17 @@ export function RosterManagerPanel({
                 {isAdult ? 'Add Runner' : 'Add Athlete'}
               </button>
             )}
+            {onImportAthletes && (
+              <button
+                type="button"
+                disabled={isBillingReadOnly}
+                onClick={() => setShowImportModal(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-bold disabled:opacity-45"
+              >
+                <Upload className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                Import Roster
+              </button>
+            )}
             {athleteLimit != null && (
               <span
                 className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${
@@ -2321,6 +2337,18 @@ export function RosterManagerPanel({
             </div>
           </div>
         </div>
+      )}
+      {showImportModal && onImportAthletes && (
+        <RosterImportModal
+          open={showImportModal}
+          existingAthletes={athletes}
+          trainingBands={trainingBands}
+          enabledDisciplines={enabledDisciplines}
+          coachingMode={coachingMode}
+          athleteLimit={athleteLimit}
+          onImport={onImportAthletes}
+          onClose={() => setShowImportModal(false)}
+        />
       )}
     </div>
   );

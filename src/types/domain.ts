@@ -1,3 +1,5 @@
+import type { RunWorkoutNode } from './running';
+
 export type TrainingGroup = string;
 export type PostseasonGroup = 'Varsity' | 'JV' | 'Alt';
 export type AnyTrainingGroup = TrainingGroup | PostseasonGroup;
@@ -69,6 +71,7 @@ export interface TeamSettings {
   practiceLocations?: string[];
   practiceTimes?: string[];
   allowedJoinDomains?: string[];
+  showFoundryLink?: boolean;
   isSuspended?: boolean;
   suspendedAt?: string | null;
   suspendedReason?: string;
@@ -409,7 +412,8 @@ export interface DisciplineDayDetails {
   coachNotes?: string;
 }
 
-export interface StructuredStepNode {
+/** @deprecated Legacy step node shape; normalized to `RunWorkoutNode` on load. */
+export interface LegacyStructuredStepNode {
   id: string;
   kind: 'step' | 'repeat';
   phase?: 'Warmup' | 'Active' | 'Recovery' | 'Rest' | 'Cooldown';
@@ -417,8 +421,10 @@ export interface StructuredStepNode {
   durationValue?: number;
   paceZone?: PaceZone;
   repeatCount?: number;
-  children?: StructuredStepNode[];
+  children?: LegacyStructuredStepNode[];
 }
+
+export type StructuredStepNode = RunWorkoutNode;
 
 export interface Workout {
   id: string;

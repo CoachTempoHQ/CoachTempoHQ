@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react';
-import { Check, Copy, Download, Watch, X } from 'lucide-react';
+import { Check, Copy, Download, Dumbbell, ExternalLink, Watch, X } from 'lucide-react';
 import type { AnyTrainingGroup, TrainingBand, VdotEntry, Workout } from '../types/domain';
 import { PLATFORM_NAME } from '../lib/platform';
+import { mintFoundryConnectUrl } from '../lib/foundryClient';
 import {
   buildWatchStepsForCathedralWorkout,
   compileCathedralWorkoutToIntervalsDsl,
   encodeCathedralWorkoutToFitBytes,
+  resolveLeafStepPaceLabel,
 } from '../engine/watchExport';
 
 interface WatchExportModalProps {
@@ -14,6 +16,7 @@ interface WatchExportModalProps {
   vdotEntry: VdotEntry;
   trainingBands?: TrainingBand[];
   teamName?: string;
+  canConnectFoundry?: boolean;
   onClose: () => void;
 }
 
@@ -23,9 +26,12 @@ export function WatchExportModal({
   vdotEntry,
   trainingBands,
   teamName = PLATFORM_NAME,
+  canConnectFoundry = false,
   onClose,
 }: WatchExportModalProps) {
   const [copied, setCopied] = useState(false);
+  const [foundryBusy, setFoundryBusy] = useState(false);
+  const [foundryError, setFoundryError] = useState<string | null>(null);
 
   const steps = useMemo(
     () =>
@@ -84,11 +90,20 @@ export function WatchExportModal({
     }
   };
 
-  const formatStepDur = (type: string, val: number) => {
-    if (type === 'distance') return `${Math.round(val)}m`;
+  const formatStepDur = (
+    type: string,
+    val?: number,
+    unit: 'mi' | 'km' | 'm' = 'm'
+  ) => {
+    if (type === 'distance') {
+      const safe = val ?? 0;
+      if (unit === 'mi' || unit === 'km') return `${safe} ${unit}`;
+      return `${Math.round(safe)}m`;
+    }
     if (type === 'time') {
-      const m = Math.floor(val / 60);
-      const s = Math.round(val % 60);
+      const safe = val ?? 60;
+      const m = Math.floor(safe / 60);
+      const s = Math.round(safe % 60);
       return m > 0 ? (s > 0 ? `${m}m ${s}s` : `${m} min`) : `${s}s`;
     }
     return 'Lap press';
@@ -137,32 +152,32 @@ export function WatchExportModal({
                   className="rounded-xl border border-[var(--brand-accent)]/45 bg-[var(--gold-soft)] p-3 space-y-1.5"
                 >
                   <p className="text-xs font-bold uppercase text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">
-                    {node.title} × {node.repeatCount}
+                    Repeat × {node.repeatCount}
                   </p>
                   {node.steps.map((ch, idx) => (
                     <div
-                      key={idx}
-                      className="flex items-center justify-between text-xs bg-[var(--bg-card)] px-2.5 py-1.5 rounded-lg"
+                      key={ch.id || idx}
+                      className="flex items-center justify-between gap-2 text-xs bg-[var(--bg-card)] px-2.5 py-1.5 rounded-lg"
                     >
-                      <span className="font-semibold">
-                        {ch.label} ({formatStepDur(ch.durationType, ch.durationValue)})
+                      <span className="font-semibold truncate">
+                        {ch.label || ch.intensity} ({formatStepDur(ch.durationType, ch.durationValue, ch.durationUnit)})
                       </span>
-                      <span className="tabular-nums text-[var(--text-secondary)]">
-                        {ch.paceZoneLabel}
+                      <span className="tabular-nums text-[var(--text-secondary)] shrink-0">
+                        {resolveLeafStepPaceLabel(ch)}
                       </span>
                     </div>
                   ))}
                 </div>
               ) : (
                 <div
-                  key={i}
-                  className="flex items-center justify-between text-xs rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2.5"
+                  key={node.id || i}
+                  className="flex items-center justify-between gap-2 text-xs rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2.5"
                 >
-                  <span className="font-semibold">
-                    {node.label} ({formatStepDur(node.durationType, node.durationValue)})
+                  <span className="font-semibold truncate">
+                    {node.label || node.intensity} ({formatStepDur(node.durationType, node.durationValue, node.durationUnit)})
                   </span>
-                  <span className="tabular-nums text-[var(--text-secondary)]">
-                    {node.paceZoneLabel}
+                  <span className="tabular-nums text-[var(--text-secondary)] shrink-0">
+                    {resolveLeafStepPaceLabel(node)}
                   </span>
                 </div>
               )
@@ -187,6 +202,51 @@ export function WatchExportModal({
               {intervalsDsl}
             </pre>
           </div>
+
+          {canConnectFoundry && (
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Dumbbell className="w-4 h-4 text-[var(--brand-accent)] shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-xs font-bold">Foundry Lift Calendar Sync</p>
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    Auto-sync 4 weeks of runs + 50% off Foundry
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={foundryBusy}
+                onClick={async () => {
+                  setFoundryBusy(true);
+                  setFoundryError(null);
+                  const popup = window.open('about:blank', '_blank');
+                  try {
+                    const { connectUrl } = await mintFoundryConnectUrl();
+                    if (popup && !popup.closed) {
+                      popup.location.href = connectUrl;
+                    } else {
+                      window.location.assign(connectUrl);
+                    }
+                  } catch (err) {
+                    if (popup && !popup.closed) popup.close();
+                    setFoundryError(
+                      err instanceof Error ? err.message : 'Unable to launch Foundry.'
+                    );
+                  } finally {
+                    setFoundryBusy(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-[11px] font-bold shrink-0 disabled:opacity-50"
+              >
+                {foundryBusy ? 'Connecting...' : 'Sync to Foundry'}
+                <ExternalLink className="w-3 h-3" />
+              </button>
+              {foundryError && (
+                <p className="w-full text-[11px] text-[var(--rose)]">{foundryError}</p>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="p-4 border-t border-[var(--border-subtle)] bg-[var(--bg-card)] flex flex-col sm:flex-row gap-2">

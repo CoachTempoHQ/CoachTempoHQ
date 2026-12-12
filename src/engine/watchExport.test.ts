@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { VDOT_TABLE } from '../data/vdotTable';
+import { normalizeStructuredSteps } from '../types/running';
 import { getVdotEntry } from './vdot';
 import {
   buildWatchStepsForCathedralWorkout,
   compileCathedralWorkoutToIntervalsDsl,
   encodeCathedralWorkoutToFitBytes,
+  estimateRunTotalsFromNodes,
 } from './watchExport';
 import type { Workout } from '../types/domain';
 
@@ -45,22 +47,32 @@ const EASY_STRIDES_WORKOUT: Workout = {
   stridesRx: '4 x 20 seconds at 5k effort',
 };
 
-describe('Watch export engine (.fit & Intervals.icu)', () => {
-  it('synthesizes Warmup + Main Set repeat + Cooldown for Intervals workouts and valid .FIT header', () => {
+describe('Watch export engine (canonical RunWorkoutNode, .FIT & Intervals.icu)', () => {
+  it('synthesizes Warmup + Main Set repeat + Cooldown with baked VDOT pace ranges and valid .FIT header', () => {
     const vdot55 = getVdotEntry(55, VDOT_TABLE);
     const nodes = buildWatchStepsForCathedralWorkout(INTERVAL_WORKOUT, 'Blue', vdot55);
     expect(nodes).toHaveLength(3);
     expect(nodes[0].kind).toBe('step');
+    if (nodes[0].kind === 'step') {
+      expect(nodes[0].intensity).toBe('warmup');
+      expect(nodes[0].target.type).toBe('pace_range');
+      expect(nodes[0].target.fastSecPerKm).toBeGreaterThan(200);
+      expect(nodes[0].target.slowSecPerKm).toBeGreaterThan(nodes[0].target.fastSecPerKm!);
+    }
     expect(nodes[1].kind).toBe('repeat');
     if (nodes[1].kind === 'repeat') {
       expect(nodes[1].repeatCount).toBe(4);
       expect(nodes[1].steps[0].durationValue).toBe(1000);
+      expect(nodes[1].steps[0].durationUnit).toBe('m');
+      expect(nodes[1].steps[0].target.type).toBe('pace_range');
+      expect(nodes[1].steps[0].label).toContain('vVO2');
+      expect(nodes[1].steps[1].intensity).toBe('recovery');
+      expect(nodes[1].steps[1].target.type).toBe('open');
     }
 
     const fitBytes = encodeCathedralWorkoutToFitBytes(INTERVAL_WORKOUT, 'Blue', vdot55);
     expect(fitBytes).not.toBeNull();
     expect(fitBytes!.length).toBeGreaterThan(60);
-    // Valid FIT binary header carries ".FIT" ASCII signature at bytes 8..11
     const sig = String.fromCharCode(fitBytes![8], fitBytes![9], fitBytes![10], fitBytes![11]);
     expect(sig).toBe('.FIT');
   });
@@ -84,7 +96,7 @@ describe('Watch export engine (.fit & Intervals.icu)', () => {
     );
   });
 
-  it('compiles structured Tempo and Fartlek fields directly into Watch steps', () => {
+  it('compiles structured Tempo and Fartlek fields directly into canonical RunWorkoutNode steps', () => {
     const vdot52 = getVdotEntry(52, VDOT_TABLE);
     const fartlekWorkout: Workout = {
       ...INTERVAL_WORKOUT,
@@ -121,5 +133,71 @@ describe('Watch export engine (.fit & Intervals.icu)', () => {
     }
     expect(nodes[2].kind).toBe('step');
     if (nodes[2].kind === 'step') expect(nodes[2].durationValue).toBe(480);
+
+    const totals = estimateRunTotalsFromNodes(nodes);
+    expect(totals.estimatedDurationSec).toBe(720 + 8 * 180 + 480);
+    expect(totals.estimatedDistanceMeters).toBeGreaterThan(5000);
+  });
+
+  it('upgrades legacy StructuredStepNode blocks into canonical RunWorkoutNode and bakes VDOT paces', () => {
+    const legacyRaw = [
+      {
+        id: 'legacy-1',
+        kind: 'step',
+        phase: 'Warmup',
+        durationType: 'time',
+        durationValue: 600,
+        paceZone: 'Easy',
+      },
+      {
+        id: 'legacy-rep',
+        kind: 'repeat',
+        repeatCount: 5,
+        children: [
+          {
+            id: 'legacy-ch1',
+            kind: 'step',
+            phase: 'Active',
+            durationType: 'distance',
+            durationValue: 800,
+            paceZone: 'vVO2_1K',
+          },
+          {
+            id: 'legacy-ch2',
+            kind: 'step',
+            phase: 'Recovery',
+            durationType: 'time',
+            durationValue: 90,
+            paceZone: 'Easy',
+          },
+        ],
+      },
+    ];
+
+    const normalized = normalizeStructuredSteps(legacyRaw);
+    expect(normalized).toHaveLength(2);
+    expect(normalized[0].kind).toBe('step');
+    if (normalized[0].kind === 'step') {
+      expect(normalized[0].intensity).toBe('warmup');
+      expect(normalized[0].target.type).toBe('pace_zone');
+      expect(normalized[0].target.vdotZone).toBe('Easy');
+    }
+    expect(normalized[1].kind).toBe('repeat');
+    if (normalized[1].kind === 'repeat') {
+      expect(normalized[1].steps).toHaveLength(2);
+      expect(normalized[1].steps[0].durationUnit).toBe('m');
+    }
+
+    const vdot55 = getVdotEntry(55, VDOT_TABLE);
+    const baked = buildWatchStepsForCathedralWorkout(
+      { ...INTERVAL_WORKOUT, structuredSteps: normalized },
+      'Blue',
+      vdot55
+    );
+    expect(baked[0].kind).toBe('step');
+    if (baked[0].kind === 'step') {
+      expect(baked[0].target.type).toBe('pace_range');
+      expect(baked[0].label).toContain('/mi');
+    }
   });
 });

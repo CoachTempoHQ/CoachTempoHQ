@@ -5,11 +5,19 @@ import type {
   DisciplineId,
   PaceZone,
   Routine,
-  StructuredStepNode,
   TenantWorkoutType,
   TrainingBand,
   WorkoutCategory,
 } from '../../types/domain';
+import {
+  createRunStepId,
+  mapVdotZoneToPaceZoneId,
+  normalizeStructuredSteps,
+  type RunLeafStep,
+  type RunStepDistanceUnit,
+  type RunStepIntensity,
+  type RunWorkoutNode,
+} from '../../types/running';
 import { PracticeFlowEditor } from './PracticeFlowEditor';
 import { getAutoStridesForWeek } from '../../engine/schedule';
 import { defaultPaceZoneForCategory } from '../../engine/vdot';
@@ -143,58 +151,198 @@ export function DaySettingsDrawer({
     return durationSec >= 60 && durationSec % 60 === 0 ? 'min' : 'sec';
   };
 
-  const addSimpleStep = (phase: 'Warmup' | 'Active' | 'Cooldown') => {
-    const newNode: StructuredStepNode = {
-      id: `step-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+  const normalizedSteps = normalizeStructuredSteps(w.structuredSteps);
+
+  const addSimpleStep = (intensity: 'warmup' | 'active' | 'cooldown') => {
+    const defaultLabel =
+      intensity === 'warmup' ? 'Warmup' : intensity === 'cooldown' ? 'Cooldown' : 'Run';
+    const zone: PaceZone = intensity === 'active' ? w.primaryPaceZone : 'Easy';
+    const newNode: RunLeafStep = {
       kind: 'step',
-      phase,
+      id: createRunStepId(),
+      label: defaultLabel,
+      intensity,
       durationType: 'time',
-      durationValue: phase === 'Active' ? 1200 : 600,
-      paceZone: phase === 'Active' ? w.primaryPaceZone : 'Easy',
+      durationValue: intensity === 'active' ? 1200 : 600,
+      target: {
+        type: 'pace_zone',
+        paceZone: mapVdotZoneToPaceZoneId(zone),
+        vdotZone: zone,
+      },
     };
-    patchWorkout({ structuredSteps: [...w.structuredSteps, newNode] });
+    patchWorkout({ structuredSteps: [...normalizedSteps, newNode] });
   };
 
   const addRepeatBlock = () => {
-    const newNode: StructuredStepNode = {
-      id: `rep-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    const activeZone: PaceZone = w.primaryPaceZone || defaultPaceZoneForCategory(w.workoutCategory);
+    const newNode: RunWorkoutNode = {
       kind: 'repeat',
+      id: createRunStepId(),
       repeatCount: 4,
-      children: [
+      steps: [
         {
-          id: `ch1-${Date.now()}`,
           kind: 'step',
-          phase: 'Active',
+          id: createRunStepId(),
+          label: 'Work',
+          intensity: 'active',
           durationType: 'distance',
           durationValue: w.repDistanceM ?? 1000,
-          paceZone: w.primaryPaceZone || defaultPaceZoneForCategory(w.workoutCategory),
+          durationUnit: 'm',
+          target: {
+            type: 'pace_zone',
+            paceZone: mapVdotZoneToPaceZoneId(activeZone),
+            vdotZone: activeZone,
+          },
         },
         {
-          id: `ch2-${Date.now()}`,
           kind: 'step',
-          phase: 'Recovery',
+          id: createRunStepId(),
+          label: 'Recovery',
+          intensity: 'recovery',
           durationType: 'time',
           durationValue: 120,
-          paceZone: 'Easy',
+          target: { type: 'open' },
         },
       ],
     };
-    patchWorkout({ structuredSteps: [...w.structuredSteps, newNode] });
+    patchWorkout({ structuredSteps: [...normalizedSteps, newNode] });
   };
 
   const updateStepNode = (
     nodeId: string,
-    updater: (node: StructuredStepNode) => StructuredStepNode
+    updater: (node: RunWorkoutNode) => RunWorkoutNode
   ) => {
     patchWorkout({
-      structuredSteps: w.structuredSteps.map((n) => (n.id === nodeId ? updater(n) : n)),
+      structuredSteps: normalizedSteps.map((n) => (n.id === nodeId ? updater(n) : n)),
     });
   };
 
   const removeStepNode = (nodeId: string) => {
     patchWorkout({
-      structuredSteps: w.structuredSteps.filter((n) => n.id !== nodeId),
+      structuredSteps: normalizedSteps.filter((n) => n.id !== nodeId),
     });
+  };
+
+  const intensityLabel = (intensity: RunStepIntensity) =>
+    intensity.charAt(0).toUpperCase() + intensity.slice(1);
+
+  const renderTargetControls = (
+    step: RunLeafStep,
+    onPatchStep: (patch: Partial<RunLeafStep>) => void,
+    compact = false
+  ) => {
+    const tType = step.target.type;
+    const mode =
+      tType === 'hr_zone'
+        ? 'hr_zone'
+        : tType === 'rpe'
+          ? 'rpe'
+          : tType === 'open'
+            ? 'open'
+            : 'vdot';
+
+    return (
+      <div className={compact ? 'col-span-5 flex items-center gap-1' : 'flex items-center gap-1.5 flex-1 min-w-[160px]'}>
+        <select
+          aria-label="Target type"
+          value={mode}
+          onChange={(e) => {
+            const next = e.target.value;
+            if (next === 'open') {
+              onPatchStep({ target: { type: 'open' } });
+            } else if (next === 'hr_zone') {
+              onPatchStep({ target: { type: 'hr_zone', hrZone: step.target.hrZone ?? 2 } });
+            } else if (next === 'rpe') {
+              onPatchStep({
+                target: {
+                  type: 'rpe',
+                  rpeMin: step.target.rpeMin ?? 6,
+                  rpeMax: step.target.rpeMax ?? 7,
+                },
+              });
+            } else {
+              const z = step.target.vdotZone ?? 'Easy';
+              onPatchStep({
+                target: {
+                  type: 'pace_zone',
+                  paceZone: mapVdotZoneToPaceZoneId(z),
+                  vdotZone: z,
+                },
+              });
+            }
+          }}
+          className="px-1.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[11px] font-semibold"
+        >
+          <option value="vdot">VDOT</option>
+          <option value="hr_zone">HR Zone</option>
+          <option value="rpe">RPE</option>
+          <option value="open">Open</option>
+        </select>
+
+        {mode === 'vdot' && (
+          <select
+            aria-label="VDOT pace zone"
+            value={step.target.vdotZone ?? 'Easy'}
+            onChange={(e) => {
+              const z = e.target.value as PaceZone;
+              onPatchStep({
+                target: {
+                  type: 'pace_zone',
+                  paceZone: mapVdotZoneToPaceZoneId(z),
+                  vdotZone: z,
+                },
+              });
+            }}
+            className="flex-1 min-w-0 px-1.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[11px]"
+          >
+            {PACE_ZONES.map((z) => (
+              <option key={z.value} value={z.value}>
+                {z.label}
+              </option>
+            ))}
+          </select>
+        )}
+
+        {mode === 'hr_zone' && (
+          <select
+            aria-label="Heart rate zone"
+            value={step.target.hrZone ?? 2}
+            onChange={(e) =>
+              onPatchStep({
+                target: { type: 'hr_zone', hrZone: Number(e.target.value) || 2 },
+              })
+            }
+            className="flex-1 min-w-0 px-1.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[11px]"
+          >
+            {[1, 2, 3, 4, 5].map((z) => (
+              <option key={z} value={z}>
+                Zone {z}
+              </option>
+            ))}
+          </select>
+        )}
+
+        {mode === 'rpe' && (
+          <select
+            aria-label="RPE effort"
+            value={step.target.rpeMin ?? 6}
+            onChange={(e) => {
+              const rpe = Number(e.target.value) || 6;
+              onPatchStep({
+                target: { type: 'rpe', rpeMin: rpe, rpeMax: rpe },
+              });
+            }}
+            className="flex-1 min-w-0 px-1.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[11px]"
+          >
+            {[2, 3, 4, 5, 6, 7, 8, 9, 10].map((r) => (
+              <option key={r} value={r}>
+                RPE {r}/10
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+    );
   };
 
   return (
@@ -504,19 +652,19 @@ export function DaySettingsDrawer({
           <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-3.5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-bold uppercase tracking-wide text-[var(--text-secondary)]">
-                Watch Step Blocks ({w.structuredSteps.length})
+                Watch Step Blocks ({normalizedSteps.length})
               </span>
               <div className="flex flex-wrap gap-1.5">
                 <button
                   type="button"
-                  onClick={() => addSimpleStep('Warmup')}
+                  onClick={() => addSimpleStep('warmup')}
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-xs font-semibold"
                 >
                   <Plus className="w-3 h-3" /> WU
                 </button>
                 <button
                   type="button"
-                  onClick={() => addSimpleStep('Active')}
+                  onClick={() => addSimpleStep('active')}
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-xs font-semibold"
                 >
                   <Plus className="w-3 h-3" /> Block
@@ -530,7 +678,7 @@ export function DaySettingsDrawer({
                 </button>
                 <button
                   type="button"
-                  onClick={() => addSimpleStep('Cooldown')}
+                  onClick={() => addSimpleStep('cooldown')}
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-xs font-semibold"
                 >
                   <Plus className="w-3 h-3" /> CD
@@ -538,14 +686,14 @@ export function DaySettingsDrawer({
               </div>
             </div>
 
-            {w.structuredSteps.length === 0 ? (
+            {normalizedSteps.length === 0 ? (
               <p className="text-[11px] text-[var(--text-muted)]">
-                Leave empty to auto-compile Garmin .FIT &amp; Intervals.icu from your numeric
-                cell inputs above.
+                Leave empty to auto-compile Garmin .FIT &amp; Foundry Sync from your numeric cell
+                inputs above.
               </p>
             ) : (
               <div className="space-y-2">
-                {w.structuredSteps.map((node) =>
+                {normalizedSteps.map((node) =>
                   node.kind === 'repeat' ? (
                     <div
                       key={node.id}
@@ -560,10 +708,14 @@ export function DaySettingsDrawer({
                             max={30}
                             value={node.repeatCount ?? 4}
                             onChange={(e) =>
-                              updateStepNode(node.id, (cur) => ({
-                                ...cur,
-                                repeatCount: Math.max(2, Number(e.target.value) || 2),
-                              }))
+                              updateStepNode(node.id, (cur) =>
+                                cur.kind === 'repeat'
+                                  ? {
+                                      ...cur,
+                                      repeatCount: Math.max(2, Number(e.target.value) || 2),
+                                    }
+                                  : cur
+                              )
                             }
                             className="w-14 px-2 py-1 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-center tabular-nums"
                           />
@@ -578,94 +730,113 @@ export function DaySettingsDrawer({
                         </button>
                       </div>
 
-                      {(node.children ?? []).map((child, cIdx) => {
+                      {node.steps.map((child, cIdx) => {
                         const isDist = child.durationType === 'distance';
+                        const isOpen = child.durationType === 'open';
                         const childUnit = getStepTimeUnit(child.id, child.durationValue ?? 60);
+                        const distUnit: RunStepDistanceUnit = child.durationUnit ?? 'm';
                         const displayVal = isDist
-                          ? child.durationValue ?? 400
+                          ? child.durationValue ?? (distUnit === 'm' ? 400 : 1)
                           : childUnit === 'min'
                             ? Math.round(((child.durationValue ?? 60) / 60) * 10) / 10
                             : child.durationValue ?? 60;
 
+                        const patchChild = (patch: Partial<RunLeafStep>) => {
+                          updateStepNode(node.id, (cur) =>
+                            cur.kind === 'repeat'
+                              ? {
+                                  ...cur,
+                                  steps: cur.steps.map((c, idx) =>
+                                    idx === cIdx ? { ...c, ...patch } : c
+                                  ),
+                                }
+                              : cur
+                          );
+                        };
+
                         return (
                           <div key={child.id} className="grid grid-cols-12 gap-1.5 text-xs items-center">
-                            <span className="col-span-3 px-2 py-1.5 rounded-lg bg-[var(--bg-card)] font-semibold truncate">
-                              {child.phase ?? 'Active'}
-                            </span>
                             <input
-                              type="number"
-                              min={1}
-                              step="any"
-                              value={displayVal}
-                              onChange={(e) => {
-                                const rawNum = Math.max(1, Number(e.target.value) || 1);
-                                const nextVal = isDist
-                                  ? Math.round(rawNum)
-                                  : childUnit === 'min'
-                                    ? Math.round(rawNum * 60)
-                                    : Math.round(rawNum);
-                                updateStepNode(node.id, (cur) => ({
-                                  ...cur,
-                                  children: (cur.children ?? []).map((c, idx) =>
-                                    idx === cIdx ? { ...c, durationValue: nextVal } : c
-                                  ),
-                                }));
-                              }}
-                              className="col-span-3 px-2 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-center tabular-nums"
+                              type="text"
+                              value={child.label ?? intensityLabel(child.intensity)}
+                              onChange={(e) => patchChild({ label: e.target.value })}
+                              aria-label="Repeat step label"
+                              className="col-span-3 px-2 py-1 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] font-semibold truncate"
                             />
+                            {!isOpen ? (
+                              <input
+                                type="number"
+                                min={0.1}
+                                step="any"
+                                value={displayVal}
+                                onChange={(e) => {
+                                  const rawNum = Math.max(0.1, Number(e.target.value) || 1);
+                                  const nextVal = isDist
+                                    ? distUnit === 'm'
+                                      ? Math.round(rawNum)
+                                      : Math.round(rawNum * 100) / 100
+                                    : childUnit === 'min'
+                                      ? Math.round(rawNum * 60)
+                                      : Math.round(rawNum);
+                                  patchChild({ durationValue: nextVal });
+                                }}
+                                className="col-span-2 px-1.5 py-1 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-center tabular-nums"
+                              />
+                            ) : (
+                              <span className="col-span-2 text-center text-[10px] text-[var(--text-muted)]">
+                                Lap
+                              </span>
+                            )}
                             <select
-                              value={isDist ? 'distance' : childUnit}
+                              value={isDist ? `dist:${distUnit}` : isOpen ? 'open' : childUnit}
                               onChange={(e) => {
                                 const mode = e.target.value;
-                                if (mode === 'distance') {
-                                  updateStepNode(node.id, (cur) => ({
-                                    ...cur,
-                                    children: (cur.children ?? []).map((c, idx) =>
-                                      idx === cIdx
-                                        ? { ...c, durationType: 'distance', durationValue: 400 }
-                                        : c
-                                    ),
-                                  }));
+                                if (mode === 'open') {
+                                  patchChild({
+                                    durationType: 'open',
+                                    durationValue: undefined,
+                                    durationUnit: undefined,
+                                  });
+                                } else if (mode.startsWith('dist:')) {
+                                  const nextDistUnit = mode.slice(5) as RunStepDistanceUnit;
+                                  patchChild({
+                                    durationType: 'distance',
+                                    durationUnit: nextDistUnit,
+                                    durationValue:
+                                      child.durationType === 'distance' && child.durationValue
+                                        ? child.durationValue
+                                        : nextDistUnit === 'm'
+                                          ? 400
+                                          : 1,
+                                  });
                                 } else {
                                   const nextUnit = mode as 'min' | 'sec';
                                   setStepTimeUnitOverride((prev) => ({
                                     ...prev,
                                     [child.id]: nextUnit,
                                   }));
-                                  updateStepNode(node.id, (cur) => ({
-                                    ...cur,
-                                    children: (cur.children ?? []).map((c, idx) =>
-                                      idx === cIdx ? { ...c, durationType: 'time' } : c
-                                    ),
-                                  }));
+                                  patchChild({
+                                    durationType: 'time',
+                                    durationUnit: undefined,
+                                    durationValue:
+                                      child.durationType === 'time' && child.durationValue
+                                        ? child.durationValue
+                                        : nextUnit === 'min'
+                                          ? 120
+                                          : 60,
+                                  });
                                 }
                               }}
-                              className="col-span-2 px-1 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] font-semibold"
+                              className="col-span-2 px-1 py-1 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] font-semibold"
                             >
                               <option value="min">min</option>
                               <option value="sec">sec</option>
-                              <option value="distance">m</option>
+                              <option value="dist:m">m</option>
+                              <option value="dist:km">km</option>
+                              <option value="dist:mi">mi</option>
+                              <option value="open">open</option>
                             </select>
-                            <select
-                              value={child.paceZone ?? 'Easy'}
-                              onChange={(e) =>
-                                updateStepNode(node.id, (cur) => ({
-                                  ...cur,
-                                  children: (cur.children ?? []).map((c, idx) =>
-                                    idx === cIdx
-                                      ? { ...c, paceZone: e.target.value as PaceZone }
-                                      : c
-                                  ),
-                                }))
-                              }
-                              className="col-span-4 px-2 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)]"
-                            >
-                              {PACE_ZONES.map((z) => (
-                                <option key={z.value} value={z.value}>
-                                  {z.label}
-                                </option>
-                              ))}
-                            </select>
+                            {renderTargetControls(child, patchChild, true)}
                           </div>
                         );
                       })}
@@ -673,87 +844,112 @@ export function DaySettingsDrawer({
                   ) : (
                     (() => {
                       const dType = node.durationType ?? 'time';
+                      const distUnit: RunStepDistanceUnit = node.durationUnit ?? 'm';
                       const stepUnit = getStepTimeUnit(node.id, node.durationValue ?? 600);
                       const displayVal =
                         dType === 'distance'
-                          ? node.durationValue ?? 1000
+                          ? node.durationValue ?? (distUnit === 'm' ? 1000 : 1)
                           : dType === 'time'
                             ? stepUnit === 'min'
                               ? Math.round(((node.durationValue ?? 600) / 60) * 10) / 10
                               : node.durationValue ?? 60
                             : 0;
 
+                      const patchLeaf = (patch: Partial<RunLeafStep>) => {
+                        updateStepNode(node.id, (cur) =>
+                          cur.kind === 'step' ? { ...cur, ...patch } : cur
+                        );
+                      };
+
                       return (
                         <div
                           key={node.id}
                           className="flex flex-wrap items-center gap-2 p-2 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] text-xs"
                         >
-                          <span className="font-bold w-16">{node.phase}</span>
+                          <input
+                            type="text"
+                            value={node.label ?? intensityLabel(node.intensity)}
+                            onChange={(e) => patchLeaf({ label: e.target.value })}
+                            aria-label="Step label"
+                            className="font-bold w-24 px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)]"
+                          />
                           {dType !== 'open' && (
                             <input
                               type="number"
-                              min={1}
+                              min={0.1}
                               step="any"
                               value={displayVal}
                               onChange={(e) => {
-                                const rawNum = Math.max(1, Number(e.target.value) || 1);
+                                const rawNum = Math.max(0.1, Number(e.target.value) || 1);
                                 const nextVal =
                                   dType === 'distance'
-                                    ? Math.round(rawNum)
+                                    ? distUnit === 'm'
+                                      ? Math.round(rawNum)
+                                      : Math.round(rawNum * 100) / 100
                                     : stepUnit === 'min'
                                       ? Math.round(rawNum * 60)
                                       : Math.round(rawNum);
-                                updateStepNode(node.id, (cur) => ({
-                                  ...cur,
-                                  durationValue: nextVal,
-                                }));
+                                patchLeaf({ durationValue: nextVal });
                               }}
                               className="w-16 px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] text-center tabular-nums"
                             />
                           )}
                           <select
-                            value={dType === 'time' ? stepUnit : dType}
+                            value={
+                              dType === 'time'
+                                ? stepUnit
+                                : dType === 'distance'
+                                  ? `dist:${distUnit}`
+                                  : 'open'
+                            }
                             onChange={(e) => {
                               const mode = e.target.value;
-                              if (mode === 'open' || mode === 'distance') {
-                                updateStepNode(node.id, (cur) => ({
-                                  ...cur,
-                                  durationType: mode,
-                                }));
+                              if (mode === 'open') {
+                                patchLeaf({
+                                  durationType: 'open',
+                                  durationValue: undefined,
+                                  durationUnit: undefined,
+                                });
+                              } else if (mode.startsWith('dist:')) {
+                                const nextDistUnit = mode.slice(5) as RunStepDistanceUnit;
+                                patchLeaf({
+                                  durationType: 'distance',
+                                  durationUnit: nextDistUnit,
+                                  durationValue:
+                                    node.durationType === 'distance' && node.durationValue
+                                      ? node.durationValue
+                                      : nextDistUnit === 'm'
+                                        ? 1000
+                                        : 1,
+                                });
                               } else {
+                                const nextUnit = mode as 'min' | 'sec';
                                 setStepTimeUnitOverride((prev) => ({
                                   ...prev,
-                                  [node.id]: mode as 'min' | 'sec',
+                                  [node.id]: nextUnit,
                                 }));
-                                updateStepNode(node.id, (cur) => ({
-                                  ...cur,
+                                patchLeaf({
                                   durationType: 'time',
-                                }));
+                                  durationUnit: undefined,
+                                  durationValue:
+                                    node.durationType === 'time' && node.durationValue
+                                      ? node.durationValue
+                                      : nextUnit === 'min'
+                                        ? 600
+                                        : 60,
+                                });
                               }
                             }}
                             className="px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)]"
                           >
                             <option value="min">Minutes</option>
                             <option value="sec">Seconds</option>
-                            <option value="distance">Meters</option>
+                            <option value="dist:m">Meters</option>
+                            <option value="dist:km">Kilometers</option>
+                            <option value="dist:mi">Miles</option>
                             <option value="open">Open</option>
                           </select>
-                          <select
-                            value={node.paceZone ?? 'Easy'}
-                            onChange={(e) =>
-                              updateStepNode(node.id, (cur) => ({
-                                ...cur,
-                                paceZone: e.target.value as PaceZone,
-                              }))
-                            }
-                            className="flex-1 min-w-[110px] px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)]"
-                          >
-                            {PACE_ZONES.map((z) => (
-                              <option key={z.value} value={z.value}>
-                                {z.label}
-                              </option>
-                            ))}
-                          </select>
+                          {renderTargetControls(node, patchLeaf, false)}
                           <button
                             type="button"
                             onClick={() => removeStepNode(node.id)}

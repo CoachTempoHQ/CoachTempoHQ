@@ -88,6 +88,7 @@ export const DEFAULT_TEAM_SETTINGS: TeamSettings = {
   weatherLabel: 'Indianapolis, IN',
   weatherLat: 39.8528,
   weatherLon: -86.0853,
+  showFoundryLink: true,
   practiceLocations: [...CATHEDRAL_PRACTICE_LOCATIONS],
   practiceTimes: [...DEFAULT_PRACTICE_TIMES],
 };
@@ -427,6 +428,7 @@ export function sanitizeTeamSettings(
     weatherLabel,
     weatherLat,
     weatherLon,
+    showFoundryLink: raw.showFoundryLink !== false,
     practiceLocations: cleanList(raw.practiceLocations, defaultLocs),
     practiceTimes: cleanList(raw.practiceTimes, DEFAULT_PRACTICE_TIMES),
     ...(raw.isSuspended ? { isSuspended: true } : {}),

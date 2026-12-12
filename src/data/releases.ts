@@ -2,6 +2,17 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.26.0',
+    date: '2026-12-11',
+    title: 'Roster Import Wizard, Unified Watch Format & One-Click Foundry Sync',
+    highlights: [
+      'Added a 3-step Roster Import Wizard in Roster & Staff supporting .csv, .txt/.tsv, .xlsx, Excel-compatible .xls exports, and direct clipboard paste—complete with downloadable CSV and copiable Excel/Sheets templates.',
+      'Smart import normalization automatically converts Gender variants (Male/Female/Boys/Girls) and Grades (9–12 / Fr–Sr) to graduation years, strips extra Final Forms PII columns client-side, auto-skips exact duplicates (with optional blank-field backfill), and flags close matches (nicknames, typos, swapped names) for side-by-side Merge, Import New, or Skip review.',
+      'Aligned TempoHQ running workouts with Foundry’s canonical step format and Garmin Training API v2 JSON, baking each runner’s live VDOT pace ranges directly into every step.',
+      'Added one-click Connect to Foundry (50% Off) in Settings and the Watch Export modal (plus a coach visibility toggle in Settings → Training Setup) to automatically push the next 4 weeks of runs to Foundry Lift.',
+    ],
+  },
+  {
     version: '1.25.2',
     date: '2026-12-11',
     title: 'New TempoHQ Running Emblem & Branded Billing Polish',
