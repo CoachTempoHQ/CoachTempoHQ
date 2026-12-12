@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.27.0',
+    date: '2026-12-12',
+    title: 'Laptop-First Coach Studio & Website Settings Redesign',
+    highlights: [
+      'Added a persistent left-sidebar Coach Studio on laptop and desktop screens (`>= 1024px`) with quick access to Home, Plan, Team, Compete, Settings, Billing & Plan, discipline scoping, Athlete Preview, cloud sync status, and Light/Dark mode.',
+      'Replaced redundant stacked top/tab bars on desktop Coach views with a single clean workspace header and inline section switcher, while expanding desktop alert queues and planner toolbars.',
+      'Redesigned Settings into a classic 2-column Website Settings studio with grouped left-rail navigation, per-section unsaved change indicators, a Focused vs. Show All toggle, and dedicated sections for Branding, Seasons, Weather & Practice, Training Bands, Disciplines & Meets, Workout Types, Routines, Integrations, and Billing.',
+    ],
+  },
+  {
     version: '1.26.0',
     date: '2026-12-11',
     title: 'Roster Import Wizard, Unified Watch Format & One-Click Foundry Sync',

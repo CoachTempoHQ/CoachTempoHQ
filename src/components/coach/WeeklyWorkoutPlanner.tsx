@@ -547,7 +547,7 @@ export function WeeklyWorkoutPlanner({
         </div>
 
         {/* Row 2: Week Selector Bar */}
-        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--border-subtle)]">
+        <div className="flex flex-wrap lg:flex-nowrap items-center gap-1.5 pt-2 border-t border-[var(--border-subtle)]">
           <button
             type="button"
             onClick={() => handleSelectWeek(Math.max(1, selectedWeekNum - 1))}
