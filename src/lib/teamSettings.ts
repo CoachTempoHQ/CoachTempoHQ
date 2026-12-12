@@ -1,6 +1,7 @@
 import type {
   CoachingMode,
   DisciplineId,
+  TeamLevel,
   TeamLogoIconId,
   TeamSettings,
   TenantWorkoutType,
@@ -16,6 +17,49 @@ import {
   formatPlatformDocumentTitle,
 } from './platform';
 import { sanitizeCustomRoutines } from './practiceFlow';
+
+export const TEAM_LEVEL_OPTIONS: Array<{
+  id: TeamLevel;
+  label: string;
+  shortLabel: string;
+  description: string;
+}> = [
+  {
+    id: 'high_school',
+    label: 'High School',
+    shortLabel: 'High School',
+    description: '1600m / 3200m / 5K XC, class grad years & state meet milestones',
+  },
+  {
+    id: 'collegiate',
+    label: 'Collegiate (NCAA / NAIA)',
+    shortLabel: 'Collegiate',
+    description: '1500m / 3K / Steeple / 5K / 10K Track, 6K & 8K XC & championship dates',
+  },
+  {
+    id: 'club',
+    label: 'Club / Post-Collegiate',
+    shortLabel: 'Club Team',
+    description: 'Team group training for 5K–10K road/track, 6K/8K XC & club meets',
+  },
+];
+
+export function getEffectiveTeamLevel(settings?: Pick<TeamSettings, 'teamLevel'> | null): TeamLevel {
+  if (settings?.teamLevel === 'collegiate' || settings?.teamLevel === 'club') {
+    return settings.teamLevel;
+  }
+  return 'high_school';
+}
+
+export function getTeamModeLabel(
+  coachingMode: CoachingMode,
+  teamLevel?: TeamLevel | null
+): string {
+  if (coachingMode === 'adult') return 'Adult 1-on-1';
+  if (teamLevel === 'collegiate') return 'Collegiate Team';
+  if (teamLevel === 'club') return 'Club Team';
+  return 'Team Mode';
+}
 
 export const ALLOWED_LOGO_ICONS: TeamLogoIconId[] = [
   'Award',
@@ -234,6 +278,12 @@ export function sanitizeTeamSettings(
   const coachingMode: CoachingMode =
     raw.coachingMode === 'adult' ? 'adult' : 'high_school';
 
+  const teamLevel: TeamLevel | undefined =
+    coachingMode === 'high_school' &&
+    (raw.teamLevel === 'high_school' || raw.teamLevel === 'collegiate' || raw.teamLevel === 'club')
+      ? raw.teamLevel
+      : undefined;
+
   const defaultVolumeUnit: VolumeUnit | undefined =
     raw.defaultVolumeUnit === 'mi'
       ? 'mi'
@@ -407,6 +457,7 @@ export function sanitizeTeamSettings(
   return {
     programId,
     coachingMode,
+    ...(teamLevel ? { teamLevel } : {}),
     ...(defaultVolumeUnit ? { defaultVolumeUnit } : {}),
     teamName,
     teamSubtitle,

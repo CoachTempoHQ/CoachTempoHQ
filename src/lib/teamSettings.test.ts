@@ -5,6 +5,7 @@ import {
   DEFAULT_TRAINING_BANDS,
   generateBandId,
   getContrastTextColor,
+  getTeamModeLabel,
   normalizeHexColor,
   sanitizeTeamSettings,
 } from './teamSettings';
@@ -165,5 +166,25 @@ describe('teamSettings & dynamic group colors', () => {
     expect(
       sanitizeTeamSettings({ defaultVolumeUnit: 'km' as never }).defaultVolumeUnit
     ).toBeUndefined();
+  });
+
+  it('preserves collegiate & club teamLevel only in Team Mode and formats mode badges cleanly', () => {
+    expect(
+      sanitizeTeamSettings({ coachingMode: 'high_school', teamLevel: 'collegiate' }).teamLevel
+    ).toBe('collegiate');
+    expect(
+      sanitizeTeamSettings({ coachingMode: 'high_school', teamLevel: 'club' }).teamLevel
+    ).toBe('club');
+    expect(
+      sanitizeTeamSettings({ coachingMode: 'adult', teamLevel: 'collegiate' }).teamLevel
+    ).toBeUndefined();
+    expect(
+      sanitizeTeamSettings({ coachingMode: 'high_school', teamLevel: 'pro' as never }).teamLevel
+    ).toBeUndefined();
+
+    expect(getTeamModeLabel('high_school', 'collegiate')).toBe('Collegiate Team');
+    expect(getTeamModeLabel('high_school', 'club')).toBe('Club Team');
+    expect(getTeamModeLabel('high_school', 'high_school')).toBe('Team Mode');
+    expect(getTeamModeLabel('adult')).toBe('Adult 1-on-1');
   });
 });

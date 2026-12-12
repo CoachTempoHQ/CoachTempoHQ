@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Calendar, CheckCircle2, Edit3, Plus } from 'lucide-react';
-import type { CoachingMode, Season, SeasonSport } from '../../types/domain';
+import type { CoachingMode, Season, SeasonSport, TeamLevel } from '../../types/domain';
 import {
   buildSeasonFromMilestones,
   validateSeasonMilestoneDates,
@@ -9,6 +9,7 @@ import {
 interface SeasonManagerPanelProps {
   seasons: Season[];
   coachingMode: CoachingMode;
+  teamLevel?: TeamLevel;
   onSaveSeason: (season: Season) => void;
 }
 
@@ -21,9 +22,11 @@ function addDaysIsoLocal(iso: string, days: number): string {
 export function SeasonManagerPanel({
   seasons,
   coachingMode,
+  teamLevel = 'high_school',
   onSaveSeason,
 }: SeasonManagerPanelProps) {
   const isAdult = coachingMode === 'adult';
+  const isHighSchool = teamLevel === 'high_school';
   const todayDefault = new Date().toISOString().slice(0, 10);
 
   const [formOpen, setFormOpen] = useState(false);
@@ -190,7 +193,9 @@ export function SeasonManagerPanel({
               {isAdult ? 'Training Blocks & Seasons' : 'Seasons & Key Milestone Dates'}
             </h2>
             <p className="text-xs text-[var(--text-muted)]">
-              Create or edit seasons, preseason conditioning dates, postseason starts, and Boys/Girls State dates.
+              {isHighSchool
+                ? 'Create or edit seasons, preseason conditioning dates, postseason starts, and Boys/Girls State dates.'
+                : 'Create or edit seasons, preseason conditioning dates, postseason starts, and Championship dates.'}
             </p>
           </div>
         </div>
@@ -303,7 +308,7 @@ export function SeasonManagerPanel({
 
               <div>
                 <label className="block text-[10px] font-bold uppercase text-[var(--text-muted)] mb-1">
-                  Call Out Meeting Date (Optional)
+                  {isHighSchool ? 'Call Out Meeting Date (Optional)' : 'Team / Preseason Meeting (Optional)'}
                 </label>
                 <input
                   type="date"
@@ -351,7 +356,7 @@ export function SeasonManagerPanel({
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="block text-[10px] font-bold uppercase text-[var(--text-muted)]">
-                    Boys State Championship
+                    {isHighSchool ? 'Boys State Championship' : "Men's / Primary Championship"}
                   </label>
                   {boysStateMeetDate && boysStateMeetDate !== girlsStateMeetDate && (
                     <button
@@ -379,7 +384,7 @@ export function SeasonManagerPanel({
 
               <div>
                 <label className="block text-[10px] font-bold uppercase text-[var(--text-muted)] mb-1">
-                  Girls State Championship
+                  {isHighSchool ? 'Girls State Championship' : "Women's / Secondary Championship"}
                 </label>
                 <input
                   type="date"

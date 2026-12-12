@@ -6,6 +6,7 @@ export type AnyTrainingGroup = TrainingGroup | PostseasonGroup;
 
 export type TeamLogoIconId = 'Award' | 'Flame' | 'Shield' | 'Trophy' | 'Zap' | 'Compass' | 'Star';
 export type CoachingMode = 'high_school' | 'adult';
+export type TeamLevel = 'high_school' | 'collegiate' | 'club';
 export type VolumeUnit = 'min' | 'mi';
 
 export type DisciplineId = 'sprints' | 'hurdles' | 'mid_distance' | 'distance';
@@ -50,6 +51,7 @@ export interface TrainingBand {
 export interface TeamSettings {
   programId?: string;
   coachingMode: CoachingMode;
+  teamLevel?: TeamLevel;
   teamName: string;
   teamSubtitle: string;
   primaryColor: string;

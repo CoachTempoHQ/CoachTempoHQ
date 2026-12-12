@@ -90,6 +90,7 @@ interface RosterManagerPanelProps {
   trainingBands?: TrainingBand[];
   enabledDisciplines?: DisciplineId[];
   coachingMode?: CoachingMode;
+  teamLevel?: 'high_school' | 'collegiate' | 'club';
   teamName?: string;
   isAdmin?: boolean;
   athleteLimit?: number | null;
@@ -269,6 +270,7 @@ export function RosterManagerPanel({
   trainingBands = DEFAULT_TRAINING_BANDS,
   enabledDisciplines = ['distance'],
   coachingMode = 'high_school',
+  teamLevel = 'high_school',
   teamName = PLATFORM_NAME,
   isAdmin = false,
   athleteLimit = null,
@@ -1752,7 +1754,11 @@ export function RosterManagerPanel({
                 max={2038}
                 value={newGradYear}
                 onChange={(e) => setNewGradYear(e.target.value)}
-                placeholder="Grad Yr"
+                placeholder={
+                  teamLevel === 'collegiate' || teamLevel === 'club'
+                    ? 'Eligibility / Yr (opt)'
+                    : 'Grad Yr'
+                }
                 className="px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs tabular-nums"
               />
             ) : (

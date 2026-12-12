@@ -79,6 +79,7 @@ export function computeDirtySettingsSections(
   return {
     identity:
       cleanDraft.coachingMode !== cleanSaved.coachingMode ||
+      (cleanDraft.teamLevel ?? 'high_school') !== (cleanSaved.teamLevel ?? 'high_school') ||
       cleanDraft.teamName !== cleanSaved.teamName ||
       cleanDraft.teamSubtitle !== cleanSaved.teamSubtitle ||
       cleanDraft.primaryColor !== cleanSaved.primaryColor ||

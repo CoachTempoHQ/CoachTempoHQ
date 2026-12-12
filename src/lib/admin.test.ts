@@ -6,6 +6,7 @@ import {
   formatRelativeTimestamp,
   isProtectedProgram,
 } from './admin';
+import { hydrateAdminPreviewDataset } from './sync';
 
 const SAMPLE_PROGRAMS: AdminProgramSummary[] = [
   {
@@ -89,5 +90,73 @@ describe('Super-admin tenant monitor helpers', () => {
     const formatted = formatRelativeTimestamp('2026-12-07T15:30:00Z');
     expect(formatted).toContain('2026');
     expect(formatted).toContain('Dec');
+  });
+
+  it('hydrates an admin live tenant preview payload with teamSettings, contacts, and billing', () => {
+    const { dataset, teamSettings } = hydrateAdminPreviewDataset(
+      {
+        teamSettings: {
+          program_id: 'PRG-COLLEGE',
+          coaching_mode: 'high_school',
+          team_level: 'collegiate',
+          team_name: 'Midwest State XC',
+          team_subtitle: 'D1 Track & Cross Country',
+          primary_color: '#1E3A8A',
+          accent_color: '#F59E0B',
+        },
+        seasons: [
+          {
+            id: 'SEA-1',
+            program_id: 'PRG-COLLEGE',
+            name: '2027 XC',
+            sport: 'XC',
+            start_date: '2027-08-15',
+            end_date: '2027-11-22',
+            is_active: true,
+          },
+        ],
+        athletes: [
+          {
+            id: 'ATH-1',
+            program_id: 'PRG-COLLEGE',
+            first_name: 'Sam',
+            last_name: 'Miller',
+            display_name: 'Sam Miller',
+            gender: 'M',
+            training_group: 'Blue',
+            manual_vdot: 68,
+            is_active: true,
+          },
+        ],
+        athleteContacts: [{ athlete_id: 'ATH-1', email: 'smiller@midwest.edu' }],
+        workouts: [
+          {
+            id: 'W-1',
+            program_id: 'PRG-COLLEGE',
+            workout_date: '2027-09-01',
+            season_id: 'SEA-1',
+            week_num: 3,
+            workout_category: 'Tempo',
+            primary_pace_zone: 'Tempo_30',
+            group_prescriptions: { Blue: { title: '8K Tempo', details: '6 mi progression' } },
+          },
+        ],
+        subscription: {
+          program_id: 'PRG-COLLEGE',
+          plan_tier: 'hs_program',
+          billing_interval: 'annual',
+          billing_status: 'active',
+        },
+      },
+      'PRG-COLLEGE'
+    );
+
+    expect(teamSettings.programId).toBe('PRG-COLLEGE');
+    expect(teamSettings.teamLevel).toBe('collegiate');
+    expect(teamSettings.teamName).toBe('Midwest State XC');
+    expect(dataset.athletes).toHaveLength(1);
+    expect(dataset.athletes[0].email).toBe('smiller@midwest.edu');
+    expect(dataset.workouts).toHaveLength(1);
+    expect(dataset.subscription?.planTier).toBe('hs_program');
   });
 });
