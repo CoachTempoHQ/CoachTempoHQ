@@ -105,6 +105,67 @@ interface VdotRow {
   pace_1600m_sec: number;
   pace_800m_sec: number;
   race_5k_sec: number;
+  half_marathon_mile_sec?: number;
+  marathon_mile_sec?: number;
+}
+
+function applyAthletePaceOverridesToVdotRow(
+  base: VdotRow,
+  rawOverrides: unknown
+): VdotRow {
+  if (!rawOverrides || typeof rawOverrides !== "object" || Array.isArray(rawOverrides)) {
+    return base;
+  }
+  const obj = rawOverrides as Record<string, unknown>;
+  const validSec = (k: string): number | null => {
+    const v = obj[k];
+    if (typeof v !== "number" || !Number.isFinite(v)) return null;
+    const rounded = Math.round(v);
+    return rounded >= 180 && rounded <= 1500 ? rounded : null;
+  };
+
+  const next: VdotRow = { ...base };
+  const eLow = validSec("easyLowSec");
+  const eHigh = validSec("easyHighSec");
+  if (eLow != null && eHigh != null) {
+    next.easy_low_sec = Math.min(eLow, eHigh);
+    next.easy_high_sec = Math.max(eLow, eHigh);
+  } else if (eLow != null) {
+    next.easy_low_sec = eLow;
+    next.easy_high_sec = Math.max(base.easy_high_sec, eLow);
+  } else if (eHigh != null) {
+    next.easy_high_sec = eHigh;
+    next.easy_low_sec = Math.min(base.easy_low_sec, eHigh);
+  }
+
+  const tLow = validSec("tempoLowSec");
+  if (tLow != null) next.tempo_low_sec = tLow;
+  const t25 = validSec("tempo25Sec");
+  if (t25 != null) next.tempo_25_sec = t25;
+  const t30 = validSec("tempo30Sec");
+  if (t30 != null) next.tempo_30_sec = t30;
+  const t45 = validSec("tempo45Sec");
+  if (t45 != null) next.tempo_45_sec = t45;
+  const tHigh = validSec("tempoHighSec");
+  if (tHigh != null) next.tempo_high_sec = tHigh;
+
+  const p5k = validSec("pace5kMileSec");
+  if (p5k != null) next.pace_5k_mile_sec = p5k;
+  const pvvo2 = validSec("vvo2MileSec");
+  if (pvvo2 != null) next.vvo2_mile_sec = pvvo2;
+  const p3200 = validSec("pace3200mSec");
+  if (p3200 != null) next.pace_3200m_sec = p3200;
+  const p1600 = validSec("pace1600mSec");
+  if (p1600 != null) next.pace_1600m_sec = p1600;
+  const p800 = validSec("pace800mSec");
+  if (p800 != null) next.pace_800m_sec = p800;
+
+  const pHalf = validSec("halfMarathonMileSec");
+  if (pHalf != null) next.half_marathon_mile_sec = pHalf;
+  const pMara = validSec("marathonMileSec");
+  if (pMara != null) next.marathon_mile_sec = pMara;
+
+  return next;
 }
 
 function resolvePaceBounds(zone: string, row: VdotRow): {
@@ -143,11 +204,17 @@ function resolvePaceBounds(zone: string, row: VdotRow): {
     case "800m":
       return pointWindow(row.pace_800m_sec, 4);
     case "Half_Marathon": {
+      if (row.half_marathon_mile_sec != null && row.half_marathon_mile_sec > 0) {
+        return pointWindow(row.half_marathon_mile_sec, 5);
+      }
       const base5k = row.race_5k_sec > 0 ? row.race_5k_sec : row.pace_5k_mile_sec * 3.10686;
       const halfPace = Math.round((base5k * Math.pow(21.0975 / 5, 1.06)) / 13.109375);
       return pointWindow(halfPace, 5);
     }
     case "Marathon": {
+      if (row.marathon_mile_sec != null && row.marathon_mile_sec > 0) {
+        return pointWindow(row.marathon_mile_sec, 5);
+      }
       const base5k = row.race_5k_sec > 0 ? row.race_5k_sec : row.pace_5k_mile_sec * 3.10686;
       const maraPace = Math.round((base5k * Math.pow(42.195 / 5, 1.06)) / 26.21875);
       return pointWindow(maraPace, 5);
@@ -608,7 +675,9 @@ Deno.serve(async (req: Request) => {
         linkRow.athlete_id
           ? admin
               .from("athletes")
-              .select("id, display_name, training_group, postseason_group, manual_vdot")
+              .select(
+                "id, display_name, training_group, postseason_group, manual_vdot, custom_pace_overrides"
+              )
               .eq("id", linkRow.athlete_id)
               .maybeSingle()
           : Promise.resolve({ data: null }),
@@ -663,10 +732,16 @@ Deno.serve(async (req: Request) => {
 
       const vdotList = (vdotRows ?? []) as VdotRow[];
       const clampedVdot = Math.max(30, Math.min(70, Math.round(resolvedVdot)));
-      const vdotEntry =
+      const baseVdotEntry =
         vdotList.find((r) => r.vdot === clampedVdot) ??
         vdotList.find((r) => r.vdot === 45) ??
         vdotList[0];
+      const vdotEntry = baseVdotEntry
+        ? applyAthletePaceOverridesToVdotRow(
+            baseVdotEntry,
+            (athleteRow as { custom_pace_overrides?: unknown } | null)?.custom_pace_overrides
+          )
+        : undefined;
 
       const trainingBands = Array.isArray(teamRow?.training_bands)
         ? (teamRow.training_bands as Array<{ id: string }>)

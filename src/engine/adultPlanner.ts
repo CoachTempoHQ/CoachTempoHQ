@@ -24,7 +24,7 @@ import {
   estimatePrescribedMinutesAndMiles,
   sanitizeWorkoutOnCategoryChange,
 } from './schedule';
-import { getVdotEntry, resolveAthleteVdot } from './vdot';
+import { applyAthletePaceOverrides, getVdotEntry, resolveAthleteVdot } from './vdot';
 import {
   addDaysIso,
   getMonToSunIndex,
@@ -553,7 +553,10 @@ export function computeAdultWeeklySummary(
   vdotTable: VdotEntry[]
 ): AdultWeeklySummary {
   const resolved = resolveAthleteVdot(athlete, results, activeSeasonId);
-  const vdotEntry = getVdotEntry(resolved.activeVdot, vdotTable);
+  const vdotEntry = applyAthletePaceOverrides(
+    getVdotEntry(resolved.activeVdot, vdotTable),
+    athlete.customPaceOverrides
+  );
 
   const sumList = (list: Workout[]) => {
     let totalMinutes = 0;

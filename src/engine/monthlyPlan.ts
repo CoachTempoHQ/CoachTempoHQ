@@ -17,7 +17,7 @@ import {
   estimatePrescribedMinutesAndMiles,
   resolveGroupPrescription,
 } from './schedule';
-import { getVdotEntry, resolveAthleteVdot } from './vdot';
+import { applyAthletePaceOverrides, getVdotEntry, resolveAthleteVdot } from './vdot';
 import { addDaysIso, buildSeasonWeekOptions, getMondayOfIsoDate } from './weeklyPlanner';
 import { getBandDiscipline, resolveDisciplineDayDetails } from '../lib/disciplines';
 import { DEFAULT_TRAINING_BANDS } from '../lib/teamSettings';
@@ -149,7 +149,10 @@ function resolveRepresentativeVdotEntry(params: {
     const ath = athletes.find((a) => a.id === selectedAthleteId);
     if (ath) {
       const resolved = resolveAthleteVdot(ath, results, activeSeasonId);
-      return getVdotEntry(resolved.activeVdot, vdotTable);
+      return applyAthletePaceOverrides(
+        getVdotEntry(resolved.activeVdot, vdotTable),
+        ath.customPaceOverrides
+      );
     }
   }
 

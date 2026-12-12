@@ -15,6 +15,7 @@ import type {
   WorkoutLog,
 } from '../types/domain';
 import {
+  applyAthletePaceOverrides,
   computeCustomSplit,
   computeWorkoutSplitText,
   deriveRoadRaceTimesAndPaces,
@@ -51,6 +52,7 @@ export interface TracksideSplitRow {
   sourceLabel: string;
   paceDisplay: string;
   repSplitDisplay: string | null;
+  isCustomPace: boolean;
 }
 
 export interface BatchParseResult {
@@ -156,7 +158,10 @@ export function buildTracksideSplitRows(
     .filter((a) => a.isActive)
     .map((athlete) => {
       const resolved = resolveAthleteVdot(athlete, results, activeSeasonId);
-      const entry = getVdotEntry(resolved.activeVdot, vdotTable);
+      const entry = applyAthletePaceOverrides(
+        getVdotEntry(resolved.activeVdot, vdotTable),
+        athlete.customPaceOverrides
+      );
       const splitBanner = computeWorkoutSplitText(
         {
           workoutCategory: 'Intervals',
@@ -176,6 +181,7 @@ export function buildTracksideSplitRows(
         sourceLabel: resolved.sourceLabel,
         paceDisplay: splitBanner.paceDisplay,
         repSplitDisplay: repSplit,
+        isCustomPace: Boolean(entry.overriddenZones?.includes(paceZone)),
       };
     })
     .sort((a, b) => b.activeVdot - a.activeVdot);

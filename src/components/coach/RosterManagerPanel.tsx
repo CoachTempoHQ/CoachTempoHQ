@@ -14,15 +14,18 @@ import {
   RotateCcw,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
   Trash2,
   Upload,
   UserPlus,
   Users,
   X,
 } from 'lucide-react';
+import { AthletePaceOverridesModal } from './AthletePaceOverridesModal';
 import { RosterImportModal } from './RosterImportModal';
 import type {
   Athlete,
+  AthletePaceOverrides,
   Coach,
   CoachingMode,
   DisciplineId,
@@ -38,7 +41,13 @@ import type {
 import { pickDefaultBandForJoinRequest } from '../../lib/joinRequests';
 import { POSTSEASON_GROUPS } from '../../engine/schedule';
 import { VDOT_TABLE } from '../../data/vdotTable';
-import { formatSeconds, getVdotEntry, resolveAthleteVdot } from '../../engine/vdot';
+import {
+  applyAthletePaceOverrides,
+  countActivePaceOverrides,
+  formatSeconds,
+  getVdotEntry,
+  resolveAthleteVdot,
+} from '../../engine/vdot';
 import {
   computeGroupCounts,
   defaultSortDirForKey,
@@ -123,12 +132,14 @@ function ManualVdotInput({
   value,
   activeVdot,
   vdotTable,
+  customPaceOverrides,
   label,
   onCommit,
 }: {
   value: number | null;
   activeVdot: number;
   vdotTable: VdotEntry[];
+  customPaceOverrides?: AthletePaceOverrides | null;
   label: string;
   onCommit: (next: number | null) => void;
 }) {
@@ -167,7 +178,13 @@ function ManualVdotInput({
     draft.trim() !== '' && Number.isFinite(Number(draft))
       ? Math.max(30, Math.min(85, Math.round(Number(draft))))
       : activeVdot;
-  const previewEntry = getVdotEntry(previewVdotNum, vdotTable);
+  const previewEntry = applyAthletePaceOverrides(
+    getVdotEntry(previewVdotNum, vdotTable),
+    customPaceOverrides
+  );
+  const hasInlineCustom =
+    previewEntry.overriddenZones?.includes('Easy') ||
+    previewEntry.overriddenZones?.includes('Tempo_30');
 
   return (
     <div className="space-y-0.5">
@@ -226,8 +243,15 @@ function ManualVdotInput({
           </button>
         )}
       </div>
-      <p className="text-[10px] text-[var(--text-muted)] tabular-nums whitespace-nowrap">
-        E {formatSeconds(previewEntry.easyLowSec)} • T {formatSeconds(previewEntry.tempo30Sec)}
+      <p className="text-[10px] text-[var(--text-muted)] tabular-nums whitespace-nowrap flex items-center gap-1">
+        <span>
+          E {formatSeconds(previewEntry.easyLowSec)} • T {formatSeconds(previewEntry.tempo30Sec)}
+        </span>
+        {hasInlineCustom && (
+          <span className="px-1 py-0.2 rounded bg-[var(--gold-soft)] text-[9px] font-bold text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">
+            Custom
+          </span>
+        )}
       </p>
     </div>
   );
@@ -317,6 +341,11 @@ export function RosterManagerPanel({
   } | null>(null);
   const [demoteTarget, setDemoteTarget] = useState<Coach | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Athlete | null>(null);
+  const [paceOverrideTarget, setPaceOverrideTarget] = useState<{
+    athlete: Athlete;
+    activeVdot: number;
+    sourceLabel: string;
+  } | null>(null);
   const [roleBusy, setRoleBusy] = useState(false);
 
   const [inviteModal, setInviteModal] = useState<{
@@ -856,6 +885,7 @@ export function RosterManagerPanel({
             value={athlete.manualVdot}
             activeVdot={vdot.activeVdot}
             vdotTable={vdotTable}
+            customPaceOverrides={athlete.customPaceOverrides}
             label={`${athlete.displayName} manual VDOT`}
             onCommit={(v) =>
               onUpdateAthlete({
@@ -866,7 +896,36 @@ export function RosterManagerPanel({
           />
         </td>
 
-        <td className="py-2 pr-2 font-bold tabular-nums">{vdot.activeVdot}</td>
+        <td className="py-2 pr-2">
+          {(() => {
+            const overrideCount = countActivePaceOverrides(athlete.customPaceOverrides);
+            return (
+              <div className="flex items-center gap-1.5">
+                <span className="font-bold tabular-nums">{vdot.activeVdot}</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPaceOverrideTarget({
+                      athlete,
+                      activeVdot: vdot.activeVdot,
+                      sourceLabel: vdot.sourceLabel,
+                    })
+                  }
+                  title={`Customize pace zones for ${athlete.displayName}`}
+                  aria-label={`Customize pace zones for ${athlete.displayName}`}
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-semibold transition ${
+                    overrideCount > 0
+                      ? 'border-[var(--brand-accent)] bg-[var(--gold-soft)] text-[var(--brand-primary)] dark:text-[var(--brand-accent)]'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  <SlidersHorizontal className="w-3 h-3 text-[var(--brand-accent)]" />
+                  <span>Paces{overrideCount > 0 ? ` (${overrideCount})` : ''}</span>
+                </button>
+              </div>
+            );
+          })()}
+        </td>
 
         <td className="py-2">
           <div className="flex items-center gap-1.5">
@@ -2348,6 +2407,22 @@ export function RosterManagerPanel({
           athleteLimit={athleteLimit}
           onImport={onImportAthletes}
           onClose={() => setShowImportModal(false)}
+        />
+      )}
+      {paceOverrideTarget && (
+        <AthletePaceOverridesModal
+          athlete={paceOverrideTarget.athlete}
+          activeVdot={paceOverrideTarget.activeVdot}
+          vdotSourceLabel={paceOverrideTarget.sourceLabel}
+          vdotTable={vdotTable}
+          coachingMode={coachingMode}
+          onSave={(nextOverrides) =>
+            onUpdateAthlete({
+              ...paceOverrideTarget.athlete,
+              customPaceOverrides: nextOverrides,
+            })
+          }
+          onClose={() => setPaceOverrideTarget(null)}
         />
       )}
     </div>

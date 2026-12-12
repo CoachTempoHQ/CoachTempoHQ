@@ -1,6 +1,7 @@
 import { VDOT_TABLE } from '../data/vdotTable';
 import type {
   Athlete,
+  AthletePaceOverrides,
   PaceZone,
   RaceResult,
   VdotEntry,
@@ -8,6 +9,224 @@ import type {
   Workout,
   WorkoutCategory,
 } from '../types/domain';
+
+export const PACE_OVERRIDE_MIN_SEC = 180; // 3:00 /mi
+export const PACE_OVERRIDE_MAX_SEC = 1500; // 25:00 /mi
+
+export const PACE_OVERRIDE_NUMERIC_KEYS = [
+  'easyLowSec',
+  'easyHighSec',
+  'tempoLowSec',
+  'tempo25Sec',
+  'tempo30Sec',
+  'tempo45Sec',
+  'tempoHighSec',
+  'pace5kMileSec',
+  'vvo2MileSec',
+  'pace3200mSec',
+  'pace1600mSec',
+  'pace800mSec',
+  'halfMarathonMileSec',
+  'marathonMileSec',
+] as const;
+
+export type PaceOverrideNumericKey = (typeof PACE_OVERRIDE_NUMERIC_KEYS)[number];
+
+export function sanitizeAthletePaceOverrides(raw: unknown): AthletePaceOverrides | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const cleaned: AthletePaceOverrides = {};
+  let numericCount = 0;
+
+  for (const key of PACE_OVERRIDE_NUMERIC_KEYS) {
+    const val = obj[key];
+    if (typeof val === 'number' && Number.isFinite(val)) {
+      const rounded = Math.round(val);
+      if (rounded >= PACE_OVERRIDE_MIN_SEC && rounded <= PACE_OVERRIDE_MAX_SEC) {
+        cleaned[key] = rounded;
+        numericCount++;
+      }
+    }
+  }
+
+  if (numericCount === 0) return null;
+
+  if (
+    cleaned.easyLowSec != null &&
+    cleaned.easyHighSec != null &&
+    cleaned.easyLowSec > cleaned.easyHighSec
+  ) {
+    const tmp = cleaned.easyLowSec;
+    cleaned.easyLowSec = cleaned.easyHighSec;
+    cleaned.easyHighSec = tmp;
+  }
+
+  if (typeof obj.note === 'string') {
+    const trimmed = obj.note.trim().slice(0, 240);
+    if (trimmed) cleaned.note = trimmed;
+  }
+
+  if (typeof obj.updatedAt === 'string' && obj.updatedAt.trim()) {
+    cleaned.updatedAt = obj.updatedAt.trim();
+  }
+
+  return cleaned;
+}
+
+export function countActivePaceOverrides(overrides?: AthletePaceOverrides | null): number {
+  const clean = sanitizeAthletePaceOverrides(overrides);
+  if (!clean) return 0;
+  let count = clean.easyLowSec != null || clean.easyHighSec != null ? 1 : 0;
+  const nonEasyKeys: PaceOverrideNumericKey[] = [
+    'tempoLowSec',
+    'tempo25Sec',
+    'tempo30Sec',
+    'tempo45Sec',
+    'tempoHighSec',
+    'pace5kMileSec',
+    'vvo2MileSec',
+    'pace3200mSec',
+    'pace1600mSec',
+    'pace800mSec',
+    'halfMarathonMileSec',
+    'marathonMileSec',
+  ];
+  for (const k of nonEasyKeys) {
+    if (clean[k] != null) count++;
+  }
+  return count;
+}
+
+export function hasActivePaceOverrides(overrides?: AthletePaceOverrides | null): boolean {
+  return countActivePaceOverrides(overrides) > 0;
+}
+
+export function isZoneOverridden(
+  zone: PaceZone,
+  entryOrOverrides?: VdotEntry | AthletePaceOverrides | null
+): boolean {
+  if (!entryOrOverrides) return false;
+  if ('vdot' in entryOrOverrides) {
+    return Boolean(entryOrOverrides.overriddenZones?.includes(zone));
+  }
+  const clean = sanitizeAthletePaceOverrides(entryOrOverrides);
+  if (!clean) return false;
+  switch (zone) {
+    case 'Easy':
+      return clean.easyLowSec != null || clean.easyHighSec != null;
+    case 'Tempo_Low':
+      return clean.tempoLowSec != null;
+    case 'Tempo_25':
+      return clean.tempo25Sec != null;
+    case 'Tempo_30':
+      return clean.tempo30Sec != null;
+    case 'Tempo_45':
+      return clean.tempo45Sec != null;
+    case 'Tempo_High':
+      return clean.tempoHighSec != null;
+    case '5K_Mile':
+    case '5K_1K':
+      return clean.pace5kMileSec != null;
+    case 'vVO2_Mile':
+    case 'vVO2_1K':
+      return clean.vvo2MileSec != null;
+    case '3200m':
+      return clean.pace3200mSec != null;
+    case '1600m':
+      return clean.pace1600mSec != null;
+    case '800m':
+      return clean.pace800mSec != null;
+    case 'Half_Marathon':
+      return clean.halfMarathonMileSec != null;
+    case 'Marathon':
+      return clean.marathonMileSec != null;
+  }
+}
+
+export function applyAthletePaceOverrides(
+  baseEntry: VdotEntry,
+  overrides?: AthletePaceOverrides | null
+): VdotEntry {
+  const clean = sanitizeAthletePaceOverrides(overrides);
+  if (!clean) return baseEntry;
+
+  const next: VdotEntry = { ...baseEntry };
+  const zones = new Set<PaceZone>(baseEntry.overriddenZones ?? []);
+
+  if (clean.easyLowSec != null || clean.easyHighSec != null) {
+    if (clean.easyLowSec != null && clean.easyHighSec != null) {
+      next.easyLowSec = clean.easyLowSec;
+      next.easyHighSec = clean.easyHighSec;
+    } else if (clean.easyLowSec != null) {
+      next.easyLowSec = clean.easyLowSec;
+      next.easyHighSec = Math.max(baseEntry.easyHighSec, clean.easyLowSec);
+    } else if (clean.easyHighSec != null) {
+      next.easyHighSec = clean.easyHighSec;
+      next.easyLowSec = Math.min(baseEntry.easyLowSec, clean.easyHighSec);
+    }
+    zones.add('Easy');
+  }
+
+  if (clean.tempoLowSec != null) {
+    next.tempoLowSec = clean.tempoLowSec;
+    zones.add('Tempo_Low');
+  }
+  if (clean.tempo25Sec != null) {
+    next.tempo25Sec = clean.tempo25Sec;
+    zones.add('Tempo_25');
+  }
+  if (clean.tempo30Sec != null) {
+    next.tempo30Sec = clean.tempo30Sec;
+    zones.add('Tempo_30');
+  }
+  if (clean.tempo45Sec != null) {
+    next.tempo45Sec = clean.tempo45Sec;
+    zones.add('Tempo_45');
+  }
+  if (clean.tempoHighSec != null) {
+    next.tempoHighSec = clean.tempoHighSec;
+    zones.add('Tempo_High');
+  }
+
+  if (clean.pace5kMileSec != null) {
+    next.pace5kMileSec = clean.pace5kMileSec;
+    next.pace5k1kSec = Math.round(clean.pace5kMileSec / 1.609344);
+    zones.add('5K_Mile');
+    zones.add('5K_1K');
+  }
+  if (clean.vvo2MileSec != null) {
+    next.vvo2MileSec = clean.vvo2MileSec;
+    next.vvo21kSec = Math.round(clean.vvo2MileSec / 1.609344);
+    zones.add('vVO2_Mile');
+    zones.add('vVO2_1K');
+  }
+  if (clean.pace3200mSec != null) {
+    next.pace3200mSec = clean.pace3200mSec;
+    next.race3200mSec = Math.round(clean.pace3200mSec * (3200 / 1609.344));
+    zones.add('3200m');
+  }
+  if (clean.pace1600mSec != null) {
+    next.pace1600mSec = clean.pace1600mSec;
+    next.race1600mSec = Math.round(clean.pace1600mSec * (1600 / 1609.344));
+    zones.add('1600m');
+  }
+  if (clean.pace800mSec != null) {
+    next.pace800mSec = clean.pace800mSec;
+    next.race800mSec = Math.round(clean.pace800mSec * (800 / 1609.344));
+    zones.add('800m');
+  }
+  if (clean.halfMarathonMileSec != null) {
+    next.paceHalfMileSecOverride = clean.halfMarathonMileSec;
+    zones.add('Half_Marathon');
+  }
+  if (clean.marathonMileSec != null) {
+    next.paceMarathonMileSecOverride = clean.marathonMileSec;
+    zones.add('Marathon');
+  }
+
+  next.overriddenZones = Array.from(zones);
+  return next;
+}
 
 export interface ResolvedAthleteVdot {
   activeVdot: number;
@@ -82,15 +301,35 @@ export function deriveRoadRaceTimesAndPaces(entry: VdotEntry): {
 } {
   const base5k = entry.race5kSec > 0 ? entry.race5kSec : entry.pace5kMileSec * 3.10686;
   const race10kSec = Math.round(base5k * Math.pow(10 / 5, 1.06));
-  const raceHalfSec = Math.round(base5k * Math.pow(21.0975 / 5, 1.06));
-  const raceMarathonSec = Math.round(base5k * Math.pow(42.195 / 5, 1.06));
+  const defaultHalfSec = Math.round(base5k * Math.pow(21.0975 / 5, 1.06));
+  const defaultMarathonSec = Math.round(base5k * Math.pow(42.195 / 5, 1.06));
+
+  const hasHalfOverride =
+    entry.paceHalfMileSecOverride != null && entry.paceHalfMileSecOverride > 0;
+  const hasMarathonOverride =
+    entry.paceMarathonMileSecOverride != null && entry.paceMarathonMileSecOverride > 0;
+
+  const paceHalfMileSec = hasHalfOverride
+    ? Math.round(entry.paceHalfMileSecOverride!)
+    : Math.round(defaultHalfSec / 13.109375);
+  const raceHalfSec = hasHalfOverride
+    ? Math.round(paceHalfMileSec * 13.109375)
+    : defaultHalfSec;
+
+  const paceMarathonMileSec = hasMarathonOverride
+    ? Math.round(entry.paceMarathonMileSecOverride!)
+    : Math.round(defaultMarathonSec / 26.21875);
+  const raceMarathonSec = hasMarathonOverride
+    ? Math.round(paceMarathonMileSec * 26.21875)
+    : defaultMarathonSec;
+
   return {
     race10kSec,
     raceHalfSec,
     raceMarathonSec,
     pace10kMileSec: Math.round(race10kSec / 6.21371),
-    paceHalfMileSec: Math.round(raceHalfSec / 13.109375),
-    paceMarathonMileSec: Math.round(raceMarathonSec / 26.21875),
+    paceHalfMileSec,
+    paceMarathonMileSec,
   };
 }
 
@@ -247,6 +486,7 @@ export interface ComputedSplitBanner {
   zoneLabel: string;
   paceDisplay: string;
   repSplitDisplay: string | null;
+  isCoachOverride?: boolean;
 }
 
 export function computeCustomSplit(
@@ -415,9 +655,14 @@ export function computeWorkoutSplitText(
     repSplitDisplay = `${workout.repDistanceM}m rep target: ${custom.splitDisplay}`;
   }
 
+  const isCoachOverride = Boolean(entry.overriddenZones?.includes(zone));
+
   return {
-    zoneLabel: `${labelMap[zone]} (VDOT ${entry.vdot})`,
+    zoneLabel: isCoachOverride
+      ? `${labelMap[zone]} (CUSTOM • VDOT ${entry.vdot})`
+      : `${labelMap[zone]} (VDOT ${entry.vdot})`,
     paceDisplay,
     repSplitDisplay,
+    isCoachOverride,
   };
 }

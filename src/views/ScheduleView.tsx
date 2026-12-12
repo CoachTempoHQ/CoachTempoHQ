@@ -1284,8 +1284,13 @@ export function ScheduleView({
                           <Target className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
                           Target Pace Zones
                         </span>
-                        <span className="text-[11px] font-extrabold text-[var(--brand-accent)] tabular-nums">
-                          VDOT {vdotEntry.vdot}
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-[var(--brand-accent)] tabular-nums">
+                          <span>VDOT {vdotEntry.vdot}</span>
+                          {(vdotEntry.overriddenZones?.length ?? 0) > 0 && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-[var(--gold-soft)] text-[9px] font-bold text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">
+                              Custom
+                            </span>
+                          )}
                         </span>
                       </div>
 

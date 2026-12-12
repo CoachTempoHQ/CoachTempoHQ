@@ -329,7 +329,14 @@ export function TracksideSplitSheet({
                           </span>
                         </td>
                         <td className="py-2 pr-2 font-bold tabular-nums">{r.activeVdot}</td>
-                        <td className="py-2 pr-2 tabular-nums">{r.paceDisplay}</td>
+                        <td className="py-2 pr-2 tabular-nums">
+                          <span>{r.paceDisplay}</span>
+                          {r.isCustomPace && (
+                            <span className="ml-1.5 inline-block px-1.5 py-0.5 rounded-full bg-[var(--gold-soft)] text-[10px] font-bold text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">
+                              Custom
+                            </span>
+                          )}
+                        </td>
                         {repDistanceM > 0 && (
                           <td className="py-2 font-black tabular-nums text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">
                             {r.repSplitDisplay}
