@@ -76,6 +76,7 @@ import {
   getAthleteDisciplines,
   getCoachDisciplines,
   getDefaultEventsForDisciplines,
+  getDisciplineMeta,
   getEnabledDisciplines,
   mergeScopedWorkoutSave,
 } from './lib/disciplines';
@@ -2509,7 +2510,9 @@ export default function App() {
                   <div className="px-2">
                     {isCoachDisciplineLocked ? (
                       <div className="px-2.5 py-1.5 rounded-xl bg-[var(--gold-soft)] border border-[var(--brand-accent)]/40 text-[11px] font-bold text-[var(--text-primary)] truncate">
-                        {assignedCoachDisciplines.join(' + ')}
+                        {assignedCoachDisciplines
+                          .map((d) => getDisciplineMeta(d).shortLabel)
+                          .join(' + ')}
                       </div>
                     ) : (
                       <select
@@ -2519,7 +2522,10 @@ export default function App() {
                         className="w-full px-2.5 py-1.5 rounded-xl border border-[var(--brand-accent)]/40 bg-[var(--gold-soft)] text-[11px] font-bold text-[var(--text-primary)]"
                       >
                         <option value="mine">
-                          My Scope: {assignedCoachDisciplines.join(' + ')}
+                          My Scope:{' '}
+                          {assignedCoachDisciplines
+                            .map((d) => getDisciplineMeta(d).shortLabel)
+                            .join(' + ')}
                         </option>
                         <option value="all">
                           All Team ({enabledDisciplines.length} groups)
