@@ -142,6 +142,12 @@ interface SettingsViewProps {
   onEnableNotifications?: () => void;
   demoProgramId?: string;
   onSwitchDemoProgram?: (programId: string) => void;
+  liveDemoMode?: boolean;
+  onEnterLiveDemo?: (
+    programId: 'cathedral' | 'demo-adult-coach',
+    role?: 'coach' | 'athlete'
+  ) => void;
+  onExitLiveDemo?: () => void;
   onChangeTheme: (theme: ThemeMode) => void;
   onSaveUserWeatherOverride?: (override: WeatherLocationPreference | null) => void;
   onSaveSettings: (
@@ -222,6 +228,9 @@ export function SettingsView({
   onEnableNotifications,
   demoProgramId,
   onSwitchDemoProgram,
+  liveDemoMode = false,
+  onEnterLiveDemo,
+  onExitLiveDemo,
   onChangeTheme,
   onSaveUserWeatherOverride,
   onSaveSettings,
@@ -1304,38 +1313,77 @@ export function SettingsView({
         className={sectionVisibilityClass(activeSettingsTab === 'account', 'account')}
       >
       <div className="space-y-4">
-      {onSwitchDemoProgram && demoProgramId && (
+      {((onSwitchDemoProgram && demoProgramId) || onEnterLiveDemo) && (
         <section className="rounded-2xl border border-[var(--brand-accent)]/40 bg-[var(--gold-soft)] p-4 sm:p-5 lg:p-6 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-sm lg:text-base font-bold">Demo Coach Workspace Isolation</h3>
+            <h3 className="text-sm lg:text-base font-bold">
+              {liveDemoMode
+                ? 'Live Showcase Demo Workspace'
+                : onSwitchDemoProgram && demoProgramId
+                  ? 'Demo Coach Workspace Isolation'
+                  : 'Interactive Showcase Demos'}
+            </h3>
             <p className="text-xs text-[var(--text-secondary)]">
-              Switch between isolated demo coaching workspaces (separate roster, workouts, branding,
-              and mode).
+              {liveDemoMode || (onSwitchDemoProgram && demoProgramId)
+                ? 'Switch between isolated 100% fictional High School and Adult Coaching workspaces (separate roster, schedules, custom paces, and branding).'
+                : 'Preview High School Team mode or Adult 1-on-1 Coaching mode with rich fictional sample data without modifying your account.'}
             </p>
           </div>
-          <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-1 gap-1">
-            <button
-              type="button"
-              onClick={() => onSwitchDemoProgram('cathedral')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                demoProgramId === 'cathedral'
-                  ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
-                  : 'text-[var(--text-secondary)]'
-              }`}
-            >
-              Cathedral HS
-            </button>
-            <button
-              type="button"
-              onClick={() => onSwitchDemoProgram('demo-adult-coach')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                demoProgramId === 'demo-adult-coach'
-                  ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
-                  : 'text-[var(--text-secondary)]'
-              }`}
-            >
-              Summit Endurance (Adult)
-            </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {onSwitchDemoProgram && demoProgramId ? (
+              <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-1 gap-1">
+                <button
+                  type="button"
+                  onClick={() => onSwitchDemoProgram('cathedral')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                    demoProgramId === 'cathedral'
+                      ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
+                      : 'text-[var(--text-secondary)]'
+                  }`}
+                >
+                  Northridge HS
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSwitchDemoProgram('demo-adult-coach')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                    demoProgramId === 'demo-adult-coach'
+                      ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
+                      : 'text-[var(--text-secondary)]'
+                  }`}
+                >
+                  Summit Endurance (Adult)
+                </button>
+              </div>
+            ) : (
+              onEnterLiveDemo && (
+                <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-1 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => onEnterLiveDemo('cathedral', 'coach')}
+                    className="px-3 py-1.5 rounded-lg text-xs font-bold bg-[var(--brand-primary)] text-[var(--brand-on-primary)] hover:opacity-95 transition"
+                  >
+                    Try High School Demo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onEnterLiveDemo('demo-adult-coach', 'coach')}
+                    className="px-3 py-1.5 rounded-lg text-xs font-bold border border-[var(--border-subtle)] text-[var(--text-primary)] hover:border-[var(--brand-accent)] transition"
+                  >
+                    Try Adult Coaching Demo
+                  </button>
+                </div>
+              )
+            )}
+            {liveDemoMode && onExitLiveDemo && (
+              <button
+                type="button"
+                onClick={onExitLiveDemo}
+                className="px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs font-bold text-[var(--text-primary)] hover:border-[var(--brand-accent)] transition"
+              >
+                Exit Demo
+              </button>
+            )}
           </div>
         </section>
       )}
