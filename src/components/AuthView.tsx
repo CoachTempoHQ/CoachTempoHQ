@@ -1109,7 +1109,7 @@ export function AuthView({
                                 : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
                             }`}
                           >
-                            High School Team
+                            Team Mode (HS / College / Club)
                           </button>
                           <button
                             type="button"
@@ -1313,7 +1313,7 @@ export function AuthView({
                                 : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
                             }`}
                           >
-                            High School Team
+                            Team Mode (HS / College / Club)
                           </button>
                           <button
                             type="button"

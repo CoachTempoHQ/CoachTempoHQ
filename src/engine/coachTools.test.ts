@@ -13,6 +13,7 @@ import {
   resolveLogWorkoutSummary,
 } from './coachTools';
 import { DEFAULT_TRAINING_BANDS } from '../lib/teamSettings';
+import { isVdotEligibleDistance } from './sprintPaces';
 import { buildDemoDataset } from '../data/demoSeed';
 import type { Athlete, TeamEvent, Workout, WorkoutLog } from '../types/domain';
 
@@ -668,5 +669,33 @@ describe('coachTools engine', () => {
       category: 'Tempo',
       title: '6 mi @ HMP',
     });
+  });
+
+  it('estimates VDOT for Collegiate and Club race distances (1500m, 3000m, Steeple, 6K, 8K, 10000m)', () => {
+    for (const dist of [
+      '1500m',
+      '3000m',
+      '3000m Steeplechase',
+      '5000m',
+      '6K',
+      '8K',
+      '10000m',
+    ]) {
+      expect(isVdotEligibleDistance(dist)).toBe(true);
+    }
+
+    const v1500 = estimateVdotFromRaceTime('1500m', 240, demo.vdotTable);
+    const v3000 = estimateVdotFromRaceTime('3000m', 515, demo.vdotTable);
+    const vSteeple = estimateVdotFromRaceTime('3000m Steeplechase', 560, demo.vdotTable);
+    const v6k = estimateVdotFromRaceTime('6K', 1320, demo.vdotTable);
+    const v8k = estimateVdotFromRaceTime('8K', 1530, demo.vdotTable);
+    const v10000 = estimateVdotFromRaceTime('10000m', 1920, demo.vdotTable);
+
+    for (const v of [v1500, v3000, vSteeple, v6k, v8k, v10000]) {
+      expect(v).not.toBeNull();
+      expect(v!).toBeGreaterThanOrEqual(45);
+      expect(v!).toBeLessThanOrEqual(80);
+    }
+    expect(v3000!).toBeGreaterThan(vSteeple!);
   });
 });

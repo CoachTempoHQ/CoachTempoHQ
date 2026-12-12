@@ -36,12 +36,17 @@ import { PLATFORM_NAME } from '../../lib/platform';
 interface AdminProgramsPanelProps {
   currentProgramId?: string | null;
   currentUserId?: string | null;
+  onPreviewTenant?: (programId: string) => Promise<void> | void;
+  previewLoadingProgramId?: string | null;
 }
 
 type AdminPanelMode = 'overview' | 'monitor';
 
 function getFriendlyAdminError(err: unknown, fallback: string): string {
   const msg = err instanceof Error ? err.message : fallback;
+  if (msg.includes('admin_get_program_dataset')) {
+    return `${msg} — Run SQL migration 20261212000003_team_level_and_admin_preview.sql in Supabase to enable live tenant workspace preview.`;
+  }
   if (
     msg.includes('admin_get_program_details') ||
     msg.includes('admin_set_program_suspension') ||
@@ -57,6 +62,8 @@ function getFriendlyAdminError(err: unknown, fallback: string): string {
 export function AdminProgramsPanel({
   currentProgramId = null,
   currentUserId = null,
+  onPreviewTenant,
+  previewLoadingProgramId = null,
 }: AdminProgramsPanelProps) {
   const [mode, setMode] = useState<AdminPanelMode>('overview');
   const [programs, setPrograms] = useState<AdminProgramSummary[]>([]);
@@ -377,6 +384,19 @@ export function AdminProgramsPanel({
 
             {detail && (
               <div className="flex flex-wrap items-center gap-2">
+                {onPreviewTenant && (
+                  <button
+                    type="button"
+                    disabled={previewLoadingProgramId === detail.program.programId}
+                    onClick={() => void onPreviewTenant(detail.program.programId)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold disabled:opacity-50 hover:opacity-95 transition"
+                  >
+                    <Eye className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                    {previewLoadingProgramId === detail.program.programId
+                      ? 'Loading Preview...'
+                      : 'Preview Live Workspace'}
+                  </button>
+                )}
                 {isProtectedProgram(detail.program.programId, currentProgramId) ? (
                   <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--gold-soft)] border border-[var(--brand-accent)]/40 text-xs font-bold">
                     <ShieldCheck className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
@@ -492,7 +512,7 @@ export function AdminProgramsPanel({
                         {detail.program.teamName}
                       </h3>
                       <span className="px-2 py-0.5 rounded-full bg-[var(--gold-soft)] border border-[var(--brand-accent)]/40 text-[10px] font-bold uppercase">
-                        {detail.program.coachingMode === 'adult' ? 'Adult 1-on-1' : 'High School'}
+                        {detail.program.coachingMode === 'adult' ? 'Adult 1-on-1' : 'Team Mode'}
                       </span>
                       <span
                         className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
@@ -843,7 +863,7 @@ export function AdminProgramsPanel({
                 className="px-2.5 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold"
               >
                 <option value="ALL">All Modes</option>
-                <option value="high_school">High School</option>
+                <option value="high_school">Team Mode (HS/College/Club)</option>
                 <option value="adult">Adult 1-on-1</option>
               </select>
             </div>
@@ -878,7 +898,7 @@ export function AdminProgramsPanel({
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
                         <span className="px-2 py-0.5 rounded-full bg-[var(--gold-soft)] border border-[var(--brand-accent)]/40 text-[10px] font-bold uppercase">
-                          {p.coachingMode === 'adult' ? 'Adult 1-on-1' : 'High School'}
+                          {p.coachingMode === 'adult' ? 'Adult 1-on-1' : 'Team Mode'}
                         </span>
                         <span
                           className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
@@ -910,14 +930,28 @@ export function AdminProgramsPanel({
                         {p.programId}
                         {isProtected ? ' (primary)' : ''}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => handleInspectTenant(p.programId)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-[11px] font-bold shrink-0"
-                      >
-                        <Eye className="w-3 h-3 text-[var(--brand-accent)]" />
-                        {mode === 'monitor' ? 'Inspect & Manage' : 'Monitor'}
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {onPreviewTenant && (
+                          <button
+                            type="button"
+                            disabled={previewLoadingProgramId === p.programId}
+                            onClick={() => void onPreviewTenant(p.programId)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--brand-accent)]/50 bg-[var(--gold-soft)] text-[var(--text-primary)] text-[11px] font-bold disabled:opacity-50 hover:border-[var(--brand-accent)] transition"
+                            title="Open this workspace in a read-only Admin Preview sandbox"
+                          >
+                            <Eye className="w-3 h-3 text-[var(--brand-accent)]" />
+                            {previewLoadingProgramId === p.programId ? 'Loading...' : 'Preview Live'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleInspectTenant(p.programId)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-[11px] font-bold shrink-0"
+                        >
+                          <Eye className="w-3 h-3 text-[var(--brand-accent)]" />
+                          {mode === 'monitor' ? 'Inspect & Manage' : 'Monitor'}
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );
