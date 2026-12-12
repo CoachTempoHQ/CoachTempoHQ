@@ -1,10 +1,14 @@
 import type {
   AdminProgramSummary,
   AdminTenantDetail,
+  AppDataset,
   CoachingMode,
+  Routine,
+  TeamSettings,
+  VdotEntry,
 } from '../types/domain';
 import { getSupabaseClient } from './supabase';
-import { formatSyncError } from './sync';
+import { formatSyncError, hydrateAdminPreviewDataset } from './sync';
 
 export type AdminStatusFilter = 'ALL' | 'active' | 'suspended';
 export type AdminModeFilter = 'ALL' | CoachingMode;
@@ -128,6 +132,32 @@ export async function fetchAdminProgramDetails(
     throw new Error('Empty tenant workspace response');
   }
   return data as AdminTenantDetail;
+}
+
+export async function fetchAdminProgramDataset(
+  programId: string,
+  fallbackVdotTable?: VdotEntry[],
+  fallbackRoutines?: Routine[]
+): Promise<{ dataset: AppDataset; teamSettings: TeamSettings }> {
+  const sb = getSupabaseClient();
+  if (!sb) throw new Error('Supabase not configured');
+  const { data, error } = await sb.rpc('admin_get_program_dataset', {
+    p_program_id: programId,
+  });
+  if (error) {
+    throw new Error(
+      formatSyncError(error, 'Unable to load tenant workspace preview')
+    );
+  }
+  if (!data || typeof data !== 'object') {
+    throw new Error('Empty tenant workspace preview payload');
+  }
+  return hydrateAdminPreviewDataset(
+    data as Record<string, unknown>,
+    programId,
+    fallbackVdotTable,
+    fallbackRoutines
+  );
 }
 
 export async function setAdminProgramSuspension(

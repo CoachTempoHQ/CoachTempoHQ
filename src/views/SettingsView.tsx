@@ -68,6 +68,7 @@ import {
   DEFAULT_MEET_EVENT_DEFAULTS,
   MEET_EVENT_CATALOG,
   getDefaultEventsForMeetType,
+  getMeetEventDefaultsForTeamLevel,
   resolveMeetEventDefaults,
 } from '../engine/meets';
 import {
@@ -78,8 +79,11 @@ import {
   DEFAULT_PRACTICE_LOCATIONS,
   DEFAULT_PRACTICE_TIMES,
   DEFAULT_TEAM_SETTINGS,
+  TEAM_LEVEL_OPTIONS,
   generateBandId,
   getContrastTextColor,
+  getEffectiveTeamLevel,
+  getTeamModeLabel,
   normalizeHexColor,
   resizeLogoFileToDataUrl,
   sanitizeTeamSettings,
@@ -148,6 +152,8 @@ interface SettingsViewProps {
     role?: 'coach' | 'athlete'
   ) => void;
   onExitLiveDemo?: () => void;
+  onPreviewTenant?: (programId: string) => Promise<void> | void;
+  previewLoadingProgramId?: string | null;
   onChangeTheme: (theme: ThemeMode) => void;
   onSaveUserWeatherOverride?: (override: WeatherLocationPreference | null) => void;
   onSaveSettings: (
@@ -177,6 +183,7 @@ function cloneSettings(s: TeamSettings): TeamSettings {
   return {
     ...s,
     trainingBands: s.trainingBands.map((b) => ({ ...b })),
+    ...(s.teamLevel ? { teamLevel: s.teamLevel } : {}),
     ...(s.enabledDisciplines ? { enabledDisciplines: [...s.enabledDisciplines] } : {}),
     ...(s.enabledEvents ? { enabledEvents: [...s.enabledEvents] } : {}),
     ...(s.meetEventDefaults
@@ -231,6 +238,8 @@ export function SettingsView({
   liveDemoMode = false,
   onEnterLiveDemo,
   onExitLiveDemo,
+  onPreviewTenant,
+  previewLoadingProgramId = null,
   onChangeTheme,
   onSaveUserWeatherOverride,
   onSaveSettings,
@@ -1281,7 +1290,7 @@ export function SettingsView({
               color: previewOnAccent,
             }}
           >
-            {draft.coachingMode === 'adult' ? 'Adult 1-on-1' : 'High School'} •{' '}
+            {getTeamModeLabel(draft.coachingMode, draft.teamLevel)} •{' '}
             {draft.trainingBands.length} {draft.coachingMode === 'adult' ? 'Cohorts' : 'Bands'}
           </span>
         </div>
@@ -1664,7 +1673,7 @@ export function SettingsView({
               }`}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-bold">High School Coaching</span>
+                <span className="text-sm font-bold">Team Coaching (HS, College &amp; Club)</span>
                 {draft.coachingMode === 'high_school' && (
                   <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-[var(--brand-primary)] text-[var(--brand-on-primary)]">
                     Active
@@ -1672,8 +1681,8 @@ export function SettingsView({
                 )}
               </div>
               <p className="text-xs text-[var(--text-secondary)]">
-                5+ team training bands (editable Easy/Long step-down), Meets &amp; Relays, Postseason Varsity /
-                JV tiers, and team practice logistics.
+                5+ team training bands (editable Easy/Long step-down), Meets &amp; Relays, Postseason /
+                Varsity tiers, and team practice logistics.
               </p>
             </button>
 
@@ -1700,6 +1709,69 @@ export function SettingsView({
               </p>
             </button>
           </div>
+
+          {draft.coachingMode === 'high_school' && (
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-xs font-bold uppercase tracking-wide text-[var(--text-secondary)]">
+                    Competition Level Preset
+                  </h4>
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    Tunes default XC distances (5K vs. 6K/8K/10K), Track events (1500m/3K/Steeple/5K/10K), and season milestone labels.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const level = getEffectiveTeamLevel(draft);
+                    const defaults = getMeetEventDefaultsForTeamLevel(level);
+                    const levelEvents =
+                      level === 'collegiate'
+                        ? ['800m', '1500m', '1 Mile', '3000m', '3000m Steeplechase', '5000m', '6K', '8K', '10K', '10000m', '4x400m', 'DMR']
+                        : level === 'club'
+                          ? ['800m', '1500m', '1 Mile', '3000m', '5000m', '5K', '6K', '8K', '10K', '4x400m', '4x800m']
+                          : getDefaultEventsForDisciplines(getEnabledDisciplines(draft));
+                    setDraft((p) => ({
+                      ...p,
+                      meetEventDefaults: defaults,
+                      enabledEvents: levelEvents,
+                    }));
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--brand-accent)]/50 bg-[var(--bg-card)] text-[11px] font-bold text-[var(--text-primary)] hover:border-[var(--brand-accent)] transition"
+                >
+                  Apply {TEAM_LEVEL_OPTIONS.find((o) => o.id === getEffectiveTeamLevel(draft))?.shortLabel} Event Defaults
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {TEAM_LEVEL_OPTIONS.map((opt) => {
+                  const active = getEffectiveTeamLevel(draft) === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setDraft((p) => ({ ...p, teamLevel: opt.id }))}
+                      className={`text-left p-2.5 rounded-xl border transition space-y-0.5 ${
+                        active
+                          ? 'border-[var(--brand-accent)] bg-[var(--gold-soft)]'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[var(--brand-accent)]/60'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-xs font-bold">{opt.label}</span>
+                        {active && (
+                          <span className="w-2 h-2 rounded-full bg-[var(--brand-accent)] shrink-0" />
+                        )}
+                      </div>
+                      <p className="text-[10px] text-[var(--text-secondary)] leading-snug">
+                        {opt.description}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </section>
 
         <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 lg:p-6 space-y-4">
@@ -3234,6 +3306,7 @@ export function SettingsView({
           <SeasonManagerPanel
             seasons={seasons}
             coachingMode={draft.coachingMode}
+            teamLevel={draft.teamLevel}
             onSaveSeason={onSaveSeason}
           />
         </div>
@@ -3261,6 +3334,8 @@ export function SettingsView({
           <AdminProgramsPanel
             currentProgramId={settings.programId ?? null}
             currentUserId={currentUserId}
+            onPreviewTenant={onPreviewTenant}
+            previewLoadingProgramId={previewLoadingProgramId}
           />
         </div>
       )}

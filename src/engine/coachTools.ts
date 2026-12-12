@@ -206,16 +206,30 @@ export function estimateVdotFromRaceTime(
       refSec = road.raceMarathonSec;
     } else if (distLower.includes('half') || distLower.includes('13.1')) {
       refSec = road.raceHalfSec;
-    } else if (distLower.includes('10k') || distLower.includes('10,000')) {
+    } else if (
+      distLower.includes('10k') ||
+      distLower.includes('10,000') ||
+      distLower.includes('10000')
+    ) {
       refSec = road.race10kSec;
     } else if (distLower.includes('10 mile') || distLower.includes('10 mi')) {
       refSec = Math.round(row.race5kSec * Math.pow(16.0934 / 5, 1.06));
+    } else if (distLower.includes('8k') || distLower.includes('8000')) {
+      refSec = Math.round(row.race5kSec * Math.pow(8 / 5, 1.06));
+    } else if (distLower.includes('6k') || distLower.includes('6000')) {
+      refSec = Math.round(row.race5kSec * Math.pow(6 / 5, 1.06));
+    } else if (distLower.includes('steeple')) {
+      refSec = Math.round(row.race3200mSec * Math.pow(3000 / 3200, 1.06) * 1.07);
     } else if (distLower.includes('3200')) {
       refSec = row.race3200mSec;
+    } else if (distLower.includes('3000') || distLower === '3k') {
+      refSec = Math.round(row.race3200mSec * Math.pow(3000 / 3200, 1.06));
     } else if (distLower.includes('mile')) {
       refSec = row.race1600mSec * 1.00584;
     } else if (distLower.includes('1600')) {
       refSec = row.race1600mSec;
+    } else if (distLower.includes('1500')) {
+      refSec = Math.round(row.race1600mSec * Math.pow(1500 / 1600, 1.06));
     } else if (distLower.includes('800')) {
       refSec = row.race800mSec;
     }

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { AlertCircle, CheckCircle2, FileSpreadsheet, Plus, ToggleLeft, ToggleRight, Trophy } from 'lucide-react';
-import type { Athlete, CoachingMode, RaceResult, VdotEntry } from '../../types/domain';
+import type { Athlete, CoachingMode, RaceResult, TeamLevel, VdotEntry } from '../../types/domain';
 import {
   estimateVdotFromRaceTime,
   parseBatchMeetResultsCsv,
@@ -16,6 +16,7 @@ interface ResultsManagerPanelProps {
   seasonId: string;
   todayIso: string;
   coachingMode?: CoachingMode;
+  teamLevel?: TeamLevel;
   enabledEvents?: string[];
   onSaveResults: (batch: RaceResult[]) => void;
 }
@@ -27,10 +28,15 @@ export function ResultsManagerPanel({
   seasonId,
   todayIso,
   coachingMode = 'high_school',
+  teamLevel = 'high_school',
   enabledEvents,
   onSaveResults,
 }: ResultsManagerPanelProps) {
   const isAdult = coachingMode === 'adult';
+  const collegiateOrClubDistances =
+    teamLevel === 'collegiate' || teamLevel === 'club'
+      ? ['8K', '6K', '10K', '1500m', '1 Mile', '3000m', '3000m Steeplechase', '5000m', '10000m', '800m', '5K']
+      : [];
   const distanceChoices = isAdult
     ? ['Marathon', 'Half Marathon', '10 Mile', '10K', '5K', '3200m', '1600m', '1 Mile', '800m']
     : Array.from(
@@ -38,6 +44,7 @@ export function ResultsManagerPanel({
           ...(enabledEvents && enabledEvents.length > 0
             ? enabledEvents.filter((e) => e !== 'Invite / Meet')
             : []),
+          ...collegiateOrClubDistances,
           '5K',
           '3200m',
           '1600m',
@@ -61,13 +68,17 @@ export function ResultsManagerPanel({
   const [singleAthleteId, setSingleAthleteId] = useState<string>(activeAthletes[0]?.id ?? '');
   const [singleRaceName, setSingleRaceName] = useState('');
   const [singleRaceDate, setSingleRaceDate] = useState(todayIso);
-  const [singleDistance, setSingleDistance] = useState(isAdult ? 'Half Marathon' : '5K');
+  const [singleDistance, setSingleDistance] = useState(
+    isAdult ? 'Half Marathon' : teamLevel === 'collegiate' ? '8K' : '5K'
+  );
   const [singleTimeText, setSingleTimeText] = useState('');
   const [singleCountVdot, setSingleCountVdot] = useState(true);
 
   const [meetName, setMeetName] = useState('');
   const [raceDate, setRaceDate] = useState(todayIso);
-  const [distance, setDistance] = useState(isAdult ? '10K' : '5K');
+  const [distance, setDistance] = useState(
+    isAdult ? '10K' : teamLevel === 'collegiate' ? '8K' : '5K'
+  );
   const [countForVdot, setCountForVdot] = useState(true);
   const [rawCsv, setRawCsv] = useState('');
   const [preview, setPreview] = useState<BatchParseResult | null>(null);

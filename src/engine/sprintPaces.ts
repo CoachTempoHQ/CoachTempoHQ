@@ -62,8 +62,8 @@ export function isVdotEligibleDistance(distance: string): boolean {
   const s = distance.trim().toLowerCase();
   if (!s) return true;
   if (
-    /\b(800|1500|1600|3000|3200|5000|10000)\s*m?\b/.test(s) ||
-    /\b(mile|5k|10k|10\s*mi|marathon|half|dmr|4x800)\b/.test(s)
+    /\b(800|1500|1600|3000|3200|5000|6000|8000|10000)\s*m?\b/.test(s) ||
+    /\b(mile|5k|6k|8k|10k|10\s*mi|marathon|half|dmr|4x800|steeple)\b/.test(s)
   ) {
     return true;
   }

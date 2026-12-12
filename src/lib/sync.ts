@@ -36,8 +36,6 @@ import type {
   TeamEvent,
   TeamInviteCode,
   TeamSettings,
-  TenantWorkoutType,
-  TrainingBand,
   TrainingGroup,
   UserProfile,
   VdotEntry,
@@ -784,6 +782,7 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
       ...extendedSettingsRow,
       default_volume_unit: s.defaultVolumeUnit ?? null,
       show_foundry_link: s.showFoundryLink !== false,
+      team_level: s.teamLevel ?? null,
     };
     const { error } = await sb
       .from('team_settings')
@@ -1152,6 +1151,489 @@ export async function flushSyncQueue(): Promise<{
   }
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type RawDbRow = Record<string, any>;
+
+interface CloudRowsBundle {
+  activeProgramId: string;
+  vdotTable: VdotEntry[];
+  routines: Routine[];
+  seasonRows: RawDbRow[];
+  coachRows: RawDbRow[];
+  athleteRows: RawDbRow[];
+  athleteContactRows: RawDbRow[];
+  workoutRows: RawDbRow[];
+  resultRows: RawDbRow[];
+  logRows: RawDbRow[];
+  eventRows: RawDbRow[];
+  rsvpRows: RawDbRow[];
+  templateRows: RawDbRow[];
+  inviteRows: RawDbRow[];
+  announcementRows: RawDbRow[];
+  announcementReadRows: RawDbRow[];
+  memberProfileRows: RawDbRow[];
+  joinRequestRows: RawDbRow[];
+  teamSettingsRow: RawDbRow | null;
+  subscriptionRow: RawDbRow | null;
+  defaultTeamSettings?: TeamSettings;
+}
+
+function hydrateDatasetFromCloudRows(bundle: CloudRowsBundle): AppDataset {
+  const {
+    activeProgramId,
+    vdotTable,
+    routines,
+    seasonRows,
+    coachRows,
+    athleteRows,
+    athleteContactRows,
+    workoutRows,
+    resultRows,
+    logRows,
+    eventRows,
+    rsvpRows,
+    templateRows,
+    inviteRows,
+    announcementRows,
+    announcementReadRows,
+    memberProfileRows,
+    joinRequestRows,
+    teamSettingsRow,
+    subscriptionRow,
+    defaultTeamSettings,
+  } = bundle;
+
+  const seasons: Season[] = seasonRows.map((r) => ({
+    id: r.id,
+    programId: r.program_id ?? activeProgramId,
+    name: r.name,
+    sport: r.sport,
+    startDate: String(r.start_date).slice(0, 10),
+    endDate: String(r.end_date).slice(0, 10),
+    stateMeetDate: r.state_meet_date ? String(r.state_meet_date).slice(0, 10) : null,
+    boysStateMeetDate: r.boys_state_meet_date
+      ? String(r.boys_state_meet_date).slice(0, 10)
+      : null,
+    girlsStateMeetDate: r.girls_state_meet_date
+      ? String(r.girls_state_meet_date).slice(0, 10)
+      : null,
+    preseasonStart: r.preseason_start ? String(r.preseason_start).slice(0, 10) : null,
+    callOutMeetingDate: r.call_out_meeting_date
+      ? String(r.call_out_meeting_date).slice(0, 10)
+      : null,
+    inSeasonStart: r.in_season_start ? String(r.in_season_start).slice(0, 10) : null,
+    compStartDate: r.comp_start_date ? String(r.comp_start_date).slice(0, 10) : null,
+    postseasonStart: r.postseason_start ? String(r.postseason_start).slice(0, 10) : null,
+    finishDate: r.finish_date ? String(r.finish_date).slice(0, 10) : null,
+    banquetDate: r.banquet_date ? String(r.banquet_date).slice(0, 10) : null,
+    isActive: Boolean(r.is_active),
+  }));
+
+  const coaches: Coach[] = coachRows.map((r) => ({
+    id: r.id,
+    programId: r.program_id ?? activeProgramId,
+    firstName: r.first_name,
+    lastName: r.last_name,
+    displayName: r.display_name,
+    email: r.email,
+    roleTitle: r.role_title,
+    isActive: Boolean(r.is_active),
+    ...(Array.isArray(r.disciplines) ? { disciplines: r.disciplines as DisciplineId[] } : {}),
+    ...(typeof r.discipline_locked === 'boolean'
+      ? { disciplineLocked: r.discipline_locked }
+      : {}),
+  }));
+
+  const athletes: Athlete[] = athleteRows.map((r) => ({
+    id: r.id,
+    programId: r.program_id ?? activeProgramId,
+    firstName: r.first_name,
+    lastName: r.last_name,
+    displayName: r.display_name,
+    aliases: Array.isArray(r.aliases) ? r.aliases : [],
+    gradYear: r.grad_year != null ? Number(r.grad_year) : null,
+    gender: (r.gender as 'F' | 'M' | 'X') ?? 'X',
+    trainingGroup: (r.training_group as TrainingGroup) ?? 'Blue',
+    postseasonGroup: (r.postseason_group as PostseasonGroup | null) ?? null,
+    manualVdot: r.manual_vdot != null ? Number(r.manual_vdot) : null,
+    customPaceOverrides: sanitizeAthletePaceOverrides(r.custom_pace_overrides),
+    isActive: Boolean(r.is_active),
+    ...(Array.isArray(r.disciplines) ? { disciplines: r.disciplines as DisciplineId[] } : {}),
+  }));
+
+  const contactEmailByAthlete = new Map<string, string>();
+  for (const row of athleteContactRows) {
+    const cleanEmail = typeof row.email === 'string' ? row.email.trim().toLowerCase() : '';
+    if (row.athlete_id && cleanEmail) {
+      contactEmailByAthlete.set(String(row.athlete_id), cleanEmail);
+    }
+  }
+
+  const enrichedAthletes: Athlete[] =
+    contactEmailByAthlete.size > 0
+      ? athletes.map((a) => {
+          const email = contactEmailByAthlete.get(a.id);
+          return email ? { ...a, email } : a;
+        })
+      : athletes;
+
+  const workouts: Workout[] = workoutRows.map((r) => ({
+    id: r.id,
+    programId: r.program_id ?? activeProgramId,
+    workoutDate: String(r.workout_date).slice(0, 10),
+    seasonId: r.season_id,
+    athleteId: r.athlete_id ?? null,
+    weekNum: Number(r.week_num),
+    phase: r.phase ?? 'In Season',
+    practiceTime: r.practice_time ?? '',
+    location: r.location ?? '',
+    isOyo: Boolean(r.is_oyo),
+    workoutCategory: normalizeWorkoutCategory(r.workout_category as string | undefined),
+    primaryPaceZone: (r.primary_pace_zone as PaceZone) ?? 'Easy',
+    repDistanceM: r.rep_distance_m != null ? Number(r.rep_distance_m) : null,
+    groupPrescriptions: (r.group_prescriptions ?? {}) as Partial<
+      Record<AnyTrainingGroup, GroupPrescription>
+    >,
+    structuredSteps: normalizeStructuredSteps(r.structured_steps),
+    stridesRx: r.strides_rx ?? '',
+    routines: Array.isArray(r.routines) ? r.routines : [],
+    ...(Array.isArray(r.practice_flow)
+      ? { practiceFlow: r.practice_flow as PracticeFlowBlock[] }
+      : {}),
+    customAthletePaces: (r.custom_athlete_paces ?? {}) as Record<string, string>,
+    coachNotes: r.coach_notes ?? '',
+    ...(r.discipline_details && typeof r.discipline_details === 'object'
+      ? {
+          disciplineDetails: normalizeDisciplineDetailsMap(
+            r.discipline_details as Partial<Record<DisciplineId, DisciplineDayDetails>>
+          ),
+        }
+      : {}),
+  }));
+
+  const results: RaceResult[] = resultRows.map((r) => ({
+    id: r.id,
+    programId: r.program_id ?? activeProgramId,
+    raceDate: String(r.race_date).slice(0, 10),
+    seasonId: r.season_id,
+    meetName: r.meet_name,
+    distance: r.distance,
+    athleteId: r.athlete_id,
+    formattedTime: r.formatted_time,
+    timeSeconds: Number(r.time_seconds),
+    calculatedVdot: r.calculated_vdot != null ? Number(r.calculated_vdot) : null,
+    teamPlace: r.team_place != null ? Number(r.team_place) : null,
+    isPr: Boolean(r.is_pr),
+    isSb: Boolean(r.is_sb),
+    countForVdot: Boolean(r.count_for_vdot),
+    notes: r.notes ?? '',
+  }));
+
+  const workoutLogs: WorkoutLog[] = logRows.map((r) => ({
+    id: r.id,
+    programId: r.program_id ?? activeProgramId,
+    logDate: String(r.log_date).slice(0, 10),
+    seasonId: r.season_id,
+    workoutId: r.workout_id ?? null,
+    athleteId: r.athlete_id,
+    trainingGroup: r.training_group ?? 'Blue',
+    completionStatus: (r.completion_status as CompletionStatus) ?? 'Completed',
+    actualMinutes: r.actual_minutes != null ? Number(r.actual_minutes) : null,
+    actualMiles: r.actual_miles != null ? Number(r.actual_miles) : null,
+    actualMeters: r.actual_meters != null ? Number(r.actual_meters) : null,
+    highIntensityMeters:
+      r.high_intensity_meters != null ? Number(r.high_intensity_meters) : null,
+    rpe: r.rpe != null ? Number(r.rpe) : null,
+    feelRating: r.feel_rating != null ? Number(r.feel_rating) : null,
+    splitsHit: r.splits_hit ?? '',
+    routinesCompleted: Array.isArray(r.routines_completed) ? r.routines_completed : [],
+    injuryFlag: (r.injury_flag as InjuryFlag) ?? 'None',
+    injuryBodyParts: Array.isArray(r.injury_body_parts) ? r.injury_body_parts : [],
+    injuryAcknowledgedAt: r.injury_acknowledged_at ?? null,
+    injuryAcknowledgedBy: r.injury_acknowledged_by ?? null,
+    notes: r.notes ?? '',
+    coachFeedback: r.coach_feedback ?? '',
+    coachFeedbackAt: r.coach_feedback_at ?? null,
+    source: r.source ?? 'manual',
+    externalActivityId: r.external_activity_id ?? null,
+    checkInPending: Boolean(r.check_in_pending),
+    updatedAt: r.updated_at,
+  }));
+
+  const events: TeamEvent[] = eventRows.map((r) => ({
+    id: r.id,
+    programId: r.program_id ?? activeProgramId,
+    seasonId: r.season_id,
+    athleteId: r.athlete_id ?? null,
+    eventDate: String(r.event_date).slice(0, 10),
+    eventType: r.event_type,
+    title: r.title,
+    raceDistance: r.race_distance ?? '',
+    goalTime: r.goal_time ?? '',
+    location: r.location ?? '',
+    busTime: r.bus_time ?? '',
+    raceSchedule: r.race_schedule ?? '',
+    isIndoor: Boolean(r.is_indoor),
+    meetType:
+      r.meet_type === 'xc' || r.meet_type === 'indoor_track' || r.meet_type === 'outdoor_track'
+        ? r.meet_type
+        : undefined,
+    eventsOffered: Array.isArray(r.events_offered) ? r.events_offered : [],
+    relayRosters:
+      r.relay_rosters && typeof r.relay_rosters === 'object'
+        ? (r.relay_rosters as Record<string, string[]>)
+        : {},
+    notes: r.notes ?? '',
+  }));
+
+  const eventRsvps: EventRsvp[] = rsvpRows.map((r) => ({
+    id: r.id,
+    eventId: r.event_id,
+    athleteId: r.athlete_id,
+    rsvpStatus: r.rsvp_status,
+    transportMode: r.transport_mode ?? '',
+    registeredEvents: Array.isArray(r.registered_events) ? r.registered_events : [],
+    guestCount: Number(r.guest_count ?? 0),
+    notes: r.notes ?? '',
+    updatedAt: r.updated_at,
+  }));
+
+  const planTemplates: PlanTemplate[] = templateRows.map((r) => ({
+    id: r.id,
+    programId: r.program_id ?? activeProgramId,
+    name: r.name,
+    sport: r.sport,
+    durationWeeks: Number(r.duration_weeks),
+    days: Array.isArray(r.days)
+      ? (r.days as PlanTemplateDay[]).map((d) => ({
+          ...d,
+          structuredSteps: normalizeStructuredSteps(d.structuredSteps),
+        }))
+      : [],
+    updatedAt: r.updated_at,
+  }));
+
+  const inviteCodes: TeamInviteCode[] = inviteRows.map((r) => ({
+    code: r.code,
+    programId: r.program_id ?? activeProgramId,
+    targetRole: r.target_role,
+    targetAthleteId: r.target_athlete_id ?? null,
+    seasonId: r.season_id ?? null,
+    maxUses: r.max_uses != null ? Number(r.max_uses) : null,
+    usesCount: Number(r.uses_count ?? 0),
+    expiresAt: r.expires_at ?? null,
+    isActive: Boolean(r.is_active),
+  }));
+
+  const memberProfiles: ProgramMemberProfile[] = memberProfileRows.map((r) => ({
+    userId: r.user_id,
+    email: r.email ?? '',
+    role: r.role,
+    programId: r.program_id ?? activeProgramId,
+    athleteId: r.athlete_id ?? null,
+    coachId: r.coach_id ?? null,
+    displayName: r.display_name ?? '',
+  }));
+
+  const joinRequests: RosterJoinRequest[] = joinRequestRows.map((r) => ({
+    id: String(r.id),
+    programId: r.program_id ?? activeProgramId,
+    userId: String(r.user_id),
+    email: String(r.email ?? ''),
+    firstName: String(r.first_name ?? ''),
+    lastName: String(r.last_name ?? ''),
+    gradYear: r.grad_year != null ? Number(r.grad_year) : null,
+    gender: r.gender === 'F' || r.gender === 'M' ? r.gender : 'X',
+    disciplines: Array.isArray(r.disciplines)
+      ? (r.disciplines as DisciplineId[])
+      : (['distance'] as DisciplineId[]),
+    notes: String(r.notes ?? ''),
+    status: (r.status === 'approved' || r.status === 'rejected'
+      ? r.status
+      : 'pending') as JoinRequestStatus,
+    reviewedBy: r.reviewed_by ?? null,
+    reviewedAt: r.reviewed_at ?? null,
+    linkedAthleteId: r.linked_athlete_id ?? null,
+    createdAt: String(r.created_at),
+    updatedAt: String(r.updated_at),
+  }));
+
+  const teamSettings: TeamSettings = teamSettingsRow
+    ? sanitizeTeamSettings({
+        programId: teamSettingsRow.program_id ?? activeProgramId,
+        coachingMode: teamSettingsRow.coaching_mode,
+        teamLevel: teamSettingsRow.team_level,
+        teamName: teamSettingsRow.team_name,
+        teamSubtitle: teamSettingsRow.team_subtitle,
+        primaryColor: teamSettingsRow.primary_color,
+        accentColor: teamSettingsRow.accent_color,
+        logoType: teamSettingsRow.logo_type,
+        logoIcon: teamSettingsRow.logo_icon,
+        logoDataUrl: teamSettingsRow.logo_data_url ?? null,
+        trainingBands: Array.isArray(teamSettingsRow.training_bands)
+          ? teamSettingsRow.training_bands
+          : undefined,
+        defaultVolumeUnit:
+          teamSettingsRow.default_volume_unit === 'mi' ||
+          teamSettingsRow.default_volume_unit === 'min'
+            ? teamSettingsRow.default_volume_unit
+            : undefined,
+        weatherLabel: teamSettingsRow.weather_label,
+        weatherLat: teamSettingsRow.weather_lat != null ? Number(teamSettingsRow.weather_lat) : undefined,
+        weatherLon: teamSettingsRow.weather_lon != null ? Number(teamSettingsRow.weather_lon) : undefined,
+        practiceLocations: Array.isArray(teamSettingsRow.practice_locations)
+          ? teamSettingsRow.practice_locations
+          : undefined,
+        practiceTimes: Array.isArray(teamSettingsRow.practice_times)
+          ? teamSettingsRow.practice_times
+          : undefined,
+        enabledDisciplines: Array.isArray(teamSettingsRow.enabled_disciplines)
+          ? teamSettingsRow.enabled_disciplines
+          : undefined,
+        enabledEvents: Array.isArray(teamSettingsRow.enabled_events)
+          ? teamSettingsRow.enabled_events
+          : undefined,
+        meetEventDefaults:
+          teamSettingsRow.meet_event_defaults &&
+          typeof teamSettingsRow.meet_event_defaults === 'object'
+            ? (teamSettingsRow.meet_event_defaults as TeamSettings['meetEventDefaults'])
+            : undefined,
+        workoutTypes: Array.isArray(teamSettingsRow.workout_types)
+          ? teamSettingsRow.workout_types
+          : undefined,
+        customRoutines: Array.isArray(teamSettingsRow.custom_routines)
+          ? teamSettingsRow.custom_routines
+          : undefined,
+        hiddenRoutineIds: Array.isArray(teamSettingsRow.hidden_routine_ids)
+          ? teamSettingsRow.hidden_routine_ids
+          : undefined,
+        showFoundryLink: teamSettingsRow.show_foundry_link !== false,
+        isSuspended: Boolean(teamSettingsRow.is_suspended),
+        suspendedReason:
+          typeof teamSettingsRow.suspended_reason === 'string'
+            ? teamSettingsRow.suspended_reason
+            : '',
+        updatedAt: teamSettingsRow.updated_at,
+      })
+    : defaultTeamSettings ?? sanitizeTeamSettings({ programId: activeProgramId });
+
+  const announcements: TeamAnnouncement[] = announcementRows.map((r) => ({
+    id: r.id,
+    programId: r.program_id ?? activeProgramId,
+    title: r.title,
+    body: r.body ?? '',
+    priority: (r.priority as AnnouncementPriority) === 'urgent' ? 'urgent' : 'normal',
+    isPinned: Boolean(r.is_pinned),
+    notifyAthletes: Boolean(r.notify_athletes),
+    targetGroups: Array.isArray(r.target_groups) ? r.target_groups : [],
+    authorName: r.author_name ?? 'Coach',
+    expiresAt: r.expires_at ?? null,
+    createdBy: r.created_by ?? null,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  }));
+
+  const announcementReads: AnnouncementRead[] = announcementReadRows.map((r) => ({
+    announcementId: r.announcement_id,
+    userId: r.user_id,
+    programId: r.program_id ?? activeProgramId,
+    openedAt: r.opened_at,
+    dismissedAt: r.dismissed_at ?? null,
+  }));
+
+  const subscription: ProgramSubscription | null = subscriptionRow
+    ? {
+        programId: String(subscriptionRow.program_id ?? activeProgramId),
+        ownerUserId: subscriptionRow.owner_user_id ? String(subscriptionRow.owner_user_id) : null,
+        stripeCustomerId: subscriptionRow.stripe_customer_id
+          ? String(subscriptionRow.stripe_customer_id)
+          : null,
+        stripeSubscriptionId: subscriptionRow.stripe_subscription_id
+          ? String(subscriptionRow.stripe_subscription_id)
+          : null,
+        stripePriceId: subscriptionRow.stripe_price_id
+          ? String(subscriptionRow.stripe_price_id)
+          : null,
+        planTier: (subscriptionRow.plan_tier as BillingPlanTier) ?? 'hs_standard',
+        billingInterval: (subscriptionRow.billing_interval as BillingInterval) ?? 'annual',
+        status: (subscriptionRow.billing_status as BillingStatus) ?? 'active',
+        athleteLimit:
+          subscriptionRow.athlete_limit != null ? Number(subscriptionRow.athlete_limit) : null,
+        promoCodeUsed: subscriptionRow.promo_code ? String(subscriptionRow.promo_code) : null,
+        trialEndsAt: subscriptionRow.trial_ends_at ? String(subscriptionRow.trial_ends_at) : null,
+        currentPeriodEnd: subscriptionRow.current_period_end
+          ? String(subscriptionRow.current_period_end)
+          : null,
+        pausedAt: subscriptionRow.paused_at ? String(subscriptionRow.paused_at) : null,
+        cancelAtPeriodEnd: Boolean(subscriptionRow.cancel_at_period_end),
+        updatedAt: String(subscriptionRow.updated_at ?? new Date().toISOString()),
+      }
+    : null;
+
+  return {
+    seasons,
+    coaches,
+    athletes: enrichedAthletes,
+    vdotTable,
+    routines,
+    workouts,
+    results,
+    workoutLogs,
+    events,
+    eventRsvps,
+    planTemplates,
+    inviteCodes,
+    announcements,
+    announcementReads,
+    memberProfiles,
+    joinRequests,
+    teamSettings,
+    subscription,
+  };
+}
+
+export function hydrateAdminPreviewDataset(
+  raw: Record<string, unknown>,
+  programId: string,
+  fallbackVdotTable: VdotEntry[] = VDOT_TABLE,
+  fallbackRoutines: Routine[] = DEFAULT_ROUTINES
+): { dataset: AppDataset; teamSettings: TeamSettings } {
+  const arr = (val: unknown): RawDbRow[] => (Array.isArray(val) ? (val as RawDbRow[]) : []);
+  const dataset = hydrateDatasetFromCloudRows({
+    activeProgramId: programId,
+    vdotTable: fallbackVdotTable.length > 0 ? fallbackVdotTable : VDOT_TABLE,
+    routines: fallbackRoutines.length > 0 ? fallbackRoutines : DEFAULT_ROUTINES,
+    seasonRows: arr(raw.seasons),
+    coachRows: arr(raw.coaches),
+    athleteRows: arr(raw.athletes),
+    athleteContactRows: arr(raw.athleteContacts),
+    workoutRows: arr(raw.workouts),
+    resultRows: arr(raw.results),
+    logRows: arr(raw.workoutLogs),
+    eventRows: arr(raw.events),
+    rsvpRows: arr(raw.eventRsvps),
+    templateRows: arr(raw.planTemplates),
+    inviteRows: arr(raw.inviteCodes),
+    announcementRows: arr(raw.announcements),
+    announcementReadRows: arr(raw.announcementReads),
+    memberProfileRows: arr(raw.memberProfiles),
+    joinRequestRows: arr(raw.joinRequests),
+    teamSettingsRow:
+      raw.teamSettings && typeof raw.teamSettings === 'object'
+        ? (raw.teamSettings as RawDbRow)
+        : null,
+    subscriptionRow:
+      raw.subscription && typeof raw.subscription === 'object'
+        ? (raw.subscription as RawDbRow)
+        : null,
+  });
+  return {
+    dataset,
+    teamSettings:
+      dataset.teamSettings ?? sanitizeTeamSettings({ programId }),
+  };
+}
+
 export async function pullCloudDataset(userId: string): Promise<{
   dataset: AppDataset;
   userProfile: UserProfile | null;
@@ -1248,64 +1730,6 @@ export async function pullCloudDataset(userId: string): Promise<{
 
   const activeProgramId = userProfile?.programId ?? 'cathedral';
 
-  const seasons: Season[] = (seasonsRes.data ?? []).map((r) => ({
-    id: r.id,
-    programId: r.program_id ?? activeProgramId,
-    name: r.name,
-    sport: r.sport,
-    startDate: String(r.start_date).slice(0, 10),
-    endDate: String(r.end_date).slice(0, 10),
-    stateMeetDate: r.state_meet_date ? String(r.state_meet_date).slice(0, 10) : null,
-    boysStateMeetDate: r.boys_state_meet_date
-      ? String(r.boys_state_meet_date).slice(0, 10)
-      : null,
-    girlsStateMeetDate: r.girls_state_meet_date
-      ? String(r.girls_state_meet_date).slice(0, 10)
-      : null,
-    preseasonStart: r.preseason_start ? String(r.preseason_start).slice(0, 10) : null,
-    callOutMeetingDate: r.call_out_meeting_date
-      ? String(r.call_out_meeting_date).slice(0, 10)
-      : null,
-    inSeasonStart: r.in_season_start ? String(r.in_season_start).slice(0, 10) : null,
-    compStartDate: r.comp_start_date ? String(r.comp_start_date).slice(0, 10) : null,
-    postseasonStart: r.postseason_start ? String(r.postseason_start).slice(0, 10) : null,
-    finishDate: r.finish_date ? String(r.finish_date).slice(0, 10) : null,
-    banquetDate: r.banquet_date ? String(r.banquet_date).slice(0, 10) : null,
-    isActive: Boolean(r.is_active),
-  }));
-
-  const coaches: Coach[] = (coachesRes.data ?? []).map((r) => ({
-    id: r.id,
-    programId: r.program_id ?? activeProgramId,
-    firstName: r.first_name,
-    lastName: r.last_name,
-    displayName: r.display_name,
-    email: r.email,
-    roleTitle: r.role_title,
-    isActive: Boolean(r.is_active),
-    ...(Array.isArray(r.disciplines) ? { disciplines: r.disciplines as DisciplineId[] } : {}),
-    ...(typeof r.discipline_locked === 'boolean'
-      ? { disciplineLocked: r.discipline_locked }
-      : {}),
-  }));
-
-  const athletes: Athlete[] = (athletesRes.data ?? []).map((r) => ({
-    id: r.id,
-    programId: r.program_id ?? activeProgramId,
-    firstName: r.first_name,
-    lastName: r.last_name,
-    displayName: r.display_name,
-    aliases: Array.isArray(r.aliases) ? r.aliases : [],
-    gradYear: r.grad_year != null ? Number(r.grad_year) : null,
-    gender: (r.gender as 'F' | 'M' | 'X') ?? 'X',
-    trainingGroup: (r.training_group as TrainingGroup) ?? 'Blue',
-    postseasonGroup: (r.postseason_group as PostseasonGroup | null) ?? null,
-    manualVdot: r.manual_vdot != null ? Number(r.manual_vdot) : null,
-    customPaceOverrides: sanitizeAthletePaceOverrides(r.custom_pace_overrides),
-    isActive: Boolean(r.is_active),
-    ...(Array.isArray(r.disciplines) ? { disciplines: r.disciplines as DisciplineId[] } : {}),
-  }));
-
   const vdotTable: VdotEntry[] =
     (vdotRes.data ?? []).length > 0
       ? (vdotRes.data ?? []).map((r) => ({
@@ -1343,132 +1767,11 @@ export async function pullCloudDataset(userId: string): Promise<{
         }))
       : DEFAULT_ROUTINES;
 
-  const workouts: Workout[] = (workoutsRes.data ?? []).map((r) => ({
-    id: r.id,
-    programId: r.program_id ?? activeProgramId,
-    workoutDate: String(r.workout_date).slice(0, 10),
-    seasonId: r.season_id,
-    athleteId: r.athlete_id ?? null,
-    weekNum: Number(r.week_num),
-    phase: r.phase ?? 'In Season',
-    practiceTime: r.practice_time ?? '',
-    location: r.location ?? '',
-    isOyo: Boolean(r.is_oyo),
-    workoutCategory: normalizeWorkoutCategory(r.workout_category as string | undefined),
-    primaryPaceZone: (r.primary_pace_zone as PaceZone) ?? 'Easy',
-    repDistanceM: r.rep_distance_m != null ? Number(r.rep_distance_m) : null,
-    groupPrescriptions: (r.group_prescriptions ?? {}) as Partial<
-      Record<AnyTrainingGroup, GroupPrescription>
-    >,
-    structuredSteps: normalizeStructuredSteps(r.structured_steps),
-    stridesRx: r.strides_rx ?? '',
-    routines: Array.isArray(r.routines) ? r.routines : [],
-    ...(Array.isArray(r.practice_flow)
-      ? { practiceFlow: r.practice_flow as PracticeFlowBlock[] }
-      : {}),
-    customAthletePaces: (r.custom_athlete_paces ?? {}) as Record<string, string>,
-    coachNotes: r.coach_notes ?? '',
-    ...(r.discipline_details && typeof r.discipline_details === 'object'
-      ? {
-          disciplineDetails: normalizeDisciplineDetailsMap(
-            r.discipline_details as Partial<Record<DisciplineId, DisciplineDayDetails>>
-          ),
-        }
-      : {}),
-  }));
-
-  const results: RaceResult[] = (resultsRes.data ?? []).map((r) => ({
-    id: r.id,
-    programId: r.program_id ?? activeProgramId,
-    raceDate: String(r.race_date).slice(0, 10),
-    seasonId: r.season_id,
-    meetName: r.meet_name,
-    distance: r.distance,
-    athleteId: r.athlete_id,
-    formattedTime: r.formatted_time,
-    timeSeconds: Number(r.time_seconds),
-    calculatedVdot: r.calculated_vdot != null ? Number(r.calculated_vdot) : null,
-    teamPlace: r.team_place != null ? Number(r.team_place) : null,
-    isPr: Boolean(r.is_pr),
-    isSb: Boolean(r.is_sb),
-    countForVdot: Boolean(r.count_for_vdot),
-    notes: r.notes ?? '',
-  }));
-
-  const workoutLogs: WorkoutLog[] = (logsRes.data ?? []).map((r) => ({
-    id: r.id,
-    programId: r.program_id ?? activeProgramId,
-    logDate: String(r.log_date).slice(0, 10),
-    seasonId: r.season_id,
-    workoutId: r.workout_id ?? null,
-    athleteId: r.athlete_id,
-    trainingGroup: r.training_group ?? 'Blue',
-    completionStatus: (r.completion_status as CompletionStatus) ?? 'Completed',
-    actualMinutes: r.actual_minutes != null ? Number(r.actual_minutes) : null,
-    actualMiles: r.actual_miles != null ? Number(r.actual_miles) : null,
-    actualMeters: r.actual_meters != null ? Number(r.actual_meters) : null,
-    highIntensityMeters:
-      r.high_intensity_meters != null ? Number(r.high_intensity_meters) : null,
-    rpe: r.rpe != null ? Number(r.rpe) : null,
-    feelRating: r.feel_rating != null ? Number(r.feel_rating) : null,
-    splitsHit: r.splits_hit ?? '',
-    routinesCompleted: Array.isArray(r.routines_completed) ? r.routines_completed : [],
-    injuryFlag: (r.injury_flag as InjuryFlag) ?? 'None',
-    injuryBodyParts: Array.isArray(r.injury_body_parts) ? r.injury_body_parts : [],
-    injuryAcknowledgedAt: r.injury_acknowledged_at ?? null,
-    injuryAcknowledgedBy: r.injury_acknowledged_by ?? null,
-    notes: r.notes ?? '',
-    coachFeedback: r.coach_feedback ?? '',
-    coachFeedbackAt: r.coach_feedback_at ?? null,
-    source: r.source ?? 'manual',
-    externalActivityId: r.external_activity_id ?? null,
-    checkInPending: Boolean(r.check_in_pending),
-    updatedAt: r.updated_at,
-  }));
-
-  const events: TeamEvent[] = (eventsRes.data ?? []).map((r) => ({
-    id: r.id,
-    programId: r.program_id ?? activeProgramId,
-    seasonId: r.season_id,
-    athleteId: r.athlete_id ?? null,
-    eventDate: String(r.event_date).slice(0, 10),
-    eventType: r.event_type,
-    title: r.title,
-    raceDistance: r.race_distance ?? '',
-    goalTime: r.goal_time ?? '',
-    location: r.location ?? '',
-    busTime: r.bus_time ?? '',
-    raceSchedule: r.race_schedule ?? '',
-    isIndoor: Boolean(r.is_indoor),
-    meetType:
-      r.meet_type === 'xc' || r.meet_type === 'indoor_track' || r.meet_type === 'outdoor_track'
-        ? r.meet_type
-        : undefined,
-    eventsOffered: Array.isArray(r.events_offered) ? r.events_offered : [],
-    relayRosters:
-      r.relay_rosters && typeof r.relay_rosters === 'object'
-        ? (r.relay_rosters as Record<string, string[]>)
-        : {},
-    notes: r.notes ?? '',
-  }));
-
-  const eventRsvps: EventRsvp[] = (rsvpsRes.data ?? []).map((r) => ({
-    id: r.id,
-    eventId: r.event_id,
-    athleteId: r.athlete_id,
-    rsvpStatus: r.rsvp_status,
-    transportMode: r.transport_mode ?? '',
-    registeredEvents: Array.isArray(r.registered_events) ? r.registered_events : [],
-    guestCount: Number(r.guest_count ?? 0),
-    notes: r.notes ?? '',
-    updatedAt: r.updated_at,
-  }));
-
-  let planTemplates: PlanTemplate[] = [];
-  let inviteCodes: TeamInviteCode[] = [];
-  let memberProfiles: ProgramMemberProfile[] = [];
-  let joinRequests: RosterJoinRequest[] = [];
-  const contactEmailByAthlete = new Map<string, string>();
+  let planTemplatesRaw: RawDbRow[] = [];
+  let inviteCodesRaw: RawDbRow[] = [];
+  let memberProfilesRaw: RawDbRow[] = [];
+  let joinRequestsRaw: RawDbRow[] = [];
+  let athleteContactRows: RawDbRow[] = [];
   if (userProfile?.role === 'coach' || userProfile?.role === 'admin') {
     const [tplRes, invRes, contactsRes, membersRes, joinReqRes] = await Promise.all([
       sb.from('plan_templates').select('*').order('updated_at', { ascending: false }),
@@ -1479,239 +1782,54 @@ export async function pullCloudDataset(userId: string): Promise<{
         .select('user_id, email, role, program_id, athlete_id, coach_id, display_name'),
       sb.from('roster_join_requests').select('*').order('created_at', { ascending: false }),
     ]);
-    if (!tplRes.error && tplRes.data) {
-      planTemplates = tplRes.data.map((r) => ({
-        id: r.id,
-        programId: r.program_id ?? activeProgramId,
-        name: r.name,
-        sport: r.sport,
-        durationWeeks: Number(r.duration_weeks),
-        days: Array.isArray(r.days)
-          ? (r.days as PlanTemplateDay[]).map((d) => ({
-              ...d,
-              structuredSteps: normalizeStructuredSteps(d.structuredSteps),
-            }))
-          : [],
-        updatedAt: r.updated_at,
-      }));
-    }
-    if (!invRes.error && invRes.data) {
-      inviteCodes = invRes.data.map((r) => ({
-        code: r.code,
-        programId: r.program_id ?? activeProgramId,
-        targetRole: r.target_role,
-        targetAthleteId: r.target_athlete_id ?? null,
-        seasonId: r.season_id ?? null,
-        maxUses: r.max_uses != null ? Number(r.max_uses) : null,
-        usesCount: Number(r.uses_count ?? 0),
-        expiresAt: r.expires_at ?? null,
-        isActive: Boolean(r.is_active),
-      }));
-    }
-    if (!contactsRes.error && contactsRes.data) {
-      for (const row of contactsRes.data as Array<{ athlete_id?: string; email?: string | null }>) {
-        const cleanEmail = typeof row.email === 'string' ? row.email.trim().toLowerCase() : '';
-        if (row.athlete_id && cleanEmail) {
-          contactEmailByAthlete.set(row.athlete_id, cleanEmail);
-        }
-      }
-    }
-    if (!membersRes.error && membersRes.data) {
-      memberProfiles = membersRes.data.map((r) => ({
-        userId: r.user_id,
-        email: r.email ?? '',
-        role: r.role,
-        programId: r.program_id ?? activeProgramId,
-        athleteId: r.athlete_id ?? null,
-        coachId: r.coach_id ?? null,
-        displayName: r.display_name ?? '',
-      }));
-    }
+    if (!tplRes.error && tplRes.data) planTemplatesRaw = tplRes.data as RawDbRow[];
+    if (!invRes.error && invRes.data) inviteCodesRaw = invRes.data as RawDbRow[];
+    if (!contactsRes.error && contactsRes.data) athleteContactRows = contactsRes.data as RawDbRow[];
+    if (!membersRes.error && membersRes.data) memberProfilesRaw = membersRes.data as RawDbRow[];
     if (!joinReqRes.error && Array.isArray(joinReqRes.data)) {
-      joinRequests = joinReqRes.data.map((r) => ({
-        id: String(r.id),
-        programId: r.program_id ?? activeProgramId,
-        userId: String(r.user_id),
-        email: String(r.email ?? ''),
-        firstName: String(r.first_name ?? ''),
-        lastName: String(r.last_name ?? ''),
-        gradYear: r.grad_year != null ? Number(r.grad_year) : null,
-        gender: r.gender === 'F' || r.gender === 'M' ? r.gender : 'X',
-        disciplines: Array.isArray(r.disciplines)
-          ? (r.disciplines as DisciplineId[])
-          : (['distance'] as DisciplineId[]),
-        notes: String(r.notes ?? ''),
-        status: (r.status === 'approved' || r.status === 'rejected'
-          ? r.status
-          : 'pending') as JoinRequestStatus,
-        reviewedBy: r.reviewed_by ?? null,
-        reviewedAt: r.reviewed_at ?? null,
-        linkedAthleteId: r.linked_athlete_id ?? null,
-        createdAt: String(r.created_at),
-        updatedAt: String(r.updated_at),
-      }));
+      joinRequestsRaw = joinReqRes.data as RawDbRow[];
     }
   }
-
-  const enrichedAthletes: Athlete[] =
-    contactEmailByAthlete.size > 0
-      ? athletes.map((a) => {
-          const email = contactEmailByAthlete.get(a.id);
-          return email ? { ...a, email } : a;
-        })
-      : athletes;
-
-  let teamSettings: TeamSettings = loadTeamSettings(activeProgramId);
-  if (!teamSettingsRes.error && teamSettingsRes.data) {
-    const sRow = teamSettingsRes.data as {
-      program_id?: string;
-      coaching_mode?: TeamSettings['coachingMode'];
-      team_name?: string;
-      team_subtitle?: string;
-      primary_color?: string;
-      accent_color?: string;
-      logo_type?: 'icon' | 'image';
-      logo_icon?: TeamSettings['logoIcon'];
-      logo_data_url?: string | null;
-      training_bands?: TrainingBand[];
-      default_volume_unit?: TeamSettings['defaultVolumeUnit'] | null;
-      weather_label?: string;
-      weather_lat?: number | null;
-      weather_lon?: number | null;
-      practice_locations?: string[] | null;
-      practice_times?: string[] | null;
-      enabled_disciplines?: DisciplineId[] | null;
-      enabled_events?: string[] | null;
-      meet_event_defaults?: TeamSettings['meetEventDefaults'] | null;
-      workout_types?: TenantWorkoutType[] | null;
-      custom_routines?: Routine[] | null;
-      hidden_routine_ids?: string[] | null;
-      show_foundry_link?: boolean | null;
-      is_suspended?: boolean;
-      suspended_reason?: string;
-      updated_at?: string;
-    };
-    teamSettings = sanitizeTeamSettings({
-      programId: sRow.program_id ?? activeProgramId,
-      coachingMode: sRow.coaching_mode,
-      teamName: sRow.team_name,
-      teamSubtitle: sRow.team_subtitle,
-      primaryColor: sRow.primary_color,
-      accentColor: sRow.accent_color,
-      logoType: sRow.logo_type,
-      logoIcon: sRow.logo_icon,
-      logoDataUrl: sRow.logo_data_url ?? null,
-      trainingBands: Array.isArray(sRow.training_bands) ? sRow.training_bands : undefined,
-      defaultVolumeUnit:
-        sRow.default_volume_unit === 'mi' || sRow.default_volume_unit === 'min'
-          ? sRow.default_volume_unit
-          : undefined,
-      weatherLabel: sRow.weather_label,
-      weatherLat: sRow.weather_lat != null ? Number(sRow.weather_lat) : undefined,
-      weatherLon: sRow.weather_lon != null ? Number(sRow.weather_lon) : undefined,
-      practiceLocations: Array.isArray(sRow.practice_locations) ? sRow.practice_locations : undefined,
-      practiceTimes: Array.isArray(sRow.practice_times) ? sRow.practice_times : undefined,
-      enabledDisciplines: Array.isArray(sRow.enabled_disciplines)
-        ? sRow.enabled_disciplines
-        : undefined,
-      enabledEvents: Array.isArray(sRow.enabled_events) ? sRow.enabled_events : undefined,
-      meetEventDefaults:
-        sRow.meet_event_defaults && typeof sRow.meet_event_defaults === 'object'
-          ? (sRow.meet_event_defaults as TeamSettings['meetEventDefaults'])
-          : undefined,
-      workoutTypes: Array.isArray(sRow.workout_types) ? sRow.workout_types : undefined,
-      customRoutines: Array.isArray(sRow.custom_routines) ? sRow.custom_routines : undefined,
-      hiddenRoutineIds: Array.isArray(sRow.hidden_routine_ids)
-        ? sRow.hidden_routine_ids
-        : undefined,
-      showFoundryLink: sRow.show_foundry_link !== false,
-      isSuspended: Boolean(sRow.is_suspended),
-      suspendedReason: typeof sRow.suspended_reason === 'string' ? sRow.suspended_reason : '',
-      updatedAt: sRow.updated_at,
-    });
-    saveTeamSettings(teamSettings);
-  }
-
-  const announcements: TeamAnnouncement[] =
-    !announcementsRes.error && Array.isArray(announcementsRes.data)
-      ? announcementsRes.data.map((r) => ({
-          id: r.id,
-          programId: r.program_id ?? activeProgramId,
-          title: r.title,
-          body: r.body ?? '',
-          priority: (r.priority as AnnouncementPriority) === 'urgent' ? 'urgent' : 'normal',
-          isPinned: Boolean(r.is_pinned),
-          notifyAthletes: Boolean(r.notify_athletes),
-          targetGroups: Array.isArray(r.target_groups) ? r.target_groups : [],
-          authorName: r.author_name ?? 'Coach',
-          expiresAt: r.expires_at ?? null,
-          createdBy: r.created_by ?? null,
-          createdAt: r.created_at,
-          updatedAt: r.updated_at,
-        }))
-      : [];
-
-  const announcementReads: AnnouncementRead[] =
-    !announcementReadsRes.error && Array.isArray(announcementReadsRes.data)
-      ? announcementReadsRes.data.map((r) => ({
-          announcementId: r.announcement_id,
-          userId: r.user_id,
-          programId: r.program_id ?? activeProgramId,
-          openedAt: r.opened_at,
-          dismissedAt: r.dismissed_at ?? null,
-        }))
-      : [];
 
   const rawSubRow =
     !subRes.error && Array.isArray(subRes.data)
       ? (subRes.data.find((r) => r.program_id === activeProgramId) ?? null)
       : null;
 
-  const subscription: ProgramSubscription | null = rawSubRow
-    ? {
-        programId: String(rawSubRow.program_id ?? activeProgramId),
-        ownerUserId: rawSubRow.owner_user_id ? String(rawSubRow.owner_user_id) : null,
-        stripeCustomerId: rawSubRow.stripe_customer_id ? String(rawSubRow.stripe_customer_id) : null,
-        stripeSubscriptionId: rawSubRow.stripe_subscription_id
-          ? String(rawSubRow.stripe_subscription_id)
-          : null,
-        stripePriceId: rawSubRow.stripe_price_id ? String(rawSubRow.stripe_price_id) : null,
-        planTier: (rawSubRow.plan_tier as BillingPlanTier) ?? 'hs_standard',
-        billingInterval: (rawSubRow.billing_interval as BillingInterval) ?? 'annual',
-        status: (rawSubRow.billing_status as BillingStatus) ?? 'active',
-        athleteLimit:
-          rawSubRow.athlete_limit != null ? Number(rawSubRow.athlete_limit) : null,
-        promoCodeUsed: rawSubRow.promo_code ? String(rawSubRow.promo_code) : null,
-        trialEndsAt: rawSubRow.trial_ends_at ? String(rawSubRow.trial_ends_at) : null,
-        currentPeriodEnd: rawSubRow.current_period_end
-          ? String(rawSubRow.current_period_end)
-          : null,
-        pausedAt: rawSubRow.paused_at ? String(rawSubRow.paused_at) : null,
-        cancelAtPeriodEnd: Boolean(rawSubRow.cancel_at_period_end),
-        updatedAt: String(rawSubRow.updated_at ?? new Date().toISOString()),
-      }
-    : null;
-
-  const serverDataset: AppDataset = {
-    seasons,
-    coaches,
-    athletes: enrichedAthletes,
+  const serverDataset = hydrateDatasetFromCloudRows({
+    activeProgramId,
     vdotTable,
     routines,
-    workouts,
-    results,
-    workoutLogs,
-    events,
-    eventRsvps,
-    planTemplates,
-    inviteCodes,
-    announcements,
-    announcementReads,
-    memberProfiles,
-    joinRequests,
-    teamSettings,
-    subscription,
-  };
+    seasonRows: (seasonsRes.data ?? []) as RawDbRow[],
+    coachRows: (coachesRes.data ?? []) as RawDbRow[],
+    athleteRows: (athletesRes.data ?? []) as RawDbRow[],
+    athleteContactRows,
+    workoutRows: (workoutsRes.data ?? []) as RawDbRow[],
+    resultRows: (resultsRes.data ?? []) as RawDbRow[],
+    logRows: (logsRes.data ?? []) as RawDbRow[],
+    eventRows: (eventsRes.data ?? []) as RawDbRow[],
+    rsvpRows: (rsvpsRes.data ?? []) as RawDbRow[],
+    templateRows: planTemplatesRaw,
+    inviteRows: inviteCodesRaw,
+    announcementRows: !announcementsRes.error && Array.isArray(announcementsRes.data)
+      ? (announcementsRes.data as RawDbRow[])
+      : [],
+    announcementReadRows:
+      !announcementReadsRes.error && Array.isArray(announcementReadsRes.data)
+        ? (announcementReadsRes.data as RawDbRow[])
+        : [],
+    memberProfileRows: memberProfilesRaw,
+    joinRequestRows: joinRequestsRaw,
+    teamSettingsRow:
+      !teamSettingsRes.error && teamSettingsRes.data
+        ? (teamSettingsRes.data as RawDbRow)
+        : null,
+    subscriptionRow: rawSubRow as RawDbRow | null,
+    defaultTeamSettings: loadTeamSettings(activeProgramId),
+  });
+  if (serverDataset.teamSettings && !teamSettingsRes.error && teamSettingsRes.data) {
+    saveTeamSettings(serverDataset.teamSettings);
+  }
 
   const pendingQueue = loadSyncQueue();
   const dataset =

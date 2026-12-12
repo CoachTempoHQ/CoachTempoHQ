@@ -6,6 +6,7 @@ import type {
   MeetEventDefaults,
   MeetType,
   TeamEvent,
+  TeamLevel,
   TeamSettings,
   TrainingBand,
 } from '../types/domain';
@@ -49,11 +50,110 @@ export const INDOOR_TRACK_EVENTS = INDIANA_INDOOR_TRACK_DEFAULTS;
 export const OUTDOOR_TRACK_EVENTS = INDIANA_OUTDOOR_TRACK_DEFAULTS;
 export const XC_MEET_EVENTS = INDIANA_XC_DEFAULTS;
 
+export const COLLEGIATE_XC_DEFAULTS = [
+  '6K (Women)',
+  '8K (Men)',
+  '10K (Regionals/Nationals)',
+  '5K',
+] as const;
+
+export const COLLEGIATE_INDOOR_TRACK_DEFAULTS = [
+  '60m',
+  '60mH',
+  '200m',
+  '400m',
+  '800m',
+  '1 Mile',
+  '3000m',
+  '5000m',
+  '4x400m',
+  'DMR',
+  'High Jump',
+  'Long Jump',
+  'Triple Jump',
+  'Pole Vault',
+  'Shot Put',
+  'Weight Throw',
+] as const;
+
+export const COLLEGIATE_OUTDOOR_TRACK_DEFAULTS = [
+  '100m',
+  '200m',
+  '400m',
+  '800m',
+  '1500m',
+  '3000m Steeplechase',
+  '5000m',
+  '10000m',
+  '100mH',
+  '110mH',
+  '400mH',
+  '4x100m',
+  '4x400m',
+  'High Jump',
+  'Long Jump',
+  'Triple Jump',
+  'Pole Vault',
+  'Shot Put',
+  'Discus',
+  'Hammer',
+  'Javelin',
+] as const;
+
+export const CLUB_XC_DEFAULTS = ['5K', '6K', '8K', '10K'] as const;
+export const CLUB_INDOOR_TRACK_DEFAULTS = [
+  '60m',
+  '200m',
+  '400m',
+  '800m',
+  '1 Mile',
+  '3000m',
+  '5000m',
+  '4x400m',
+  'DMR',
+] as const;
+export const CLUB_OUTDOOR_TRACK_DEFAULTS = [
+  '100m',
+  '200m',
+  '400m',
+  '800m',
+  '1500m',
+  '1 Mile',
+  '3000m',
+  '3000m Steeplechase',
+  '5000m',
+  '10000m',
+  '4x400m',
+  '4x800m',
+] as const;
+
 export const DEFAULT_MEET_EVENT_DEFAULTS: MeetEventDefaults = {
   xc: [...INDIANA_XC_DEFAULTS],
   indoor_track: [...INDIANA_INDOOR_TRACK_DEFAULTS],
   outdoor_track: [...INDIANA_OUTDOOR_TRACK_DEFAULTS],
 };
+
+export function getMeetEventDefaultsForTeamLevel(teamLevel: TeamLevel): MeetEventDefaults {
+  if (teamLevel === 'collegiate') {
+    return {
+      xc: [...COLLEGIATE_XC_DEFAULTS],
+      indoor_track: [...COLLEGIATE_INDOOR_TRACK_DEFAULTS],
+      outdoor_track: [...COLLEGIATE_OUTDOOR_TRACK_DEFAULTS],
+    };
+  }
+  if (teamLevel === 'club') {
+    return {
+      xc: [...CLUB_XC_DEFAULTS],
+      indoor_track: [...CLUB_INDOOR_TRACK_DEFAULTS],
+      outdoor_track: [...CLUB_OUTDOOR_TRACK_DEFAULTS],
+    };
+  }
+  return {
+    xc: [...INDIANA_XC_DEFAULTS],
+    indoor_track: [...INDIANA_INDOOR_TRACK_DEFAULTS],
+    outdoor_track: [...INDIANA_OUTDOOR_TRACK_DEFAULTS],
+  };
+}
 
 export const MEET_TYPE_LABELS: Record<MeetType, string> = {
   outdoor_track: 'Outdoor Track',
@@ -62,7 +162,7 @@ export const MEET_TYPE_LABELS: Record<MeetType, string> = {
 };
 
 export const MEET_EVENT_CATALOG: Record<MeetType, readonly string[]> = {
-  xc: ['Varsity', 'JV'],
+  xc: ['Varsity', 'JV', '5K', '6K', '6K (Women)', '8K', '8K (Men)', '10K', '10K (Regionals/Nationals)'],
   indoor_track: [
     ...INDIANA_INDOOR_TRACK_DEFAULTS,
     '200m',
@@ -70,6 +170,8 @@ export const MEET_EVENT_CATALOG: Record<MeetType, readonly string[]> = {
     '800m',
     '1600m',
     '1 Mile',
+    '3000m',
+    '5000m',
     '4x100m',
     'SMR',
     'Weight Throw',
@@ -77,13 +179,19 @@ export const MEET_EVENT_CATALOG: Record<MeetType, readonly string[]> = {
   ],
   outdoor_track: [
     ...INDIANA_OUTDOOR_TRACK_DEFAULTS,
+    '1500m',
     '1 Mile',
+    '3000m',
+    '3000m Steeplechase',
+    '5000m',
+    '10000m',
     '400mH',
     '4x200m',
     'DMR',
     'SMR',
     'Triple Jump',
-    '3000m',
+    'Hammer',
+    'Javelin',
   ],
 };
 
@@ -201,10 +309,17 @@ const EVENT_DISCIPLINE_OVERRIDES: Record<string, DisciplineId[]> = {
   'mile': ['distance'],
   '2 mile': ['distance'],
   '3000m': ['distance'],
+  '3000m steeplechase': ['distance'],
   '3200m': ['distance'],
   '5000m': ['distance'],
   '5k': ['distance'],
+  '6k': ['distance'],
+  '6k (women)': ['distance'],
+  '8k': ['distance'],
+  '8k (men)': ['distance'],
   '10k': ['distance'],
+  '10000m': ['distance'],
+  '10k (regionals/nationals)': ['distance'],
   varsity: ['distance'],
   jv: ['distance'],
   'freshman/soph': ['distance'],
@@ -240,7 +355,7 @@ export function getEventDisciplines(eventName: string): DisciplineId[] {
   if (/4x100|4x200|\b55m\b|\b60m\b|\b100m\b|\b200m\b/i.test(normalized)) return ['sprints'];
   if (/4x400|\b400m\b/i.test(normalized)) return ['sprints', 'mid_distance'];
   if (/4x800|\b800m\b/i.test(normalized)) return ['mid_distance', 'distance'];
-  if (/1500m|1600m|mile|3000m|3200m|5000m|5k|10k|dmr|\bxc\b/i.test(normalized)) {
+  if (/1500m|1600m|mile|3000m|steeple|3200m|5000m|10000m|5k|6k|8k|10k|dmr|\bxc\b/i.test(normalized)) {
     return ['distance'];
   }
   return [];

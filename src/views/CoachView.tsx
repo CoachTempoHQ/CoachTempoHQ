@@ -29,6 +29,7 @@ import type {
   TeamAnnouncement,
   TeamEvent,
   TeamInviteCode,
+  TeamLevel,
   TenantWorkoutType,
   TrainingBand,
   VdotEntry,
@@ -88,6 +89,7 @@ interface CoachViewProps {
     onToggleShowAll: (showAll: boolean) => void;
   };
   coachingMode?: CoachingMode;
+  teamLevel?: TeamLevel;
   teamName?: string;
   coachDisplayName?: string;
   announcements?: TeamAnnouncement[];
@@ -172,6 +174,7 @@ export function CoachView({
   scopedDisciplines,
   coachScopeControl,
   coachingMode = 'high_school',
+  teamLevel = 'high_school',
   teamName,
   coachDisplayName = 'Coach',
   announcements = [],
@@ -690,6 +693,7 @@ export function CoachView({
               trainingBands={allTrainingBands ?? trainingBands}
               enabledDisciplines={enabledDisciplines}
               coachingMode={coachingMode}
+              teamLevel={teamLevel}
               teamName={teamName}
               isAdmin={isAdmin}
               athleteLimit={athleteLimit}
@@ -772,6 +776,7 @@ export function CoachView({
               seasonId={activeSeasonId ?? season?.id ?? 'season-2027-track'}
               todayIso={todayIso}
               coachingMode={coachingMode}
+              teamLevel={teamLevel}
               enabledEvents={enabledEvents}
               onSaveResults={onSaveResults}
             />

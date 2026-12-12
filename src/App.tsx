@@ -115,8 +115,8 @@ import {
   type SyncStatus,
 } from './lib/sync';
 import { pickDefaultBandForJoinRequest } from './lib/joinRequests';
-import {
-  getNotificationPermissionStatus,
+import { fetchAdminProgramDataset } from './lib/admin';
+import { getNotificationPermissionStatus,
   getVisiblePinnedAnnouncements,
   notifyForAnnouncement,
   requestNotificationPermission,
@@ -135,6 +135,7 @@ import type {
   AppDataset,
   Athlete,
   Coach,
+  CoachingMode,
   DisciplineId,
   EventRsvp,
   PlanTemplate,
@@ -256,7 +257,14 @@ export default function App() {
   );
   const [hasEnteredDemo, setHasEnteredDemo] = useState<boolean>(false);
   const [liveDemoMode, setLiveDemoMode] = useState<boolean>(false);
+  const [adminPreviewTarget, setAdminPreviewTarget] = useState<{
+    programId: string;
+    teamName: string;
+    coachingMode: CoachingMode;
+  } | null>(null);
+  const [adminPreviewLoadingId, setAdminPreviewLoadingId] = useState<string | null>(null);
   const liveDemoModeRef = useRef<boolean>(false);
+  const sandboxModeRef = useRef<boolean>(false);
   const realSnapshotRef = useRef<{
     dataset: AppDataset;
     userProfile: UserProfile | null;
@@ -265,7 +273,8 @@ export default function App() {
     vdotMode: VdotPreferenceMode;
     customVdot: number | null;
   } | null>(null);
-  const isCloudSession = isSupabaseConfigured && !liveDemoMode;
+  const isSandboxedSession = liveDemoMode || Boolean(adminPreviewTarget);
+  const isCloudSession = isSupabaseConfigured && !isSandboxedSession;
 
   const initialProgramId = isSupabaseConfigured
     ? (initialCache?.userProfile?.programId ?? 'cathedral')
@@ -454,7 +463,7 @@ export default function App() {
           userProfile: remoteProfile,
           syncError: flushErr,
         } = await pullCloudDataset(uid);
-        if (liveDemoModeRef.current) return;
+        if (sandboxModeRef.current) return;
         loadedCloudUidRef.current = uid;
         setDataset(remoteData);
         setUserProfile(remoteProfile);
@@ -505,7 +514,7 @@ export default function App() {
     sb.auth.getSession().then(({ data }) => {
       setSession(data.session ?? null);
       setAuthReady(true);
-      if (liveDemoModeRef.current) return;
+      if (sandboxModeRef.current) return;
       if (data.session?.user) {
         if (loadedCloudUidRef.current !== data.session.user.id) {
           void refreshFromCloud(data.session.user.id);
@@ -518,7 +527,7 @@ export default function App() {
     const { data: sub } = sb.auth.onAuthStateChange((event, nextSession) => {
       setSession(nextSession ?? null);
       setAuthReady(true);
-      if (liveDemoModeRef.current) return;
+      if (sandboxModeRef.current) return;
       if (!nextSession?.user) {
         loadedCloudUidRef.current = null;
         setUserProfile(null);
@@ -1040,7 +1049,7 @@ export default function App() {
       if (nextAthleteId) {
         setDemoAthleteId(nextAthleteId);
       }
-      if (liveDemoModeRef.current) {
+      if (sandboxModeRef.current) {
         setTeamSettings(
           sanitizeTeamSettings({
             ...(DEMO_PROGRAM_SETTINGS[nextProgramId] ?? DEMO_PROGRAM_SETTINGS.cathedral),
@@ -1060,7 +1069,7 @@ export default function App() {
 
   const persistLocalBundle = useCallback(
     (nextDataset: AppDataset, nextProfile: UserProfile | null = userProfile) => {
-      if (liveDemoModeRef.current) return;
+      if (sandboxModeRef.current) return;
       saveCachedBundle({
         dataset: nextDataset,
         userProfile: nextProfile,
@@ -1072,7 +1081,7 @@ export default function App() {
 
   const enterLiveDemo = useCallback(
     (targetProgramId: string = 'cathedral', targetRole: 'coach' | 'athlete' = 'coach') => {
-      if (!liveDemoModeRef.current) {
+      if (!sandboxModeRef.current) {
         realSnapshotRef.current = {
           dataset,
           userProfile,
@@ -1091,6 +1100,8 @@ export default function App() {
       );
 
       liveDemoModeRef.current = true;
+      sandboxModeRef.current = true;
+      setAdminPreviewTarget(null);
       setLiveDemoMode(true);
       setDataset(freshDemo);
       setDemoProgramId(targetProgram);
@@ -1132,7 +1143,9 @@ export default function App() {
 
   const exitLiveDemo = useCallback(() => {
     liveDemoModeRef.current = false;
+    sandboxModeRef.current = false;
     setLiveDemoMode(false);
+    setAdminPreviewTarget(null);
     setCoachViewAsAthleteId(null);
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
@@ -1157,6 +1170,79 @@ export default function App() {
     }
     showToast('Exited interactive demo.');
   }, [session?.user, refreshFromCloud, showToast]);
+
+  const enterAdminPreview = useCallback(
+    async (targetProgramId: string) => {
+      setAdminPreviewLoadingId(targetProgramId);
+      try {
+        const { dataset: remoteTenantDataset, teamSettings: remoteTenantSettings } =
+          await fetchAdminProgramDataset(
+            targetProgramId,
+            dataset.vdotTable,
+            dataset.routines
+          );
+        if (!sandboxModeRef.current) {
+          realSnapshotRef.current = {
+            dataset,
+            userProfile,
+            teamSettings,
+            activeTab,
+            vdotMode,
+            customVdot,
+          };
+        }
+        const firstAth = remoteTenantDataset.athletes.find(
+          (a) => (a.programId ?? targetProgramId) === targetProgramId
+        );
+        liveDemoModeRef.current = false;
+        sandboxModeRef.current = true;
+        setLiveDemoMode(false);
+        setAdminPreviewTarget({
+          programId: targetProgramId,
+          teamName: remoteTenantSettings.teamName,
+          coachingMode: remoteTenantSettings.coachingMode,
+        });
+        setDataset(remoteTenantDataset);
+        setTeamSettings(remoteTenantSettings);
+        setDemoProgramId(targetProgramId);
+        setDemoRole('coach');
+        setDemoAthleteId(firstAth?.id ?? '');
+        setCoachViewAsAthleteId(null);
+        setHasEnteredDemo(true);
+        setActiveTab('coach');
+        setSyncStatus('synced');
+        showToast(
+          `Previewing "${remoteTenantSettings.teamName}" (read-only admin sandbox).`
+        );
+      } catch (err) {
+        showToast(formatSyncError(err, 'Unable to load tenant workspace preview'));
+      } finally {
+        setAdminPreviewLoadingId(null);
+      }
+    },
+    [dataset, userProfile, teamSettings, activeTab, vdotMode, customVdot, showToast]
+  );
+
+  const exitAdminPreview = useCallback(() => {
+    liveDemoModeRef.current = false;
+    sandboxModeRef.current = false;
+    setLiveDemoMode(false);
+    setAdminPreviewTarget(null);
+    setCoachViewAsAthleteId(null);
+    const snap = realSnapshotRef.current;
+    realSnapshotRef.current = null;
+    if (snap) {
+      setDataset(snap.dataset);
+      setUserProfile(snap.userProfile);
+      setTeamSettings(snap.teamSettings);
+      setVdotMode(snap.vdotMode);
+      setCustomVdot(snap.customVdot);
+    }
+    setSettingsInitialSubtab('admin');
+    setSettingsNavNonce(Date.now());
+    setActiveTab('settings');
+    showToast('Returned to your workspace.');
+  }, [showToast]);
 
   const handledDemoQueryRef = useRef(false);
   useEffect(() => {
@@ -2032,7 +2118,7 @@ export default function App() {
     };
 
     setTeamSettings(stamped);
-    if (!liveDemoModeRef.current) {
+    if (!sandboxModeRef.current) {
       saveTeamSettings(stamped);
     }
     setDataset(nextDataset);
@@ -2104,7 +2190,7 @@ export default function App() {
 
   const handleSaveUserWeatherOverride = (next: WeatherLocationPreference | null) => {
     setUserWeatherOverride(next);
-    if (!liveDemoModeRef.current) {
+    if (!sandboxModeRef.current) {
       saveUserWeatherOverride(next);
     }
     if (isCloudSession && session?.user && userProfile) {
@@ -2721,7 +2807,7 @@ export default function App() {
                 onClick={() => {
                   const nextRole = demoRole === 'coach' ? 'athlete' : 'coach';
                   setDemoRole(nextRole);
-                  if (!liveDemoModeRef.current) {
+                  if (!sandboxModeRef.current) {
                     saveDemoIdentity({
                       role: nextRole,
                       athleteId: demoAthleteId,
@@ -2970,7 +3056,7 @@ export default function App() {
                 onClick={() => {
                   const nextRole = demoRole === 'coach' ? 'athlete' : 'coach';
                   setDemoRole(nextRole);
-                  if (!liveDemoModeRef.current) {
+                  if (!sandboxModeRef.current) {
                     saveDemoIdentity({
                       role: nextRole,
                       athleteId: demoAthleteId,
@@ -3079,7 +3165,9 @@ export default function App() {
                       : pendingOpsCount > 0
                         ? `${pendingOpsCount} pending sync`
                         : 'Cloud Synced'
-                  : 'Demo Mode (Fictional Data)'}
+                  : adminPreviewTarget
+                    ? 'Admin Preview (Sandbox)'
+                    : 'Demo Mode (Fictional Data)'}
               </p>
             </div>
           </div>
@@ -3118,7 +3206,7 @@ export default function App() {
                 onClick={() => {
                   const nextRole = demoRole === 'coach' ? 'athlete' : 'coach';
                   setDemoRole(nextRole);
-                  if (!liveDemoModeRef.current) {
+                  if (!sandboxModeRef.current) {
                     saveDemoIdentity({
                       role: nextRole,
                       athleteId: demoAthleteId,
@@ -3170,7 +3258,83 @@ export default function App() {
 
       {/* Main Content */}
       <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 lg:px-8 py-4 lg:py-6 space-y-4 lg:space-y-5">
-        {liveDemoMode && (
+        {adminPreviewTarget && (
+          <div className="rounded-2xl border-2 border-[var(--brand-accent)] bg-[var(--gold-soft)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 shadow-sm">
+            <div className="flex items-center gap-2 min-w-0">
+              <Eye className="w-4 h-4 text-[var(--brand-accent)] shrink-0" />
+              <div className="text-xs min-w-0">
+                <span className="font-extrabold text-[var(--text-primary)]">
+                  Admin Tenant Preview: {adminPreviewTarget.teamName}
+                </span>
+                <span className="hidden sm:inline text-[var(--text-secondary)]">
+                  {' '}
+                  &mdash; Read-only sandbox ({adminPreviewTarget.programId}; edits never save to their cloud DB)
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-0.5 gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDemoRole('coach');
+                    setCoachViewAsAthleteId(null);
+                    setActiveTab('coach');
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
+                    demoRole === 'coach'
+                      ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  Coach View
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDemoRole('athlete');
+                    setCoachViewAsAthleteId(null);
+                    if (activeTab === 'coach') setActiveTab('schedule');
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
+                    demoRole === 'athlete'
+                      ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {isAdultMode ? 'Runner View' : 'Athlete View'}
+                </button>
+              </div>
+
+              <button
+                type="button"
+                disabled={adminPreviewLoadingId === adminPreviewTarget.programId}
+                onClick={() => void enterAdminPreview(adminPreviewTarget.programId)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[11px] font-semibold text-[var(--text-secondary)] hover:border-[var(--brand-accent)] disabled:opacity-50 transition"
+                title="Reload tenant snapshot from Supabase"
+              >
+                <RefreshCw
+                  className={`w-3 h-3 ${
+                    adminPreviewLoadingId === adminPreviewTarget.programId ? 'animate-spin' : ''
+                  }`}
+                />
+                Reload
+              </button>
+
+              <button
+                type="button"
+                onClick={exitAdminPreview}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-[11px] font-bold hover:opacity-95 transition"
+              >
+                <X className="w-3 h-3" />
+                Return to My Workspace
+              </button>
+            </div>
+          </div>
+        )}
+
+        {liveDemoMode && !adminPreviewTarget && (
           <div className="rounded-2xl border border-[var(--brand-accent)]/50 bg-[var(--gold-soft)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 shadow-xs">
             <div className="flex items-center gap-2 min-w-0">
               <Sparkles className="w-4 h-4 text-[var(--brand-accent)] shrink-0" />
@@ -3561,6 +3725,7 @@ export default function App() {
                 onToggleShowAll: setCoachViewAllDisciplines,
               }}
               coachingMode={teamSettings.coachingMode}
+              teamLevel={teamSettings.teamLevel}
               teamName={teamSettings.teamName}
               coachDisplayName={userProfile?.displayName || 'Coach'}
               announcements={programAnnouncements}
@@ -3640,11 +3805,13 @@ export default function App() {
               activeWeatherSource={resolvedWeather.source}
               notificationStatus={notificationStatus}
               onEnableNotifications={() => void handleEnableNotifications()}
-              demoProgramId={!isCloudSession ? demoProgramId : undefined}
-              onSwitchDemoProgram={!isCloudSession ? handleSwitchDemoProgram : undefined}
+              demoProgramId={!isCloudSession && !adminPreviewTarget ? demoProgramId : undefined}
+              onSwitchDemoProgram={!isCloudSession && !adminPreviewTarget ? handleSwitchDemoProgram : undefined}
               liveDemoMode={liveDemoMode}
               onEnterLiveDemo={enterLiveDemo}
               onExitLiveDemo={liveDemoMode ? exitLiveDemo : undefined}
+              onPreviewTenant={isAdmin ? enterAdminPreview : undefined}
+              previewLoadingProgramId={adminPreviewLoadingId}
               onChangeTheme={setTheme}
               onSaveUserWeatherOverride={handleSaveUserWeatherOverride}
               onSaveSettings={handleSaveTeamSettings}

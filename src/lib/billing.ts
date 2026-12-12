@@ -29,8 +29,8 @@ export const BILLING_PLANS: readonly BillingPlanSpec[] = [
   {
     tier: 'hs_standard',
     mode: 'high_school',
-    name: 'HS Standard',
-    tagline: 'XC & Track programs up to 40 active athletes',
+    name: 'Team Standard',
+    tagline: 'HS, College & Club XC/Track programs up to 40 active athletes',
     athleteLimit: 40,
     limitLabel: 'Up to 40 active athletes',
     monthlyCents: 2000,
@@ -43,8 +43,8 @@ export const BILLING_PLANS: readonly BillingPlanSpec[] = [
   {
     tier: 'hs_program',
     mode: 'high_school',
-    name: 'HS Program',
-    tagline: 'Full multi-discipline HS programs with unlimited athletes',
+    name: 'Team Program',
+    tagline: 'Full multi-discipline HS, College & Club programs with unlimited athletes',
     athleteLimit: null,
     limitLabel: '41+ Unlimited athletes',
     monthlyCents: 3000,

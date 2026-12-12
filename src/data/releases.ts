@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.32.0',
+    date: '2026-12-12',
+    title: 'Broadened Team Mode (HS, College & Club) + Admin Live Tenant Preview',
+    highlights: [
+      'Platform administrators can now click Preview Live on any workspace in Settings → Platform Admin to step directly into that team or coach workspace in a read-only sandbox (with Coach / Athlete view switching and zero cloud or cache writes).',
+      'Team Mode now supports High School, Collegiate (NCAA / NAIA), and Club / Post-Collegiate presets right inside Settings → Team Identity & Mode, including one-click Collegiate & Club meet event defaults (6K/8K/10K XC, 1500m, 3000m Steeplechase, 5000m, and 10000m).',
+      'Added VDOT race estimation support for 1500m, 3000m, 3000m Steeplechase, 5000m, 6K, 8K, and 10000m across Results entry and analytics, along with Championship and Eligibility wording when Collegiate or Club is selected.',
+    ],
+  },
+  {
     version: '1.31.0',
     date: '2026-12-12',
     title: 'Interactive High School & Adult Coaching Showcase Demos',

@@ -11,6 +11,7 @@ import {
   generateMeetReportCsv,
   getDefaultEventsForMeetType,
   getEventDisciplines,
+  getMeetEventDefaultsForTeamLevel,
   isAthletePrimaryEvent,
   isHeadOrFullAccessCoach,
   partitionEventsByArchive,
@@ -406,5 +407,22 @@ describe('meets engine', () => {
       xc: ['Varsity', 'JV'],
     });
     expect(cols).toEqual(['Varsity', 'JV']);
+  });
+
+  it('returns Collegiate, Club, and High School meet event defaults for Team Mode presets', () => {
+    const college = getMeetEventDefaultsForTeamLevel('collegiate');
+    expect(college.xc).toContain('6K (Women)');
+    expect(college.xc).toContain('8K (Men)');
+    expect(college.outdoor_track).toContain('1500m');
+    expect(college.outdoor_track).toContain('3000m Steeplechase');
+    expect(college.outdoor_track).toContain('10000m');
+
+    const club = getMeetEventDefaultsForTeamLevel('club');
+    expect(club.xc).toContain('8K');
+    expect(club.outdoor_track).toContain('5000m');
+
+    const hs = getMeetEventDefaultsForTeamLevel('high_school');
+    expect(hs.xc).toEqual([...INDIANA_XC_DEFAULTS]);
+    expect(hs.outdoor_track).toEqual([...INDIANA_OUTDOOR_TRACK_DEFAULTS]);
   });
 });
