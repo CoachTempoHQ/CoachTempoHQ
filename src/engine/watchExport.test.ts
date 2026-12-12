@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { VDOT_TABLE } from '../data/vdotTable';
 import { normalizeStructuredSteps } from '../types/running';
-import { getVdotEntry } from './vdot';
+import { applyAthletePaceOverrides, getVdotEntry } from './vdot';
 import {
   buildWatchStepsForCathedralWorkout,
   compileCathedralWorkoutToIntervalsDsl,
@@ -198,6 +198,25 @@ describe('Watch export engine (canonical RunWorkoutNode, .FIT & Intervals.icu)',
     if (baked[0].kind === 'step') {
       expect(baked[0].target.type).toBe('pace_range');
       expect(baked[0].label).toContain('/mi');
+    }
+  });
+
+  it('bakes per-athlete coach pace overrides into watch export steps', () => {
+    const vdot52 = getVdotEntry(52, VDOT_TABLE);
+    const overridden = applyAthletePaceOverrides(vdot52, {
+      easyLowSec: 540,
+      easyHighSec: 600,
+      vvo2MileSec: 340,
+    });
+    const nodes = buildWatchStepsForCathedralWorkout(INTERVAL_WORKOUT, 'Blue', overridden);
+    expect(nodes[0].kind).toBe('step');
+    if (nodes[0].kind === 'step') {
+      expect(nodes[0].label).toContain('9:00-10:00/mi');
+    }
+    expect(nodes[1].kind).toBe('repeat');
+    if (nodes[1].kind === 'repeat') {
+      // 340s = 5:40/mi -> 5:35-5:45/mi
+      expect(nodes[1].steps[0].label).toContain('5:35-5:45/mi');
     }
   });
 });

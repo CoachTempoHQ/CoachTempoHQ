@@ -1,5 +1,6 @@
 import { DEFAULT_ROUTINES } from '../data/routines';
 import { VDOT_TABLE } from '../data/vdotTable';
+import { sanitizeAthletePaceOverrides } from '../engine/vdot';
 import { normalizeStructuredSteps } from '../types/running';
 import { normalizeDisciplineDetailsMap, normalizeWorkoutCategory } from './disciplines';
 import type {
@@ -131,6 +132,9 @@ function sanitizeAthleteForCloud(a: Athlete): Athlete {
     ...a,
     manualVdot: validVdot,
     gradYear: validGrad,
+    ...(a.customPaceOverrides !== undefined
+      ? { customPaceOverrides: sanitizeAthletePaceOverrides(a.customPaceOverrides) }
+      : {}),
   };
 }
 
@@ -574,8 +578,13 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
       manual_vdot: a.manualVdot,
       is_active: a.isActive,
     };
-    const fullUpdate =
-      a.disciplines !== undefined ? { ...baseUpdate, disciplines: a.disciplines } : baseUpdate;
+    const fullUpdate = {
+      ...baseUpdate,
+      ...(a.disciplines !== undefined ? { disciplines: a.disciplines } : {}),
+      ...(a.customPaceOverrides !== undefined
+        ? { custom_pace_overrides: a.customPaceOverrides }
+        : {}),
+    };
     const { error } = await sb.from('athletes').update(fullUpdate).eq('id', a.id);
     if (error) {
       if (isMissingColumnError(error)) {
@@ -607,6 +616,9 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
       ...baseAth,
       ...(a.programId ? { program_id: a.programId } : {}),
       ...(a.disciplines !== undefined ? { disciplines: a.disciplines } : {}),
+      ...(a.customPaceOverrides !== undefined
+        ? { custom_pace_overrides: a.customPaceOverrides }
+        : {}),
     };
     const { error } = await sb.from('athletes').upsert(fullAth, { onConflict: 'id' });
     if (error) {
@@ -1289,6 +1301,7 @@ export async function pullCloudDataset(userId: string): Promise<{
     trainingGroup: (r.training_group as TrainingGroup) ?? 'Blue',
     postseasonGroup: (r.postseason_group as PostseasonGroup | null) ?? null,
     manualVdot: r.manual_vdot != null ? Number(r.manual_vdot) : null,
+    customPaceOverrides: sanitizeAthletePaceOverrides(r.custom_pace_overrides),
     isActive: Boolean(r.is_active),
     ...(Array.isArray(r.disciplines) ? { disciplines: r.disciplines as DisciplineId[] } : {}),
   }));

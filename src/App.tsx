@@ -40,7 +40,12 @@ import {
   estimatePrescribedSprintMeters,
   extractAthleteSprintPrs,
 } from './engine/sprintPaces';
-import { getVdotEntry, resolveAthleteVdot } from './engine/vdot';
+import {
+  applyAthletePaceOverrides,
+  getVdotEntry,
+  resolveAthleteVdot,
+  sanitizeAthletePaceOverrides,
+} from './engine/vdot';
 import {
   canViewWorkoutDate,
   isProgramReadOnly,
@@ -191,6 +196,9 @@ function normalizeAthleteForState(a: Athlete): Athlete {
     ...a,
     manualVdot: validVdot,
     gradYear: validGrad,
+    ...(a.customPaceOverrides !== undefined
+      ? { customPaceOverrides: sanitizeAthletePaceOverrides(a.customPaceOverrides) }
+      : {}),
   };
 }
 
@@ -884,10 +892,17 @@ export default function App() {
     [currentAthlete, programResults, activeSeason, vdotMode, customVdot]
   );
 
-  const activeVdotEntry = useMemo(
-    () => getVdotEntry(resolvedVdot.effectiveVdot, dataset.vdotTable),
-    [resolvedVdot.effectiveVdot, dataset.vdotTable]
-  );
+  const activeVdotEntry = useMemo(() => {
+    const base = getVdotEntry(resolvedVdot.effectiveVdot, dataset.vdotTable);
+    return vdotMode === 'custom'
+      ? base
+      : applyAthletePaceOverrides(base, currentAthlete.customPaceOverrides);
+  }, [
+    resolvedVdot.effectiveVdot,
+    dataset.vdotTable,
+    vdotMode,
+    currentAthlete.customPaceOverrides,
+  ]);
 
   const visiblePinnedAnnouncements = useMemo(
     () =>
@@ -3209,6 +3224,8 @@ export default function App() {
             results={programResults}
             trainingBands={teamSettings.trainingBands}
             focusMode={athleteDisciplineFocus}
+            isCoach={isCoach}
+            onUpdateAthlete={isCoach ? handleUpdateAthlete : undefined}
             onChangeFocusMode={setAthleteDisciplineFocus}
             onChangeVdotMode={handleChangeVdotMode}
           />

@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.29.0',
+    date: '2026-12-12',
+    title: 'Per-Athlete Custom Pace Category Overrides',
+    highlights: [
+      'Coaches can now customize individual pace categories (Easy range, Tempo sub-zones, 5K, Interval/vVO2, 3200m, 1600m, 800m, Half Marathon, and Marathon) for any individual athlete—overriding their VDOT table prescription without changing other zones.',
+      'Open the new Custom Pace Categories editor directly from Roster & Staff (`Paces` button on each athlete row), the 1-on-1 Weekly Planner (`Custom Paces` button & VDOT popover), or while previewing an athlete in Training Paces (`Customize Paces`).',
+      'Athletes and coaches see clear Coach Override badges and optional coach notes in Training Paces, Schedule quick-reference panels, and Trackside Split Sheets, while all watch exports (.FIT / Intervals.icu) and Foundry Lift calendar syncs automatically use the customized paces.',
+    ],
+  },
+  {
     version: '1.28.0',
     date: '2026-12-12',
     title: 'Laptop-First Runner & Athlete Studio + Monthly Schedule Calendar',

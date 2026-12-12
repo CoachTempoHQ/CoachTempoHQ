@@ -271,6 +271,25 @@ export interface Coach {
   disciplineLocked?: boolean;
 }
 
+export interface AthletePaceOverrides {
+  easyLowSec?: number;
+  easyHighSec?: number;
+  tempoLowSec?: number;
+  tempo25Sec?: number;
+  tempo30Sec?: number;
+  tempo45Sec?: number;
+  tempoHighSec?: number;
+  pace5kMileSec?: number;
+  vvo2MileSec?: number;
+  pace3200mSec?: number;
+  pace1600mSec?: number;
+  pace800mSec?: number;
+  halfMarathonMileSec?: number;
+  marathonMileSec?: number;
+  note?: string;
+  updatedAt?: string;
+}
+
 export interface Athlete {
   id: string;
   programId?: string;
@@ -283,6 +302,7 @@ export interface Athlete {
   trainingGroup: TrainingGroup;
   postseasonGroup: PostseasonGroup | null;
   manualVdot: number | null;
+  customPaceOverrides?: AthletePaceOverrides | null;
   isActive: boolean;
   email?: string;
   disciplines?: DisciplineId[];
@@ -331,6 +351,9 @@ export interface VdotEntry {
   race3200mSec: number;
   race1600mSec: number;
   race800mSec: number;
+  paceHalfMileSecOverride?: number;
+  paceMarathonMileSecOverride?: number;
+  overriddenZones?: PaceZone[];
 }
 
 export interface RoutineExercise {

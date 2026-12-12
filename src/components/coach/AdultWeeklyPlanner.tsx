@@ -39,6 +39,8 @@ import type {
 import { computeNextGoalRaceCountdown } from '../../engine/schedule';
 import { ADULT_RACE_DISTANCES, ALL_WORKOUT_CATEGORIES } from '../../engine/cellFormatter';
 import {
+  applyAthletePaceOverrides,
+  countActivePaceOverrides,
   deriveRoadRaceTimesAndPaces,
   formatSeconds,
   getVdotEntry,
@@ -74,6 +76,7 @@ import {
   getBandToggleProps,
 } from '../../lib/groupColors';
 import { DEFAULT_TRAINING_BANDS } from '../../lib/teamSettings';
+import { AthletePaceOverridesModal } from './AthletePaceOverridesModal';
 import { DaySettingsDrawer } from './DaySettingsDrawer';
 import { PlannerCellEditor } from './PlannerCellEditor';
 
@@ -164,6 +167,7 @@ export function AdultWeeklyPlanner({
   const [templateName, setTemplateName] = useState('');
   const [showVdotPopover, setShowVdotPopover] = useState(false);
   const [vdotDraftInput, setVdotDraftInput] = useState<string>('');
+  const [showPaceOverrideModal, setShowPaceOverrideModal] = useState(false);
 
   // Overview matrix filters
   const [overviewSearch, setOverviewSearch] = useState('');
@@ -238,6 +242,7 @@ export function AdultWeeklyPlanner({
       setSelectedCopyKey('');
       setUndoHistory(createUndoHistory());
       setShowVdotPopover(false);
+      setShowPaceOverrideModal(false);
     }
   }, [selectedAthlete, activeWeekMeta.mondayIso, activeWeekMeta.weekNum, season, allWorkouts]);
 
@@ -863,7 +868,10 @@ export function AdultWeeklyPlanner({
                             Number.isFinite(parsedDraft) && parsedDraft >= 30 && parsedDraft <= 85
                               ? parsedDraft
                               : selectedAthleteVdot.activeVdot;
-                          const entry = getVdotEntry(previewVdot, vdotTable);
+                          const entry = applyAthletePaceOverrides(
+                            getVdotEntry(previewVdot, vdotTable),
+                            selectedAthlete.customPaceOverrides
+                          );
                           const road = deriveRoadRaceTimesAndPaces(entry);
 
                           const stepDraft = (delta: number) => {
@@ -959,6 +967,17 @@ export function AdultWeeklyPlanner({
                                   Save VDOT
                                 </button>
                               </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setShowVdotPopover(false);
+                                  setShowPaceOverrideModal(true);
+                                }}
+                                className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-[11px] font-bold text-[var(--text-primary)]"
+                              >
+                                <SlidersHorizontal className="w-3 h-3 text-[var(--brand-accent)]" />
+                                Customize individual pace zones →
+                              </button>
                             </>
                           );
                         })()}
@@ -966,6 +985,29 @@ export function AdultWeeklyPlanner({
                     )}
                   </div>
                 )}
+
+                {selectedAthleteVdot && onUpdateAthlete && (() => {
+                  const overrideCount = countActivePaceOverrides(
+                    selectedAthlete.customPaceOverrides
+                  );
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => setShowPaceOverrideModal(true)}
+                      title={`Customize individual pace categories for ${selectedAthlete.displayName}`}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-xs font-bold transition ${
+                        overrideCount > 0
+                          ? 'border-[var(--brand-accent)] bg-[var(--gold-soft)] text-[var(--brand-primary)] dark:text-[var(--brand-accent)]'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-input)] text-[var(--text-primary)] hover:border-[var(--brand-accent)]'
+                      }`}
+                    >
+                      <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                      <span>
+                        Custom Paces{overrideCount > 0 ? ` (${overrideCount})` : ''}
+                      </span>
+                    </button>
+                  );
+                })()}
               </div>
 
               {/* Copy From Other Athlete / Week / Template */}
@@ -1378,6 +1420,29 @@ export function AdultWeeklyPlanner({
         }}
         onClose={() => setDrawerDayIndex(null)}
       />
+
+      {showPaceOverrideModal && selectedAthlete && selectedAthleteVdot && onUpdateAthlete && (
+        <AthletePaceOverridesModal
+          athlete={selectedAthlete}
+          activeVdot={selectedAthleteVdot.activeVdot}
+          vdotSourceLabel={selectedAthleteVdot.sourceLabel}
+          vdotTable={vdotTable}
+          coachingMode="adult"
+          onSave={(nextOverrides) => {
+            onUpdateAthlete({
+              ...selectedAthlete,
+              customPaceOverrides: nextOverrides,
+            });
+            const cnt = countActivePaceOverrides(nextOverrides);
+            setStatusNotice(
+              cnt > 0
+                ? `Saved ${cnt} custom pace override${cnt === 1 ? '' : 's'} for ${selectedAthlete.displayName}.`
+                : `Cleared custom pace overrides for ${selectedAthlete.displayName} (following VDOT).`
+            );
+          }}
+          onClose={() => setShowPaceOverrideModal(false)}
+        />
+      )}
     </div>
   );
 }

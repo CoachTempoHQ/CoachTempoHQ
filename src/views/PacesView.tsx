@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Calculator, Gauge, Minus, Plus, RotateCcw } from 'lucide-react';
+import { Calculator, Gauge, Minus, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import type {
   Athlete,
   CoachingMode,
@@ -14,12 +14,17 @@ import { extractAthleteSprintPrs } from '../engine/sprintPaces';
 import { getAthleteDisciplines } from '../lib/disciplines';
 import { DEFAULT_TRAINING_BANDS } from '../lib/teamSettings';
 import { SprintPacesPanel } from '../components/SprintPacesPanel';
+import { AthletePaceOverridesModal } from '../components/coach/AthletePaceOverridesModal';
 import {
+  applyAthletePaceOverrides,
   computeCustomSplit,
+  countActivePaceOverrides,
   deriveRoadRaceTimesAndPaces,
   formatDurationHms,
   formatSeconds,
   getVdotEntry,
+  hasActivePaceOverrides,
+  isZoneOverridden,
   type ResolvedAthleteVdot,
 } from '../engine/vdot';
 
@@ -33,6 +38,8 @@ interface PacesViewProps {
   results?: RaceResult[];
   trainingBands?: TrainingBand[];
   focusMode?: 'auto' | 'sprint' | 'distance';
+  isCoach?: boolean;
+  onUpdateAthlete?: (athlete: Athlete) => void;
   onChangeFocusMode?: (mode: 'auto' | 'sprint' | 'distance') => void;
   onChangeVdotMode: (mode: VdotPreferenceMode, customVdot: number | null) => void;
 }
@@ -92,6 +99,8 @@ export function PacesView({
   results = [],
   trainingBands = DEFAULT_TRAINING_BANDS,
   focusMode,
+  isCoach = false,
+  onUpdateAthlete,
   onChangeFocusMode,
   onChangeVdotMode,
 }: PacesViewProps) {
@@ -129,10 +138,27 @@ export function PacesView({
   const paceZoneOptions = isAdult ? ADULT_PACE_ZONE_OPTIONS : HS_PACE_ZONE_OPTIONS;
   const [splitDist, setSplitDist] = useState<number>(isAdult ? 1609.344 : 400);
   const [splitZone, setSplitZone] = useState<PaceZone>(isAdult ? 'Marathon' : '1600m');
+  const [showOverrideModal, setShowOverrideModal] = useState(false);
 
   const displayVdot = resolvedVdot.effectiveVdot;
-  const entry = useMemo(() => getVdotEntry(displayVdot, vdotTable), [displayVdot, vdotTable]);
+  const baseEntry = useMemo(() => getVdotEntry(displayVdot, vdotTable), [displayVdot, vdotTable]);
+  const baseRoadPaces = useMemo(() => deriveRoadRaceTimesAndPaces(baseEntry), [baseEntry]);
+  const entry = useMemo(
+    () =>
+      vdotMode === 'custom'
+        ? baseEntry
+        : applyAthletePaceOverrides(baseEntry, athlete?.customPaceOverrides),
+    [baseEntry, vdotMode, athlete?.customPaceOverrides]
+  );
   const roadPaces = useMemo(() => deriveRoadRaceTimesAndPaces(entry), [entry]);
+  const overrideCount = countActivePaceOverrides(athlete?.customPaceOverrides);
+  const hasCoachOverrides = vdotMode !== 'custom' && overrideCount > 0;
+  const anyTempoOverridden =
+    isZoneOverridden('Tempo_Low', entry) ||
+    isZoneOverridden('Tempo_25', entry) ||
+    isZoneOverridden('Tempo_30', entry) ||
+    isZoneOverridden('Tempo_45', entry) ||
+    isZoneOverridden('Tempo_High', entry);
   const customSplit = useMemo(
     () => computeCustomSplit(splitDist, splitZone, entry),
     [splitDist, splitZone, entry]
@@ -242,7 +268,11 @@ export function PacesView({
               <span className="text-4xl font-black tabular-nums text-white">{entry.vdot}</span>
               <span className="text-xs text-slate-300">
                 {vdotMode === 'custom'
-                  ? `What-If Preview (Active is ${resolvedVdot.activeVdot})`
+                  ? `What-If Preview (Active is ${resolvedVdot.activeVdot}${
+                      hasActivePaceOverrides(athlete?.customPaceOverrides)
+                        ? ' • Coach overrides paused in What-If preview'
+                        : ''
+                    })`
                   : vdotMode === 'season_best' && resolvedVdot.seasonBestRace
                     ? `Season Best: ${resolvedVdot.seasonBestRace.formattedTime} (${resolvedVdot.seasonBestRace.meetName})`
                     : `Source: ${resolvedVdot.sourceLabel}`}
@@ -250,7 +280,21 @@ export function PacesView({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 bg-white/10 rounded-xl p-1">
+          <div className="flex flex-wrap items-center gap-2">
+            {isCoach && athlete && onUpdateAthlete && (
+              <button
+                type="button"
+                onClick={() => setShowOverrideModal(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                <span>
+                  Customize Paces{overrideCount > 0 ? ` (${overrideCount})` : ''}
+                </span>
+              </button>
+            )}
+
+            <div className="flex items-center gap-1.5 bg-white/10 rounded-xl p-1">
             <button
               type="button"
               onClick={() => stepCustomVdot(-1)}
@@ -268,6 +312,7 @@ export function PacesView({
             >
               <Plus className="w-4 h-4" />
             </button>
+          </div>
           </div>
         </div>
 
@@ -316,67 +361,187 @@ export function PacesView({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
       {/* Pace Zones Grid */}
       <div className="lg:col-span-7 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 lg:p-6 space-y-3">
-        <h2 className="text-sm font-bold uppercase tracking-wide text-[var(--text-secondary)]">
-          Training Pace Zones
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-bold uppercase tracking-wide text-[var(--text-secondary)]">
+            Training Pace Zones
+          </h2>
+          {hasCoachOverrides && (
+            <span className="px-2 py-0.5 rounded-full bg-[var(--gold-soft)] text-[10px] font-bold text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">
+              {overrideCount} Coach Override{overrideCount === 1 ? '' : 's'} Active
+            </span>
+          )}
+        </div>
+
+        {hasCoachOverrides && athlete?.customPaceOverrides?.note && (
+          <div className="rounded-xl bg-[var(--gold-soft)]/50 border border-[var(--brand-accent)]/40 px-3 py-2 text-xs text-[var(--text-primary)]">
+            <span className="font-bold">Coach Note:</span> {athlete.customPaceOverrides.note}
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-sm">
-          <div className="p-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] flex items-center justify-between">
+          <div
+            className={`p-3 rounded-xl bg-[var(--bg-input)] border flex items-center justify-between gap-2 ${
+              isZoneOverridden('Easy', entry)
+                ? 'border-[var(--brand-accent)]/60'
+                : 'border-[var(--border-subtle)]'
+            }`}
+          >
             <div>
-              <p className="font-semibold">Easy / Long Run</p>
-              <p className="text-xs text-[var(--text-muted)]">Conversational aerobic pace</p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <p className="font-semibold">Easy / Long Run</p>
+                {isZoneOverridden('Easy', entry) && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-[var(--gold-soft)] text-[10px] font-bold text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">
+                    Coach Override
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-[var(--text-muted)]">
+                {isZoneOverridden('Easy', entry)
+                  ? `VDOT: ${formatSeconds(baseEntry.easyLowSec)}–${formatSeconds(baseEntry.easyHighSec)} /mi`
+                  : 'Conversational aerobic pace'}
+              </p>
             </div>
-            <span className="font-bold tabular-nums">
+            <span className="font-bold tabular-nums text-right">
               {formatSeconds(entry.easyLowSec)} – {formatSeconds(entry.easyHighSec)} /mi
             </span>
           </div>
 
-          <div className="p-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] flex items-center justify-between">
+          <div
+            className={`p-3 rounded-xl bg-[var(--bg-input)] border flex items-center justify-between gap-2 ${
+              anyTempoOverridden
+                ? 'border-[var(--brand-accent)]/60'
+                : 'border-[var(--border-subtle)]'
+            }`}
+          >
             <div>
-              <p className="font-semibold">Tempo (Low → High)</p>
-              <p className="text-xs text-[var(--text-muted)]">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <p className="font-semibold">Tempo (Low → High)</p>
+                {anyTempoOverridden && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-[var(--gold-soft)] text-[10px] font-bold text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">
+                    Coach Override
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-[var(--text-muted)] tabular-nums">
                 25m: {formatSeconds(entry.tempo25Sec)} • 30m: {formatSeconds(entry.tempo30Sec)}
+                {anyTempoOverridden
+                  ? ` • VDOT 30m: ${formatSeconds(baseEntry.tempo30Sec)}`
+                  : ''}
               </p>
             </div>
-            <span className="font-bold tabular-nums">
+            <span className="font-bold tabular-nums text-right">
               {formatSeconds(entry.tempoLowSec)} – {formatSeconds(entry.tempoHighSec)} /mi
             </span>
           </div>
 
-          <div className="p-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] flex items-center justify-between">
+          <div
+            className={`p-3 rounded-xl bg-[var(--bg-input)] border flex items-center justify-between gap-2 ${
+              isZoneOverridden('5K_Mile', entry)
+                ? 'border-[var(--brand-accent)]/60'
+                : 'border-[var(--border-subtle)]'
+            }`}
+          >
             <div>
-              <p className="font-semibold">5K Race Pace</p>
-              <p className="text-xs text-[var(--text-muted)]">1K split: {formatSeconds(entry.pace5k1kSec)}</p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <p className="font-semibold">5K Race Pace</p>
+                {isZoneOverridden('5K_Mile', entry) && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-[var(--gold-soft)] text-[10px] font-bold text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">
+                    Coach Override
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-[var(--text-muted)] tabular-nums">
+                1K split: {formatSeconds(entry.pace5k1kSec)}
+                {isZoneOverridden('5K_Mile', entry)
+                  ? ` • VDOT: ${formatSeconds(baseEntry.pace5kMileSec)}`
+                  : ''}
+              </p>
             </div>
-            <span className="font-bold tabular-nums">{formatSeconds(entry.pace5kMileSec)} /mi</span>
+            <span className="font-bold tabular-nums text-right">
+              {formatSeconds(entry.pace5kMileSec)} /mi
+            </span>
           </div>
 
-          <div className="p-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] flex items-center justify-between">
+          <div
+            className={`p-3 rounded-xl bg-[var(--bg-input)] border flex items-center justify-between gap-2 ${
+              isZoneOverridden('vVO2_Mile', entry)
+                ? 'border-[var(--brand-accent)]/60'
+                : 'border-[var(--border-subtle)]'
+            }`}
+          >
             <div>
-              <p className="font-semibold">Interval / vVO2</p>
-              <p className="text-xs text-[var(--text-muted)]">1K split: {formatSeconds(entry.vvo21kSec)}</p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <p className="font-semibold">Interval / vVO2</p>
+                {isZoneOverridden('vVO2_Mile', entry) && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-[var(--gold-soft)] text-[10px] font-bold text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">
+                    Coach Override
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-[var(--text-muted)] tabular-nums">
+                1K split: {formatSeconds(entry.vvo21kSec)}
+                {isZoneOverridden('vVO2_Mile', entry)
+                  ? ` • VDOT: ${formatSeconds(baseEntry.vvo2MileSec)}`
+                  : ''}
+              </p>
             </div>
-            <span className="font-bold tabular-nums">{formatSeconds(entry.vvo2MileSec)} /mi</span>
+            <span className="font-bold tabular-nums text-right">
+              {formatSeconds(entry.vvo2MileSec)} /mi
+            </span>
           </div>
 
           {isAdult && (
             <>
-              <div className="p-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] flex items-center justify-between">
+              <div
+                className={`p-3 rounded-xl bg-[var(--bg-input)] border flex items-center justify-between gap-2 ${
+                  isZoneOverridden('Half_Marathon', entry)
+                    ? 'border-[var(--brand-accent)]/60'
+                    : 'border-[var(--border-subtle)]'
+                }`}
+              >
                 <div>
-                  <p className="font-semibold">Half Marathon Pace (HMP)</p>
-                  <p className="text-xs text-[var(--text-muted)]">Projected threshold race effort</p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <p className="font-semibold">Half Marathon Pace (HMP)</p>
+                    {isZoneOverridden('Half_Marathon', entry) && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-[var(--gold-soft)] text-[10px] font-bold text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">
+                        Coach Override
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    {isZoneOverridden('Half_Marathon', entry)
+                      ? `VDOT: ${formatSeconds(baseRoadPaces.paceHalfMileSec)} /mi`
+                      : 'Projected threshold race effort'}
+                  </p>
                 </div>
-                <span className="font-bold tabular-nums">
+                <span className="font-bold tabular-nums text-right">
                   {formatSeconds(roadPaces.paceHalfMileSec)} /mi
                 </span>
               </div>
 
-              <div className="p-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] flex items-center justify-between">
+              <div
+                className={`p-3 rounded-xl bg-[var(--bg-input)] border flex items-center justify-between gap-2 ${
+                  isZoneOverridden('Marathon', entry)
+                    ? 'border-[var(--brand-accent)]/60'
+                    : 'border-[var(--border-subtle)]'
+                }`}
+              >
                 <div>
-                  <p className="font-semibold">Marathon Pace (MP)</p>
-                  <p className="text-xs text-[var(--text-muted)]">Steady marathon aerobic effort</p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <p className="font-semibold">Marathon Pace (MP)</p>
+                    {isZoneOverridden('Marathon', entry) && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-[var(--gold-soft)] text-[10px] font-bold text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">
+                        Coach Override
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    {isZoneOverridden('Marathon', entry)
+                      ? `VDOT: ${formatSeconds(baseRoadPaces.paceMarathonMileSec)} /mi`
+                      : 'Steady marathon aerobic effort'}
+                  </p>
                 </div>
-                <span className="font-bold tabular-nums">
+                <span className="font-bold tabular-nums text-right">
                   {formatSeconds(roadPaces.paceMarathonMileSec)} /mi
                 </span>
               </div>
@@ -387,21 +552,21 @@ export function PacesView({
         {/* Race Equivalencies */}
         <div className="pt-2 border-t border-[var(--border-subtle)]">
           <p className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)] mb-2">
-            Equivalent Race Performances (VDOT {entry.vdot})
+            Equivalent Race Performances (VDOT {baseEntry.vdot})
           </p>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
             {(isAdult
               ? [
-                  { label: '5K', val: formatDurationHms(entry.race5kSec) },
-                  { label: '10K', val: formatDurationHms(roadPaces.race10kSec) },
-                  { label: 'Half Marathon', val: formatDurationHms(roadPaces.raceHalfSec) },
-                  { label: 'Marathon', val: formatDurationHms(roadPaces.raceMarathonSec) },
+                  { label: '5K', val: formatDurationHms(baseEntry.race5kSec) },
+                  { label: '10K', val: formatDurationHms(baseRoadPaces.race10kSec) },
+                  { label: 'Half Marathon', val: formatDurationHms(baseRoadPaces.raceHalfSec) },
+                  { label: 'Marathon', val: formatDurationHms(baseRoadPaces.raceMarathonSec) },
                 ]
               : [
-                  { label: '5K', val: formatSeconds(entry.race5kSec) },
-                  { label: '3200m', val: formatSeconds(entry.race3200mSec) },
-                  { label: '1600m', val: formatSeconds(entry.race1600mSec) },
-                  { label: '800m', val: formatSeconds(entry.race800mSec) },
+                  { label: '5K', val: formatSeconds(baseEntry.race5kSec) },
+                  { label: '3200m', val: formatSeconds(baseEntry.race3200mSec) },
+                  { label: '1600m', val: formatSeconds(baseEntry.race1600mSec) },
+                  { label: '800m', val: formatSeconds(baseEntry.race800mSec) },
                 ]
             ).map((item) => (
               <div
@@ -475,6 +640,23 @@ export function PacesView({
       </div>
       </div>
         </>
+      )}
+
+      {showOverrideModal && athlete && onUpdateAthlete && (
+        <AthletePaceOverridesModal
+          athlete={athlete}
+          activeVdot={resolvedVdot.activeVdot}
+          vdotSourceLabel={resolvedVdot.sourceLabel}
+          vdotTable={vdotTable}
+          coachingMode={coachingMode}
+          onSave={(nextOverrides) =>
+            onUpdateAthlete({
+              ...athlete,
+              customPaceOverrides: nextOverrides,
+            })
+          }
+          onClose={() => setShowOverrideModal(false)}
+        />
       )}
     </div>
   );
