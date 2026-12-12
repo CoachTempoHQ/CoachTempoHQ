@@ -15,6 +15,7 @@ import { estimatePrescribedSprintMeters } from './sprintPaces';
 import {
   computeSeasonPhase,
   estimatePrescribedMinutesAndMiles,
+  resolveEffectiveGroupDay,
   resolveGroupPrescription,
 } from './schedule';
 import { applyAthletePaceOverrides, getVdotEntry, resolveAthleteVdot } from './vdot';
@@ -328,18 +329,26 @@ export function buildMonthlyPlanModel(params: BuildMonthlyPlanParams): MonthlyPl
           ? resolveAdultWorkoutPrescription(w)
           : resolveGroupPrescription(w, effectiveBandId, false, trainingBands);
 
-        effectiveCategory = rx.workoutCategory ?? dayDetails.workoutCategory;
+        const effective = resolveEffectiveGroupDay({
+          workout: w,
+          rx,
+          dayCategory: dayDetails.workoutCategory,
+          dayStridesRx: dayDetails.stridesRx,
+          dayRoutines: dayDetails.routines,
+        });
+
+        effectiveCategory = effective.effectiveCategory;
         prescriptionTitle = rx.title;
         prescriptionDetails = rx.details;
         location = dayDetails.location;
         practiceTime = dayDetails.practiceTime;
-        stridesRx = dayDetails.stridesRx.trim();
-        routines = dayDetails.routines;
+        stridesRx = effective.effectiveStridesRx;
+        routines = effective.effectiveRoutines;
         isOyo = dayDetails.isOyo;
         hasStrides = Boolean(stridesRx);
 
-        if (effectiveCategory !== 'Off') {
-          const minMi = estimatePrescribedMinutesAndMiles(rx, vdotEntry);
+        if (!effective.isOff) {
+          const minMi = estimatePrescribedMinutesAndMiles(rx, vdotEntry, effectiveCategory);
           estMinutes = minMi.minutes ?? 0;
           estMiles = minMi.miles ?? 0;
           const sprintVol = estimatePrescribedSprintMeters(rx, effectiveCategory);

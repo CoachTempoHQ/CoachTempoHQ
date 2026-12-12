@@ -1,6 +1,7 @@
 import type {
   AnyTrainingGroup,
   GroupPrescription,
+  PaceZone,
   PostseasonGroup,
   Season,
   SeasonPhase,
@@ -440,7 +441,7 @@ export function sanitizeWorkoutOnCategoryChange(
       AnyTrainingGroup,
       GroupPrescription | undefined,
     ][]) {
-      if (!rx) continue;
+      if (!rx || rx.workoutCategory) continue;
       const details = rx.details ?? '';
       const hasStaleStructuredTokens =
         /\bWU\b|\bCD\b|tempo|interval|repeat|progression|\bppm\b|fartlek/i.test(details);
@@ -496,7 +497,66 @@ function parseDistanceMeters(token: string | undefined): number {
   return 0;
 }
 
-export function estimatePrescribedMinutesAndMiles(
+export function isNonRunningCrossTraining(
+  rx: GroupPrescription | undefined,
+  effectiveCategory?: WorkoutCategory | null
+): boolean {
+  const cat = rx?.workoutCategory ?? effectiveCategory ?? null;
+  if (cat !== 'Recovery / XT') return false;
+  const activity = (rx?.structured?.mainWorkout ?? rx?.title ?? '').trim().toLowerCase();
+  if (!activity) return false;
+  return !/\brecovery\s+run\b|\beasy\s+run\b|\bshakeout\b/.test(activity);
+}
+
+export interface EffectiveGroupDay {
+  effectiveCategory: WorkoutCategory;
+  effectivePaceZone: PaceZone;
+  isOverridden: boolean;
+  isOff: boolean;
+  isNonRunningXt: boolean;
+  effectiveStridesRx: string;
+  effectiveRoutines: string[];
+}
+
+export function resolveEffectiveGroupDay(params: {
+  workout: Workout;
+  rx: GroupPrescription;
+  dayCategory?: WorkoutCategory;
+  dayPaceZone?: PaceZone;
+  dayStridesRx?: string;
+  dayRoutines?: string[];
+}): EffectiveGroupDay {
+  const dayCat = params.dayCategory ?? params.workout.workoutCategory;
+  const dayZone = params.dayPaceZone ?? params.workout.primaryPaceZone;
+  const effectiveCategory: WorkoutCategory = params.rx.workoutCategory ?? dayCat;
+  const isOverridden = Boolean(
+    params.rx.workoutCategory && params.rx.workoutCategory !== dayCat
+  );
+  const effectivePaceZone: PaceZone =
+    params.rx.primaryPaceZone ??
+    (isOverridden ? defaultPaceZoneForCategory(effectiveCategory) : dayZone);
+  const isOff = effectiveCategory === 'Off';
+  const isNonRunningXt = isNonRunningCrossTraining(params.rx, effectiveCategory);
+  const effectiveStridesRx =
+    isOff || isNonRunningXt
+      ? ''
+      : (params.dayStridesRx ?? params.workout.stridesRx ?? '').trim();
+  const effectiveRoutines = isOff
+    ? []
+    : [...(params.dayRoutines ?? params.workout.routines ?? [])];
+
+  return {
+    effectiveCategory,
+    effectivePaceZone,
+    isOverridden,
+    isOff,
+    isNonRunningXt,
+    effectiveStridesRx,
+    effectiveRoutines,
+  };
+}
+
+function estimateRawMinutesAndMiles(
   prescription: GroupPrescription,
   entry: VdotEntry
 ): { minutes: number | null; miles: number | null } {
@@ -595,6 +655,22 @@ export function estimatePrescribedMinutesAndMiles(
   }
 
   return { minutes, miles };
+}
+
+export function estimatePrescribedMinutesAndMiles(
+  prescription: GroupPrescription,
+  entry: VdotEntry,
+  effectiveCategory?: WorkoutCategory | null
+): { minutes: number | null; miles: number | null } {
+  const effCat = prescription.workoutCategory ?? effectiveCategory ?? null;
+  if (effCat === 'Off') {
+    return { minutes: null, miles: null };
+  }
+  const raw = estimateRawMinutesAndMiles(prescription, entry);
+  if (isNonRunningCrossTraining(prescription, effCat)) {
+    return { minutes: raw.minutes, miles: 0 };
+  }
+  return raw;
 }
 
 export function computeNextGoalRaceCountdown(

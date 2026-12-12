@@ -8,6 +8,8 @@ import {
   getAutoStridesForWeek,
   getBandCutdownMinutes,
   getUniformBandStep,
+  isNonRunningCrossTraining,
+  resolveEffectiveGroupDay,
   resolveGroupPrescription,
   resolveStateMeetDate,
   sanitizeWorkoutOnCategoryChange,
@@ -244,5 +246,74 @@ describe('Schedule engine', () => {
     // Between last State meet and Banquet stays Postseason/done cleanly without resetting prematurely? Notice finishDate is 2027-06-05
     expect(computeSeasonPhase('2027-02-20', season).phase).toBe('Pre-Season');
     expect(computeSeasonPhase('2027-03-10', season).phase).toBe('In Season');
+  });
+
+  it('resolves per-group overrides, suppresses strides/routines appropriately, and counts XT minutes with 0 miles', () => {
+    const vdot50 = getVdotEntry(50, VDOT_TABLE);
+    const fridayWorkout: Workout = {
+      ...SAMPLE_WORKOUT,
+      workoutCategory: 'Easy / Base Run',
+      primaryPaceZone: 'Easy',
+      stridesRx: '4 x 20 seconds at 5k effort',
+      routines: ['Core', 'Mobility'],
+    };
+
+    const xtRx = {
+      title: '30 min Cross-Train',
+      details: '',
+      workoutCategory: 'Recovery / XT' as const,
+      structured: { minutes: 30, mainWorkout: 'Cross-Train' },
+    };
+    expect(isNonRunningCrossTraining(xtRx)).toBe(true);
+    expect(estimatePrescribedMinutesAndMiles(xtRx, vdot50)).toEqual({ minutes: 30, miles: 0 });
+
+    const bikeRx = {
+      title: '45 min Bike',
+      details: '',
+      workoutCategory: 'Recovery / XT' as const,
+      structured: { minutes: 45, mainWorkout: 'Bike' },
+    };
+    expect(estimatePrescribedMinutesAndMiles(bikeRx, vdot50)).toEqual({ minutes: 45, miles: 0 });
+
+    const recRunRx = {
+      title: '25 min Recovery Run',
+      details: '',
+      workoutCategory: 'Recovery / XT' as const,
+      structured: { minutes: 25, mainWorkout: 'Recovery Run' },
+    };
+    expect(isNonRunningCrossTraining(recRunRx)).toBe(false);
+    const recRunEst = estimatePrescribedMinutesAndMiles(recRunRx, vdot50);
+    expect(recRunEst.minutes).toBe(25);
+    expect(recRunEst.miles).toBeGreaterThan(2.5);
+
+    const effXt = resolveEffectiveGroupDay({ workout: fridayWorkout, rx: xtRx });
+    expect(effXt.effectiveCategory).toBe('Recovery / XT');
+    expect(effXt.isNonRunningXt).toBe(true);
+    expect(effXt.effectiveStridesRx).toBe(''); // hidden for Bike/XT
+    expect(effXt.effectiveRoutines).toEqual(['Core', 'Mobility']); // routines remain visible
+
+    const effOff = resolveEffectiveGroupDay({
+      workout: fridayWorkout,
+      rx: { title: 'Off / Rest', details: '', workoutCategory: 'Off' },
+    });
+    expect(effOff.isOff).toBe(true);
+    expect(effOff.effectiveStridesRx).toBe('');
+    expect(effOff.effectiveRoutines).toEqual([]);
+    expect(
+      estimatePrescribedMinutesAndMiles({ title: '40 min', details: '' }, vdot50, 'Off')
+    ).toEqual({ minutes: null, miles: null });
+
+    const effTempo = resolveEffectiveGroupDay({
+      workout: fridayWorkout,
+      rx: {
+        title: '20 min Tempo',
+        details: '',
+        workoutCategory: 'Tempo',
+        primaryPaceZone: 'Tempo_Low',
+      },
+    });
+    expect(effTempo.isOverridden).toBe(true);
+    expect(effTempo.effectivePaceZone).toBe('Tempo_Low');
+    expect(effTempo.effectiveStridesRx).toBe('4 x 20 seconds at 5k effort');
   });
 });

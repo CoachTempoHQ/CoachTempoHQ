@@ -368,6 +368,22 @@ function normalizeAndBakeSteps(
     });
 }
 
+function defaultPaceZoneForCategory(cat: string): string {
+  switch (cat) {
+    case "Race / Meet":
+    case "PPM":
+    case "Fartlek":
+      return "5K_1K";
+    case "Tempo":
+    case "Progression":
+      return "Tempo_30";
+    case "Intervals":
+      return "vVO2_1K";
+    default:
+      return "Easy";
+  }
+}
+
 function mapCategoryToFoundry(cat: string): {
   runCategory: "easy" | "workout" | "tempo" | "long_run" | "race" | "recovery";
   priority: "easy" | "key" | "long_run" | "race";
@@ -764,10 +780,7 @@ Deno.serve(async (req: Request) => {
 
       const compiledWorkouts = [];
       for (const w of byDate.values()) {
-        const category = String(w.workout_category ?? "Easy / Base Run");
-        if (category === "Off") continue;
-
-        const primaryZone = String(w.primary_pace_zone ?? "Easy");
+        const dayCategory = String(w.workout_category ?? "Easy / Base Run");
         const groupRxMap = (w.group_prescriptions ?? {}) as Record<
           string,
           Record<string, unknown>
@@ -778,16 +791,34 @@ Deno.serve(async (req: Request) => {
           athletePostGroup,
           trainingBands
         );
+        const category = String(rx.workoutCategory ?? dayCategory);
+        const isOverriddenCategory = Boolean(
+          rx.workoutCategory && String(rx.workoutCategory) !== dayCategory
+        );
         const rxTitle = String(rx.title ?? "").trim();
         const rxDetails = String(rx.details ?? "").trim();
         const combined = `${rxTitle} ${rxDetails}`.trim();
         const s = (rx.structured && typeof rx.structured === "object"
           ? rx.structured
           : null) as Record<string, unknown> | null;
+        const activityText = String(s?.mainWorkout ?? rxTitle).trim().toLowerCase();
+        const isNonRunningXt =
+          category === "Recovery / XT" &&
+          Boolean(activityText) &&
+          !/\brecovery\s+run\b|\beasy\s+run\b|\bshakeout\b/.test(activityText);
+
+        if (category === "Off" || isNonRunningXt) continue;
+
+        const primaryZone = String(
+          rx.primaryPaceZone ??
+            (isOverriddenCategory
+              ? defaultPaceZoneForCategory(category)
+              : w.primary_pace_zone ?? "Easy")
+        );
 
         let steps: unknown[] = [];
         const rawStoredSteps = Array.isArray(w.structured_steps) ? w.structured_steps : [];
-        if (rawStoredSteps.length > 0 && vdotEntry) {
+        if (!isOverriddenCategory && rawStoredSteps.length > 0 && vdotEntry) {
           steps = normalizeAndBakeSteps(rawStoredSteps, primaryZone, vdotEntry);
         } else if (vdotEntry) {
           const isQualityOrRace =
@@ -951,7 +982,7 @@ Deno.serve(async (req: Request) => {
                   "distance",
                   Number(s.miles),
                   "mi",
-                  "Easy",
+                  primaryZone || "Easy",
                   vdotEntry
                 )
               );
@@ -961,7 +992,15 @@ Deno.serve(async (req: Request) => {
                   ? Math.round(Number(s.minutes) * 60)
                   : parseMinutes(rxTitle) ?? 35 * 60;
               steps.push(
-                makePaceLeaf(rxTitle || category, "active", "time", mainSec, undefined, "Easy", vdotEntry)
+                makePaceLeaf(
+                  rxTitle || category,
+                  "active",
+                  "time",
+                  mainSec,
+                  undefined,
+                  primaryZone || "Easy",
+                  vdotEntry
+                )
               );
             }
 

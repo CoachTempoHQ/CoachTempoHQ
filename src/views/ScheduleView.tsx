@@ -35,6 +35,7 @@ import {
   POSTSEASON_GROUPS,
   computeNextGoalRaceCountdown,
   computeSeasonPhase,
+  resolveEffectiveGroupDay,
   resolveGroupPrescription,
 } from '../engine/schedule';
 import { INDIVIDUAL_RX_KEY, resolveAdultWorkoutPrescription } from '../engine/adultPlanner';
@@ -296,16 +297,29 @@ export function ScheduleView({
     const rx = isAdultMode
       ? resolveAdultWorkoutPrescription(w)
       : resolveGroupPrescription(w, resolvedSelectedGroup, isCompPhase, trainingBands);
-    const effectiveCategory = rx.workoutCategory ?? dayDetails.workoutCategory;
+    const effective = resolveEffectiveGroupDay({
+      workout: w,
+      rx,
+      dayCategory: dayDetails.workoutCategory,
+      dayPaceZone: dayDetails.primaryPaceZone,
+      dayStridesRx: dayDetails.stridesRx,
+      dayRoutines: dayDetails.routines,
+    });
+    const effectiveCategory = effective.effectiveCategory;
     const split = computeWorkoutSplitText(
-      { ...w, workoutCategory: effectiveCategory, primaryPaceZone: dayDetails.primaryPaceZone },
+      {
+        ...w,
+        workoutCategory: effectiveCategory,
+        primaryPaceZone: effective.effectivePaceZone,
+      },
       vdotEntry
     );
-    const strides = dayDetails.stridesRx.trim();
+    const strides = effective.effectiveStridesRx;
+    const effectiveRoutines = effective.effectiveRoutines;
     const flowBlocks = resolvePracticeFlow({
-      routines: dayDetails.routines,
+      routines: effectiveRoutines,
       practiceFlow: dayDetails.practiceFlow,
-      hasWorkout: effectiveCategory !== 'Off',
+      hasWorkout: !effective.isOff,
       hasStrides: Boolean(strides),
       allRoutines: routines,
     });
@@ -315,8 +329,8 @@ export function ScheduleView({
         (Boolean(dayDetails.practiceFlow?.length) && flowBlocks.length > 1));
     const rxTemplate = resolveWorkoutTemplate(effectiveCategory);
     const showDistancePaceBanner =
-      effectiveCategory !== 'Off' &&
-      effectiveCategory !== 'Recovery / XT' &&
+      !effective.isOff &&
+      !effective.isNonRunningXt &&
       rxTemplate !== 'reps_sets' &&
       rxTemplate !== 'freeform';
     const sprintTargetBanner =
@@ -606,7 +620,7 @@ export function ScheduleView({
               </div>
             )}
 
-            {(strides || dayDetails.routines.length > 0) && (
+            {(strides || effectiveRoutines.length > 0) && (
               <div className="space-y-2">
                 {strides && (
                   <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
@@ -620,9 +634,9 @@ export function ScheduleView({
                   </div>
                 )}
 
-                {dayDetails.routines.length > 0 && (
+                {effectiveRoutines.length > 0 && (
                   <div className="flex flex-wrap gap-1.5">
-                    {dayDetails.routines.map((rName) => (
+                    {effectiveRoutines.map((rName) => (
                       <button
                         key={rName}
                         type="button"
@@ -664,7 +678,7 @@ export function ScheduleView({
               </button>
             )}
 
-            {w.workoutCategory !== 'Off' && (
+            {!effective.isOff && !effective.isNonRunningXt && (
               <button
                 type="button"
                 onClick={() => onOpenWatchExport(w, effectiveGroup)}

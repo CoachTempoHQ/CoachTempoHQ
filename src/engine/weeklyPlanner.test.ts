@@ -6,9 +6,11 @@ import {
   changeDayCategoryInDraft,
   computeWeeklyGroupTotals,
   copyWeekIntoDraft,
+  draftWeekToTemplate,
   relinkSingleGroup,
   resyncOrCopyBlueDown,
   setGroupCategoryOverrideInDraft,
+  setGroupPaceZoneOverrideInDraft,
   updateGroupCellInDraft,
   updateStructuredCellInDraft,
 } from './weeklyPlanner';
@@ -411,5 +413,85 @@ describe('weeklyPlanner engine', () => {
     expect(copied[0].workout.groupPrescriptions.Blue?.title).toBe('60 min Long Run');
     expect(copied[0].workout.groupPrescriptions.Red?.title).toBe('55 min Long Run');
     expect(copied[0].workout.groupPrescriptions.Gold?.title).toBe('50 min Long Run');
+  });
+
+  it('supports inline Friday Cross-Train overrides, pace zone overrides, Off-day overrides, and template preservation', () => {
+    const draft = buildDraftWeek({
+      targetMondayIso: '2027-03-08',
+      targetWeekNum: 4,
+      season: TRACK_SEASON,
+      seasonWorkouts: [],
+    });
+
+    // Friday (day 4): Easy Run 42 min for Blue -> 30 min for Orange
+    let fri = updateStructuredCellInDraft(draft[4], 'Blue', { minutes: 42 });
+    expect(fri.workout.groupPrescriptions.Orange?.title).toBe('30 min Easy Run');
+
+    // Switch Orange cell inline to Recovery / XT -> carries over 30 min and defaults to Cross-Train
+    fri = setGroupCategoryOverrideInDraft(fri, 'Orange', 'Recovery / XT');
+    expect(fri.workout.groupPrescriptions.Orange?.workoutCategory).toBe('Recovery / XT');
+    expect(fri.workout.groupPrescriptions.Orange?.structured?.mainWorkout).toBe('Cross-Train');
+    expect(fri.workout.groupPrescriptions.Orange?.title).toBe('30 min Cross-Train');
+    expect(fri.linkedGroups.Orange).toBe(false);
+
+    // Override Gold to Tempo -> sets default PaceZone Tempo_30 and keeps day primaryPaceZone Easy
+    fri = setGroupCategoryOverrideInDraft(fri, 'Gold', 'Tempo');
+    expect(fri.workout.groupPrescriptions.Gold?.workoutCategory).toBe('Tempo');
+    expect(fri.workout.groupPrescriptions.Gold?.primaryPaceZone).toBe('Tempo_30');
+    expect(fri.workout.primaryPaceZone).toBe('Easy');
+
+    // Coach fine-tunes Gold's override pace zone to Tempo_Low, then edits Gold minutes -> pace zone preserved
+    fri = setGroupPaceZoneOverrideInDraft(fri, 'Gold', 'Tempo_Low');
+    fri = updateStructuredCellInDraft(fri, 'Gold', { mainValue: 20, mainUnit: 'min' });
+    expect(fri.workout.groupPrescriptions.Gold?.primaryPaceZone).toBe('Tempo_Low');
+    expect(fri.workout.groupPrescriptions.Gold?.workoutCategory).toBe('Tempo');
+    expect(fri.workout.primaryPaceZone).toBe('Easy');
+
+    // Sunday (day 6) is Off -> override Blue to 30 min Easy Run
+    let sun = draft[6];
+    expect(sun.workout.workoutCategory).toBe('Off');
+    sun = setGroupCategoryOverrideInDraft(sun, 'Blue', 'Easy / Base Run');
+    sun = updateStructuredCellInDraft(sun, 'Blue', { minutes: 30 });
+    expect(sun.workout.groupPrescriptions.Blue?.workoutCategory).toBe('Easy / Base Run');
+
+    draft[4] = fri;
+    draft[6] = sun;
+
+    const totals = computeWeeklyGroupTotals(
+      draft,
+      [],
+      VDOT_TABLE,
+      SAMPLE_ATHLETES,
+      [],
+      TRACK_SEASON.id
+    );
+    // Blue: 42m Easy + 30m Easy on Sunday
+    expect(totals.Blue.totalMinutes).toBe(72);
+    expect(totals.Blue.estMiles).toBeGreaterThan(7);
+    // Orange: 30m Cross-Train on Friday -> 30 min, 0 running miles!
+    expect(totals.Orange.totalMinutes).toBe(30);
+    expect(totals.Orange.estMiles).toBe(0);
+
+    // Clearing Orange back to Match Day re-links to Blue's 42 min (-12 min = 30 min Easy Run)
+    const cleared = setGroupCategoryOverrideInDraft(fri, 'Orange', null);
+    expect(cleared.workout.groupPrescriptions.Orange?.workoutCategory).toBeUndefined();
+    expect(cleared.workout.groupPrescriptions.Orange?.primaryPaceZone).toBeUndefined();
+    expect(cleared.linkedGroups.Orange).toBe(true);
+    expect(cleared.workout.groupPrescriptions.Orange?.title).toBe('30 min Easy Run');
+
+    // Preserve overrides when copying week and exporting template
+    const tpl = draftWeekToTemplate(draft, 'Summer Base', TRACK_SEASON);
+    expect(tpl.days[4].groupPrescriptions.Orange?.workoutCategory).toBe('Recovery / XT');
+    expect(tpl.days[4].groupPrescriptions.Gold?.primaryPaceZone).toBe('Tempo_Low');
+
+    const copied = copyWeekIntoDraft({
+      sourceWorkouts: draft.map((d) => d.workout),
+      targetMondayIso: '2027-03-15',
+      targetWeekNum: 5,
+      season: TRACK_SEASON,
+      existingTargetWorkouts: {},
+    });
+    expect(copied[4].workout.groupPrescriptions.Orange?.workoutCategory).toBe('Recovery / XT');
+    expect(copied[4].workout.groupPrescriptions.Gold?.primaryPaceZone).toBe('Tempo_Low');
   });
 });
