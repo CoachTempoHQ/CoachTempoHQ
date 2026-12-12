@@ -17,6 +17,7 @@ import {
   Moon,
   Plus,
   RefreshCw,
+  RotateCcw,
   Settings as SettingsIcon,
   ShieldAlert,
   ShieldCheck,
@@ -26,6 +27,7 @@ import {
   Trophy,
   Users,
   WifiOff,
+  X,
 } from 'lucide-react';
 import { DEMO_PROGRAM_SETTINGS, buildDemoDataset } from './data/demoSeed';
 import { LATEST_RELEASE } from './data/releases';
@@ -253,6 +255,17 @@ export default function App() {
     () => initialDemo.programId || 'cathedral'
   );
   const [hasEnteredDemo, setHasEnteredDemo] = useState<boolean>(false);
+  const [liveDemoMode, setLiveDemoMode] = useState<boolean>(false);
+  const liveDemoModeRef = useRef<boolean>(false);
+  const realSnapshotRef = useRef<{
+    dataset: AppDataset;
+    userProfile: UserProfile | null;
+    teamSettings: TeamSettings;
+    activeTab: TabId;
+    vdotMode: VdotPreferenceMode;
+    customVdot: number | null;
+  } | null>(null);
+  const isCloudSession = isSupabaseConfigured && !liveDemoMode;
 
   const initialProgramId = isSupabaseConfigured
     ? (initialCache?.userProfile?.programId ?? 'cathedral')
@@ -375,7 +388,7 @@ export default function App() {
     saveTheme(theme);
   }, [theme]);
 
-  const activeProgramId = isSupabaseConfigured
+  const activeProgramId = isCloudSession
     ? (userProfile?.programId ?? 'cathedral')
     : demoProgramId;
 
@@ -441,6 +454,7 @@ export default function App() {
           userProfile: remoteProfile,
           syncError: flushErr,
         } = await pullCloudDataset(uid);
+        if (liveDemoModeRef.current) return;
         loadedCloudUidRef.current = uid;
         setDataset(remoteData);
         setUserProfile(remoteProfile);
@@ -491,6 +505,7 @@ export default function App() {
     sb.auth.getSession().then(({ data }) => {
       setSession(data.session ?? null);
       setAuthReady(true);
+      if (liveDemoModeRef.current) return;
       if (data.session?.user) {
         if (loadedCloudUidRef.current !== data.session.user.id) {
           void refreshFromCloud(data.session.user.id);
@@ -503,6 +518,7 @@ export default function App() {
     const { data: sub } = sb.auth.onAuthStateChange((event, nextSession) => {
       setSession(nextSession ?? null);
       setAuthReady(true);
+      if (liveDemoModeRef.current) return;
       if (!nextSession?.user) {
         loadedCloudUidRef.current = null;
         setUserProfile(null);
@@ -524,7 +540,7 @@ export default function App() {
   }, [refreshFromCloud]);
 
   useEffect(() => {
-    if (!isSupabaseConfigured || !session?.user || typeof window === 'undefined') return;
+    if (!isCloudSession || !session?.user || typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
     const checkoutState = params.get('checkout');
     const sessionId = params.get('session_id');
@@ -552,7 +568,7 @@ export default function App() {
   // Online / offline flush
   useEffect(() => {
     const handleOnline = async () => {
-      if (!isSupabaseConfigured || !session?.user) {
+      if (!isCloudSession || !session?.user) {
         setSyncStatus('synced');
         return;
       }
@@ -572,13 +588,13 @@ export default function App() {
     };
   }, [session]);
 
-  const isAdmin = isSupabaseConfigured ? userProfile?.role === 'admin' : false;
-  const isCoach = isSupabaseConfigured
+  const isAdmin = isCloudSession ? userProfile?.role === 'admin' : false;
+  const isCoach = isCloudSession
     ? userProfile?.role === 'coach' || userProfile?.role === 'admin'
     : demoRole === 'coach';
 
   const isPlatformShell =
-    isSupabaseConfigured &&
+    isCloudSession &&
     (!authReady ||
       !session ||
       !profileLoaded ||
@@ -594,7 +610,7 @@ export default function App() {
   }, [isPlatformShell, teamSettings]);
 
   useEffect(() => {
-    if (isSupabaseConfigured && userProfile && (userProfile.athleteId || isCoach) && pendingInviteCode) {
+    if (isCloudSession && userProfile && (userProfile.athleteId || isCoach) && pendingInviteCode) {
       clearPendingInviteCode();
       setPendingInviteCode(null);
     }
@@ -730,7 +746,7 @@ export default function App() {
     [programJoinRequests]
   );
 
-  const activeReadUserId = isSupabaseConfigured
+  const activeReadUserId = isCloudSession
     ? (userProfile?.userId ?? 'anon')
     : `demo-${demoRole}-${demoAthleteId}`;
 
@@ -763,7 +779,7 @@ export default function App() {
   );
 
   const currentCoachRecord = useMemo(() => {
-    if (!isSupabaseConfigured || !userProfile) return null;
+    if (!isCloudSession || !userProfile) return null;
     const byId = userProfile.coachId
       ? programCoaches.find((c) => c.id === userProfile.coachId)
       : undefined;
@@ -844,7 +860,7 @@ export default function App() {
     const candidatePool = isCoach ? scopedCoachAthletes : programAthletes;
     const targetId = isCoach
       ? coachViewAsAthleteId
-      : isSupabaseConfigured
+      : isCloudSession
         ? userProfile?.athleteId
         : demoAthleteId;
     const matched = targetId ? candidatePool.find((a) => a.id === targetId) : null;
@@ -929,7 +945,7 @@ export default function App() {
   }, [showToast]);
 
   useEffect(() => {
-    if (!isSupabaseConfigured || !session?.user || !activeProgramId) return;
+    if (!isCloudSession || !session?.user || !activeProgramId) return;
     const sb = getSupabaseClient();
     if (!sb) return;
 
@@ -1024,6 +1040,14 @@ export default function App() {
       if (nextAthleteId) {
         setDemoAthleteId(nextAthleteId);
       }
+      if (liveDemoModeRef.current) {
+        setTeamSettings(
+          sanitizeTeamSettings({
+            ...(DEMO_PROGRAM_SETTINGS[nextProgramId] ?? DEMO_PROGRAM_SETTINGS.cathedral),
+          })
+        );
+        return;
+      }
       saveDemoIdentity({
         role: demoRole,
         athleteId: nextAthleteId || demoAthleteId,
@@ -1036,6 +1060,7 @@ export default function App() {
 
   const persistLocalBundle = useCallback(
     (nextDataset: AppDataset, nextProfile: UserProfile | null = userProfile) => {
+      if (liveDemoModeRef.current) return;
       saveCachedBundle({
         dataset: nextDataset,
         userProfile: nextProfile,
@@ -1044,6 +1069,109 @@ export default function App() {
     },
     [userProfile]
   );
+
+  const enterLiveDemo = useCallback(
+    (targetProgramId: string = 'cathedral', targetRole: 'coach' | 'athlete' = 'coach') => {
+      if (!liveDemoModeRef.current) {
+        realSnapshotRef.current = {
+          dataset,
+          userProfile,
+          teamSettings,
+          activeTab,
+          vdotMode,
+          customVdot,
+        };
+      }
+      const targetProgram = DEMO_PROGRAM_SETTINGS[targetProgramId]
+        ? targetProgramId
+        : 'cathedral';
+      const freshDemo = buildDemoDataset();
+      const firstAth = freshDemo.athletes.find(
+        (a) => (a.programId ?? 'cathedral') === targetProgram
+      );
+
+      liveDemoModeRef.current = true;
+      setLiveDemoMode(true);
+      setDataset(freshDemo);
+      setDemoProgramId(targetProgram);
+      setDemoRole(targetRole);
+      setDemoAthleteId(firstAth?.id ?? '');
+      setCoachViewAsAthleteId(null);
+      setTeamSettings(
+        sanitizeTeamSettings({
+          ...(DEMO_PROGRAM_SETTINGS[targetProgram] ?? DEMO_PROGRAM_SETTINGS.cathedral),
+        })
+      );
+      setHasEnteredDemo(true);
+      setActiveTab(targetRole === 'coach' ? 'coach' : 'schedule');
+      setSyncStatus('synced');
+      showToast(
+        targetProgram === 'demo-adult-coach'
+          ? 'Summit Endurance (Adult Coaching) showcase loaded.'
+          : 'Northridge Track & XC (High School) showcase loaded.'
+      );
+    },
+    [dataset, userProfile, teamSettings, activeTab, vdotMode, customVdot, showToast]
+  );
+
+  const resetLiveDemo = useCallback(() => {
+    const freshDemo = buildDemoDataset();
+    const firstAth = freshDemo.athletes.find(
+      (a) => (a.programId ?? 'cathedral') === demoProgramId
+    );
+    setDataset(freshDemo);
+    setCoachViewAsAthleteId(null);
+    setDemoAthleteId(firstAth?.id ?? '');
+    setTeamSettings(
+      sanitizeTeamSettings({
+        ...(DEMO_PROGRAM_SETTINGS[demoProgramId] ?? DEMO_PROGRAM_SETTINGS.cathedral),
+      })
+    );
+    showToast('Showcase demo reset to fresh sample data.');
+  }, [demoProgramId, showToast]);
+
+  const exitLiveDemo = useCallback(() => {
+    liveDemoModeRef.current = false;
+    setLiveDemoMode(false);
+    setCoachViewAsAthleteId(null);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('demo') || url.searchParams.has('role')) {
+        url.searchParams.delete('demo');
+        url.searchParams.delete('role');
+        window.history.replaceState({}, document.title, url.toString());
+      }
+    }
+    const snap = realSnapshotRef.current;
+    realSnapshotRef.current = null;
+    if (snap) {
+      setDataset(snap.dataset);
+      setUserProfile(snap.userProfile);
+      setTeamSettings(snap.teamSettings);
+      setActiveTab(snap.activeTab);
+      setVdotMode(snap.vdotMode);
+      setCustomVdot(snap.customVdot);
+    }
+    if (session?.user && (!snap?.userProfile || loadedCloudUidRef.current !== session.user.id)) {
+      void refreshFromCloud(session.user.id);
+    }
+    showToast('Exited interactive demo.');
+  }, [session?.user, refreshFromCloud, showToast]);
+
+  const handledDemoQueryRef = useRef(false);
+  useEffect(() => {
+    if (handledDemoQueryRef.current || typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const demoParam = (params.get('demo') ?? '').trim().toLowerCase();
+    if (!demoParam) return;
+    handledDemoQueryRef.current = true;
+    const targetProgram =
+      demoParam === 'adult' || demoParam === 'summit' ? 'demo-adult-coach' : 'cathedral';
+    const roleParam = (params.get('role') ?? '').trim().toLowerCase();
+    const targetRole: 'coach' | 'athlete' =
+      roleParam === 'athlete' || roleParam === 'runner' ? 'athlete' : 'coach';
+    enterLiveDemo(targetProgram, targetRole);
+  }, [enterLiveDemo]);
 
   const syncAfterQueue = useCallback(() => {
     void flushSyncQueue().then((res) => {
@@ -1087,7 +1215,7 @@ export default function App() {
     persistLocalBundle(nextDataset);
     setLogModalState({ open: false, workout: null, existingLog: null });
 
-    if (isSupabaseConfigured && session?.user) {
+    if (isCloudSession && session?.user) {
       const queue = enqueueSyncOp({ type: 'upsert_workout_log', payload: stampedLog });
       setPendingOpsCount(queue.length);
       syncAfterQueue();
@@ -1114,7 +1242,7 @@ export default function App() {
     setDataset(nextDataset);
     persistLocalBundle(nextDataset);
 
-    if (isSupabaseConfigured && session?.user) {
+    if (isCloudSession && session?.user) {
       const queue = enqueueSyncOp({ type: 'acknowledge_injuries', payload: { logIds } });
       setPendingOpsCount(queue.length);
       syncAfterQueue();
@@ -1171,7 +1299,7 @@ export default function App() {
     setDataset(nextDataset);
     persistLocalBundle(nextDataset);
 
-    if (isSupabaseConfigured && session?.user) {
+    if (isCloudSession && session?.user) {
       for (const opWorkout of syncedPayloads) {
         enqueueSyncOp({ type: 'upsert_workout', payload: opWorkout });
       }
@@ -1201,7 +1329,7 @@ export default function App() {
     setDataset(nextDataset);
     persistLocalBundle(nextDataset);
 
-    if (isSupabaseConfigured && session?.user) {
+    if (isCloudSession && session?.user) {
       const queue = enqueueSyncOp({
         type: 'upsert_plan_template',
         payload: stampedTpl,
@@ -1230,7 +1358,7 @@ export default function App() {
     persistLocalBundle(nextDataset);
     setEventModalState({ open: false, event: null });
 
-    if (isSupabaseConfigured && session?.user) {
+    if (isCloudSession && session?.user) {
       const queue = enqueueSyncOp({ type: 'upsert_event', payload: stampedEvent });
       setPendingOpsCount(queue.length);
       syncAfterQueue();
@@ -1254,7 +1382,7 @@ export default function App() {
     setDataset(nextDataset);
     persistLocalBundle(nextDataset);
 
-    if (isSupabaseConfigured && session?.user) {
+    if (isCloudSession && session?.user) {
       const queue = enqueueSyncOp({ type: 'upsert_event_rsvp', payload: rsvp });
       setPendingOpsCount(queue.length);
       syncAfterQueue();
@@ -1277,7 +1405,7 @@ export default function App() {
     setDataset(nextDataset);
     persistLocalBundle(nextDataset);
 
-    if (isSupabaseConfigured && session?.user) {
+    if (isCloudSession && session?.user) {
       let queue = enqueueSyncOp({ type: 'upsert_event_rsvp', payload: batch[0] });
       for (let i = 1; i < batch.length; i += 1) {
         queue = enqueueSyncOp({ type: 'upsert_event_rsvp', payload: batch[i] });
@@ -1305,7 +1433,7 @@ export default function App() {
     setDataset(nextDataset);
     persistLocalBundle(nextDataset);
 
-    if (isSupabaseConfigured && session?.user) {
+    if (isCloudSession && session?.user) {
       const queue = enqueueSyncOp({ type: 'upsert_results_batch', payload: stampedBatch });
       setPendingOpsCount(queue.length);
       syncAfterQueue();
@@ -1331,7 +1459,7 @@ export default function App() {
       return nextDataset;
     });
 
-    if (isSupabaseConfigured && session?.user) {
+    if (isCloudSession && session?.user) {
       const queue = enqueueSyncOp({ type: 'update_athlete', payload: stamped });
       setPendingOpsCount(queue.length);
       syncAfterQueue();
@@ -1358,7 +1486,7 @@ export default function App() {
       return nextDataset;
     });
 
-    if (isSupabaseConfigured && session?.user) {
+    if (isCloudSession && session?.user) {
       const queue = enqueueSyncOp({ type: 'upsert_athlete', payload: stamped });
       setPendingOpsCount(queue.length);
       syncAfterQueue();
@@ -1408,7 +1536,7 @@ export default function App() {
       return nextDataset;
     });
 
-    if (isSupabaseConfigured && session?.user) {
+    if (isCloudSession && session?.user) {
       let queue = loadSyncQueue();
       for (const a of stampedUpdated) {
         queue = enqueueSyncOp({ type: 'update_athlete', payload: a });
@@ -1441,7 +1569,7 @@ export default function App() {
       return nextDataset;
     });
 
-    if (isSupabaseConfigured && session?.user) {
+    if (isCloudSession && session?.user) {
       const queue = enqueueSyncOp({
         type: 'delete_athlete',
         payload: { athleteId: athlete.id },
@@ -1467,7 +1595,7 @@ export default function App() {
     setDataset(nextDataset);
     persistLocalBundle(nextDataset);
 
-    if (isSupabaseConfigured && session?.user && isCoach) {
+    if (isCloudSession && session?.user && isCoach) {
       const queue = enqueueSyncOp({ type: 'upsert_coach', payload: stamped });
       setPendingOpsCount(queue.length);
       syncAfterQueue();
@@ -1484,7 +1612,7 @@ export default function App() {
     if (!guardBillingWritable()) return;
     const cleanRole = roleTitle.trim() || 'Coach';
     const cleanEmail = email.trim().toLowerCase();
-    if (isSupabaseConfigured && session?.user) {
+    if (isCloudSession && session?.user) {
       try {
         const res = await promoteAthleteToCoachInCloud({
           athlete,
@@ -1530,7 +1658,7 @@ export default function App() {
     if (!guardBillingWritable()) return;
     if (!guardRosterCapacity()) return;
     const defaultGroup = bandIds[0] ?? 'Blue';
-    if (isSupabaseConfigured && session?.user) {
+    if (isCloudSession && session?.user) {
       try {
         await demoteCoachToAthleteInCloud({
           coach,
@@ -1601,7 +1729,7 @@ export default function App() {
     setDataset(nextDataset);
     persistLocalBundle(nextDataset);
 
-    if (isSupabaseConfigured && session?.user) {
+    if (isCloudSession && session?.user) {
       const queue = enqueueSyncOp({ type: 'upsert_invite_code', payload: stamped });
       setPendingOpsCount(queue.length);
       syncAfterQueue();
@@ -1631,7 +1759,7 @@ export default function App() {
       opts.trainingGroup ||
       pickDefaultBandForJoinRequest(resolvedDisciplines, teamSettings.trainingBands);
 
-    if (isSupabaseConfigured && session?.user) {
+    if (isCloudSession && session?.user) {
       try {
         const res = await approveRosterJoinRequestInCloud({
           requestId: req.id,
@@ -1703,7 +1831,7 @@ export default function App() {
 
   const handleRejectJoinRequest = async (req: RosterJoinRequest) => {
     if (!guardBillingWritable()) return;
-    if (isSupabaseConfigured && session?.user) {
+    if (isCloudSession && session?.user) {
       try {
         await rejectRosterJoinRequestInCloud(req.id);
         await refreshFromCloud(session.user.id);
@@ -1742,7 +1870,7 @@ export default function App() {
     setDataset(nextDataset);
     persistLocalBundle(nextDataset);
 
-    if (isSupabaseConfigured && session?.user && isCoach) {
+    if (isCloudSession && session?.user && isCoach) {
       const queue = enqueueSyncOp({ type: 'upsert_announcement', payload: stamped });
       setPendingOpsCount(queue.length);
       syncAfterQueue();
@@ -1773,7 +1901,7 @@ export default function App() {
     setDataset(nextDataset);
     persistLocalBundle(nextDataset);
 
-    if (isSupabaseConfigured && session?.user && isCoach) {
+    if (isCloudSession && session?.user && isCoach) {
       const queue = enqueueSyncOp({
         type: 'delete_announcement',
         payload: { announcementId },
@@ -1810,7 +1938,7 @@ export default function App() {
     setDataset(nextDataset);
     persistLocalBundle(nextDataset);
 
-    if (isSupabaseConfigured && session?.user) {
+    if (isCloudSession && session?.user) {
       const queue = enqueueSyncOp({ type: 'upsert_announcement_read', payload: record });
       setPendingOpsCount(queue.length);
       syncAfterQueue();
@@ -1904,11 +2032,13 @@ export default function App() {
     };
 
     setTeamSettings(stamped);
-    saveTeamSettings(stamped);
+    if (!liveDemoModeRef.current) {
+      saveTeamSettings(stamped);
+    }
     setDataset(nextDataset);
     persistLocalBundle(nextDataset);
 
-    if (isSupabaseConfigured && session?.user && isCoach) {
+    if (isCloudSession && session?.user && isCoach) {
       for (const ath of reassignedAthletes) {
         enqueueSyncOp({ type: 'update_athlete', payload: ath });
       }
@@ -1950,7 +2080,7 @@ export default function App() {
   const handleChangeVdotMode = (mode: VdotPreferenceMode, nextCustom: number | null) => {
     setVdotMode(mode);
     setCustomVdot(nextCustom);
-    if (isSupabaseConfigured && session?.user && userProfile) {
+    if (isCloudSession && session?.user && userProfile) {
       const nextProfile: UserProfile = {
         ...userProfile,
         preferredVdotMode: mode,
@@ -1974,8 +2104,10 @@ export default function App() {
 
   const handleSaveUserWeatherOverride = (next: WeatherLocationPreference | null) => {
     setUserWeatherOverride(next);
-    saveUserWeatherOverride(next);
-    if (isSupabaseConfigured && session?.user && userProfile) {
+    if (!liveDemoModeRef.current) {
+      saveUserWeatherOverride(next);
+    }
+    if (isCloudSession && session?.user && userProfile) {
       const nextProfile: UserProfile = {
         ...userProfile,
         weatherOverride: next,
@@ -2016,7 +2148,7 @@ export default function App() {
     setDataset(nextDataset);
     persistLocalBundle(nextDataset);
 
-    if (isSupabaseConfigured && session?.user && isCoach) {
+    if (isCloudSession && session?.user && isCoach) {
       const queue = enqueueSyncOp({
         type: 'save_coach_feedback',
         payload: { logId, coachFeedback, coachFeedbackAt },
@@ -2045,7 +2177,7 @@ export default function App() {
     setDataset(nextDataset);
     persistLocalBundle(nextDataset);
 
-    if (isSupabaseConfigured && session?.user && isCoach) {
+    if (isCloudSession && session?.user && isCoach) {
       for (const s of nextSeasons) {
         if ((s.programId ?? 'cathedral') !== activeProgramId) continue;
         if (s.id === stamped.id || stamped.isActive) {
@@ -2154,7 +2286,7 @@ export default function App() {
   }
 
   // Auth gate (Supabase configured) or Demo selector on first visit
-  if (isSupabaseConfigured && !session) {
+  if (isCloudSession && !session) {
     return (
       <AuthView
         mode="sign_in"
@@ -2168,12 +2300,16 @@ export default function App() {
           setPendingInviteCode(null);
         }}
         onClaimSuccess={async () => {}}
-        onSelectDemoMode={() => {}}
+        onSelectDemoMode={(role, athleteId, programId) => {
+          enterLiveDemo(programId ?? 'cathedral', role);
+          if (athleteId) setDemoAthleteId(athleteId);
+        }}
+        onEnterLiveDemo={enterLiveDemo}
       />
     );
   }
 
-  if (isSupabaseConfigured && session && !profileLoaded && !userProfile) {
+  if (isCloudSession && session && !profileLoaded && !userProfile) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[var(--bg-canvas)] text-sm font-semibold text-[var(--text-secondary)]">
         Loading your {PLATFORM_NAME} profile...
@@ -2181,7 +2317,7 @@ export default function App() {
     );
   }
 
-  if (isSupabaseConfigured && session && profileLoaded && !userProfile && syncError) {
+  if (isCloudSession && session && profileLoaded && !userProfile && syncError) {
     return (
       <div className="min-h-screen flex items-center justify-center p-4 bg-[var(--bg-canvas)]">
         <div className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-6 shadow-xl space-y-4">
@@ -2213,7 +2349,7 @@ export default function App() {
   }
 
   if (
-    isSupabaseConfigured &&
+    isCloudSession &&
     session &&
     profileLoaded &&
     !isAdmin &&
@@ -2264,7 +2400,7 @@ export default function App() {
   }
 
   if (
-    isSupabaseConfigured &&
+    isCloudSession &&
     session &&
     profileLoaded &&
     (!userProfile || (!userProfile.athleteId && !isCoach))
@@ -2296,7 +2432,7 @@ export default function App() {
     );
   }
 
-  if (!isSupabaseConfigured && !hasEnteredDemo && !initialCache) {
+  if (!isSupabaseConfigured && !liveDemoMode && !hasEnteredDemo && !initialCache) {
     return (
       <AuthView
         mode="demo_only"
@@ -2307,7 +2443,7 @@ export default function App() {
         demoWorkspaces={[
           {
             programId: 'cathedral',
-            label: 'Cathedral Distance',
+            label: 'Northridge Track & XC',
             badge: 'High School Team',
           },
           {
@@ -2579,17 +2715,19 @@ export default function App() {
               </span>
             </button>
 
-            {!isSupabaseConfigured && (
+            {!isCloudSession && (
               <button
                 type="button"
                 onClick={() => {
                   const nextRole = demoRole === 'coach' ? 'athlete' : 'coach';
                   setDemoRole(nextRole);
-                  saveDemoIdentity({
-                    role: nextRole,
-                    athleteId: demoAthleteId,
-                    programId: demoProgramId,
-                  });
+                  if (!liveDemoModeRef.current) {
+                    saveDemoIdentity({
+                      role: nextRole,
+                      athleteId: demoAthleteId,
+                      programId: demoProgramId,
+                    });
+                  }
                   setActiveTab(nextRole === 'athlete' ? 'schedule' : 'coach');
                 }}
                 className="w-full h-8 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-[11px] font-semibold text-[var(--text-secondary)] truncate transition"
@@ -2602,7 +2740,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => {
-                  if (isSupabaseConfigured && session?.user) {
+                  if (isCloudSession && session?.user) {
                     void refreshFromCloud(session.user.id);
                   } else {
                     setSettingsInitialSubtab('account');
@@ -2612,7 +2750,7 @@ export default function App() {
                 }}
                 className="flex-1 h-8 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] text-[11px] font-medium text-[var(--text-secondary)] flex items-center gap-1.5 truncate hover:border-[var(--brand-accent)] transition"
               >
-                {!isSupabaseConfigured ? (
+                {!isCloudSession ? (
                   <>
                     <Sparkles className="w-3.5 h-3.5 text-[var(--brand-accent)] shrink-0" />
                     <span className="truncate">Demo Mode</span>
@@ -2826,17 +2964,19 @@ export default function App() {
               </button>
             )}
 
-            {!isSupabaseConfigured && (
+            {!isCloudSession && (
               <button
                 type="button"
                 onClick={() => {
                   const nextRole = demoRole === 'coach' ? 'athlete' : 'coach';
                   setDemoRole(nextRole);
-                  saveDemoIdentity({
-                    role: nextRole,
-                    athleteId: demoAthleteId,
-                    programId: demoProgramId,
-                  });
+                  if (!liveDemoModeRef.current) {
+                    saveDemoIdentity({
+                      role: nextRole,
+                      athleteId: demoAthleteId,
+                      programId: demoProgramId,
+                    });
+                  }
                   setActiveTab(nextRole === 'athlete' ? 'schedule' : 'coach');
                 }}
                 className="w-full h-8 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-[11px] font-semibold text-[var(--text-secondary)] truncate transition"
@@ -2849,7 +2989,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => {
-                  if (isSupabaseConfigured && session?.user) {
+                  if (isCloudSession && session?.user) {
                     void refreshFromCloud(session.user.id);
                   } else {
                     setSettingsInitialSubtab('account');
@@ -2859,7 +2999,7 @@ export default function App() {
                 }}
                 className="flex-1 h-8 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] text-[11px] font-medium text-[var(--text-secondary)] flex items-center gap-1.5 truncate hover:border-[var(--brand-accent)] transition"
               >
-                {!isSupabaseConfigured ? (
+                {!isCloudSession ? (
                   <>
                     <Sparkles className="w-3.5 h-3.5 text-[var(--brand-accent)] shrink-0" />
                     <span className="truncate">Demo Mode</span>
@@ -2931,7 +3071,7 @@ export default function App() {
               </div>
               <p className="text-[11px] opacity-80 truncate">
                 {activeSeason?.name ?? teamSettings.teamName} •{' '}
-                {isSupabaseConfigured
+                {isCloudSession
                   ? syncStatus === 'offline'
                     ? 'Offline Mode'
                     : syncStatus === 'error'
@@ -2972,17 +3112,19 @@ export default function App() {
                 </button>
               ))}
 
-            {!isSupabaseConfigured && (
+            {!isCloudSession && (
               <button
                 type="button"
                 onClick={() => {
                   const nextRole = demoRole === 'coach' ? 'athlete' : 'coach';
                   setDemoRole(nextRole);
-                  saveDemoIdentity({
-                    role: nextRole,
-                    athleteId: demoAthleteId,
-                    programId: demoProgramId,
-                  });
+                  if (!liveDemoModeRef.current) {
+                    saveDemoIdentity({
+                      role: nextRole,
+                      athleteId: demoAthleteId,
+                      programId: demoProgramId,
+                    });
+                  }
                   if (nextRole === 'athlete' && activeTab === 'coach') {
                     setActiveTab('schedule');
                   } else if (nextRole === 'coach') {
@@ -2997,7 +3139,7 @@ export default function App() {
 
             {syncStatus === 'offline' && <WifiOff className="w-4 h-4 text-[var(--brand-accent)]" />}
 
-            {isSupabaseConfigured && session?.user && (
+            {isCloudSession && session?.user && (
               <button
                 type="button"
                 onClick={() => void refreshFromCloud(session.user.id)}
@@ -3028,6 +3170,102 @@ export default function App() {
 
       {/* Main Content */}
       <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 lg:px-8 py-4 lg:py-6 space-y-4 lg:space-y-5">
+        {liveDemoMode && (
+          <div className="rounded-2xl border border-[var(--brand-accent)]/50 bg-[var(--gold-soft)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 shadow-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <Sparkles className="w-4 h-4 text-[var(--brand-accent)] shrink-0" />
+              <div className="text-xs min-w-0">
+                <span className="font-extrabold text-[var(--text-primary)]">
+                  Interactive Showcase Demo
+                </span>
+                <span className="hidden sm:inline text-[var(--text-secondary)]">
+                  {' '}
+                  &mdash; 100% fictional sandbox data (zero cloud or account changes saved)
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-0.5 gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => handleSwitchDemoProgram('cathedral')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
+                    demoProgramId === 'cathedral'
+                      ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  High School
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSwitchDemoProgram('demo-adult-coach')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
+                    demoProgramId === 'demo-adult-coach'
+                      ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  Adult Coaching
+                </button>
+              </div>
+
+              <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-0.5 gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDemoRole('coach');
+                    setCoachViewAsAthleteId(null);
+                    setActiveTab('coach');
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
+                    demoRole === 'coach'
+                      ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  Coach
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDemoRole('athlete');
+                    setCoachViewAsAthleteId(null);
+                    if (activeTab === 'coach') setActiveTab('schedule');
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
+                    demoRole === 'athlete'
+                      ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {isAdultMode ? 'Runner' : 'Athlete'}
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={resetLiveDemo}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[11px] font-semibold text-[var(--text-secondary)] hover:border-[var(--brand-accent)] transition"
+                title="Reset sample data to fresh defaults"
+              >
+                <RotateCcw className="w-3 h-3" />
+                Reset
+              </button>
+
+              <button
+                type="button"
+                onClick={exitLiveDemo}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-[11px] font-bold hover:opacity-95 transition"
+              >
+                <X className="w-3 h-3" />
+                Exit Demo
+              </button>
+            </div>
+          </div>
+        )}
+
         {swUpdateReady && (
           <div className="rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] px-4 py-3 flex items-center justify-between gap-2 shadow-md">
             <span className="text-xs font-medium">A new version of {PLATFORM_NAME} is ready.</span>
@@ -3095,7 +3333,7 @@ export default function App() {
           </div>
         )}
 
-        {isSupabaseConfigured && userProfile && syncError && (
+        {isCloudSession && userProfile && syncError && (
           <div className="rounded-xl border border-[var(--rose)]/40 bg-[var(--rose-soft)] text-[var(--rose)] px-4 py-3 flex flex-wrap items-center justify-between gap-2 shadow-xs">
             <div className="flex items-start gap-2 min-w-0 flex-1">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -3381,7 +3619,7 @@ export default function App() {
               athletes={programAthletes}
               seasons={programSeasons}
               baseRoutines={dataset.routines}
-              canEditTeamSettings={!isSupabaseConfigured || isCoach}
+              canEditTeamSettings={!isCloudSession || isCoach}
               isAdmin={isAdmin}
               currentUserId={userProfile?.userId ?? null}
               coachName={currentCoachRecord?.displayName || userProfile?.displayName || 'Head Coach'}
@@ -3402,15 +3640,18 @@ export default function App() {
               activeWeatherSource={resolvedWeather.source}
               notificationStatus={notificationStatus}
               onEnableNotifications={() => void handleEnableNotifications()}
-              demoProgramId={!isSupabaseConfigured ? demoProgramId : undefined}
-              onSwitchDemoProgram={!isSupabaseConfigured ? handleSwitchDemoProgram : undefined}
+              demoProgramId={!isCloudSession ? demoProgramId : undefined}
+              onSwitchDemoProgram={!isCloudSession ? handleSwitchDemoProgram : undefined}
+              liveDemoMode={liveDemoMode}
+              onEnterLiveDemo={enterLiveDemo}
+              onExitLiveDemo={liveDemoMode ? exitLiveDemo : undefined}
               onChangeTheme={setTheme}
               onSaveUserWeatherOverride={handleSaveUserWeatherOverride}
               onSaveSettings={handleSaveTeamSettings}
               onSaveSeason={handleSaveSeason}
               onOpenWhatsNew={() => setShowWhatsNew(true)}
-              onSignOut={isSupabaseConfigured ? () => void handleSignOut() : undefined}
-              isSignedIn={Boolean(isSupabaseConfigured && session?.user)}
+              onSignOut={isCloudSession ? () => void handleSignOut() : undefined}
+              isSignedIn={Boolean(isCloudSession && session?.user)}
               userEmail={userProfile?.email ?? ''}
             />
           </Suspense>
@@ -3620,7 +3861,7 @@ export default function App() {
             trainingBands={teamSettings.trainingBands}
             teamName={teamSettings.teamName}
             canConnectFoundry={Boolean(
-              isSupabaseConfigured &&
+              isCloudSession &&
                 session?.user &&
                 (teamSettings.showFoundryLink !== false || isCoach)
             )}
