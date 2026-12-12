@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.30.0',
+    date: '2026-12-12',
+    title: 'Inline Per-Group Workout Type & Pace Zone Switching in Weekly Planner',
+    highlights: [
+      'Every cell in the coach Weekly Planner grid now features an inline workout-type dropdown directly on the prescription row, making it instant to customize individual training groups (e.g., switching Orange to Recovery / XT or Gold to Tempo on an Easy Run day).',
+      'Switching any group cell to Recovery / XT now carries over the cell’s minutes and defaults the activity to Cross-Train; non-running cross-training counts toward weekly aerobic minutes with 0 running miles, and suppressed Strides/Routines follow automatically on Off and XT days.',
+      'Overridden running cells automatically adopt their matching default pace zone (plus an inline Pace Zone picker for quality/race overrides) and propagate cleanly across Week Copies, Plan Templates, Athlete Schedule, Month Calendar, Watch Exports (.FIT & Intervals.icu), and Foundry Lift calendar sync.',
+    ],
+  },
+  {
     version: '1.29.0',
     date: '2026-12-12',
     title: 'Per-Athlete Custom Pace Category Overrides',

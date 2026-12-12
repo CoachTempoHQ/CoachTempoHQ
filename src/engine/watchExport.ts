@@ -17,9 +17,14 @@ import {
 } from '../types/running';
 import {
   type BandOrderInput,
+  isNonRunningCrossTraining,
   resolveGroupPrescription,
 } from './schedule';
-import { deriveRoadRaceTimesAndPaces, formatSeconds } from './vdot';
+import {
+  defaultPaceZoneForCategory,
+  deriveRoadRaceTimesAndPaces,
+  formatSeconds,
+} from './vdot';
 
 export type WatchIntensity = RunStepIntensity;
 export type WatchLeafStep = RunLeafStep;
@@ -309,35 +314,46 @@ export function buildWatchStepsForCathedralWorkout(
   vdotEntry: VdotEntry,
   bands?: BandOrderInput
 ): RunWorkoutNode[] {
-  if (workout.workoutCategory === 'Off') return [];
+  const rx = resolveGroupPrescription(workout, group, false, bands);
+  const effectiveCategory = rx.workoutCategory ?? workout.workoutCategory;
+  const isOverriddenCategory = Boolean(
+    rx.workoutCategory && rx.workoutCategory !== workout.workoutCategory
+  );
+  const effectivePaceZone: PaceZone =
+    rx.primaryPaceZone ??
+    (isOverriddenCategory
+      ? defaultPaceZoneForCategory(effectiveCategory)
+      : workout.primaryPaceZone);
+  const isNonRunningXt = isNonRunningCrossTraining(rx, effectiveCategory);
 
-  if (workout.structuredSteps && workout.structuredSteps.length > 0) {
+  if (effectiveCategory === 'Off' || isNonRunningXt) return [];
+
+  if (!isOverriddenCategory && workout.structuredSteps && workout.structuredSteps.length > 0) {
     const normalized = normalizeStructuredSteps(workout.structuredSteps);
     return normalized.map((node) => {
       if (node.kind === 'repeat') {
         return {
           ...node,
           steps: node.steps.map((ch) =>
-            bakeCanonicalLeafTarget(ch, workout.primaryPaceZone, vdotEntry)
+            bakeCanonicalLeafTarget(ch, effectivePaceZone, vdotEntry)
           ),
         };
       }
-      return bakeCanonicalLeafTarget(node, workout.primaryPaceZone, vdotEntry);
+      return bakeCanonicalLeafTarget(node, effectivePaceZone, vdotEntry);
     });
   }
 
-  const rx = resolveGroupPrescription(workout, group, false, bands);
   const combined = `${rx.title} ${rx.details}`.trim();
   const nodes: RunWorkoutNode[] = [];
   const s = rx.structured;
 
   const isQualityOrRace =
-    workout.workoutCategory === 'Intervals' ||
-    workout.workoutCategory === 'Fartlek' ||
-    workout.workoutCategory === 'Tempo' ||
-    workout.workoutCategory === 'Progression' ||
-    workout.workoutCategory === 'PPM' ||
-    workout.workoutCategory === 'Race / Meet';
+    effectiveCategory === 'Intervals' ||
+    effectiveCategory === 'Fartlek' ||
+    effectiveCategory === 'Tempo' ||
+    effectiveCategory === 'Progression' ||
+    effectiveCategory === 'PPM' ||
+    effectiveCategory === 'Race / Meet';
 
   if (isQualityOrRace) {
     const wuMatch =
@@ -352,7 +368,7 @@ export function buildWatchStepsForCathedralWorkout(
     }
 
     if (
-      workout.workoutCategory === 'Fartlek' &&
+      effectiveCategory === 'Fartlek' &&
       s?.reps &&
       s.reps >= 1 &&
       s.workAmount &&
@@ -377,14 +393,14 @@ export function buildWatchStepsForCathedralWorkout(
             'time',
             workSec,
             undefined,
-            workout.primaryPaceZone,
+            effectivePaceZone,
             vdotEntry
           ),
           makePaceLeaf('Recovery Jog', 'recovery', 'time', recSec, undefined, 'Easy', vdotEntry),
         ],
       });
     } else if (
-      workout.workoutCategory === 'Intervals' &&
+      effectiveCategory === 'Intervals' &&
       s?.reps &&
       s.reps >= 1 &&
       s.workAmount &&
@@ -412,7 +428,7 @@ export function buildWatchStepsForCathedralWorkout(
             'distance',
             meters,
             'm',
-            workout.primaryPaceZone,
+            effectivePaceZone,
             vdotEntry
           ),
           makePaceLeaf(
@@ -430,24 +446,24 @@ export function buildWatchStepsForCathedralWorkout(
       if (s.mainUnit === 'mi') {
         nodes.push(
           makePaceLeaf(
-            rx.title || workout.workoutCategory,
+            rx.title || effectiveCategory,
             'active',
             'distance',
             s.mainValue,
             'mi',
-            workout.primaryPaceZone,
+            effectivePaceZone,
             vdotEntry
           )
         );
       } else {
         nodes.push(
           makePaceLeaf(
-            rx.title || workout.workoutCategory,
+            rx.title || effectiveCategory,
             'active',
             'time',
             Math.round(s.mainValue * 60),
             undefined,
-            workout.primaryPaceZone,
+            effectivePaceZone,
             vdotEntry
           )
         );
@@ -466,7 +482,7 @@ export function buildWatchStepsForCathedralWorkout(
               'distance',
               repeatSpec.meters,
               'm',
-              workout.primaryPaceZone,
+              effectivePaceZone,
               vdotEntry
             ),
             makePaceLeaf('Recovery Jog', 'recovery', 'time', 120, undefined, 'Easy', vdotEntry),
@@ -477,12 +493,12 @@ export function buildWatchStepsForCathedralWorkout(
         const mainSec = tempoMatch ? Number(tempoMatch[1]) * 60 : parseMinutes(rx.title) ?? 20 * 60;
         nodes.push(
           makePaceLeaf(
-            rx.title || workout.workoutCategory,
+            rx.title || effectiveCategory,
             'active',
             'time',
             mainSec,
             undefined,
-            workout.primaryPaceZone,
+            effectivePaceZone,
             vdotEntry
           )
         );
@@ -500,16 +516,16 @@ export function buildWatchStepsForCathedralWorkout(
       );
     }
   } else {
-    // Easy, Long Run, Premeet, Recovery
+    // Easy, Long Run, Premeet, Recovery Run
     if (s?.miles != null && s.miles > 0) {
       nodes.push(
         makePaceLeaf(
-          rx.title || workout.workoutCategory,
+          rx.title || effectiveCategory,
           'active',
           'distance',
           s.miles,
           'mi',
-          'Easy',
+          effectivePaceZone || 'Easy',
           vdotEntry
         )
       );
@@ -520,12 +536,12 @@ export function buildWatchStepsForCathedralWorkout(
           : parseMinutes(rx.title) ?? 35 * 60;
       nodes.push(
         makePaceLeaf(
-          rx.title || workout.workoutCategory,
+          rx.title || effectiveCategory,
           'active',
           'time',
           mainSec,
           undefined,
-          'Easy',
+          effectivePaceZone || 'Easy',
           vdotEntry
         )
       );
@@ -710,7 +726,10 @@ export function encodeCathedralWorkoutToFitBytes(
   const workoutMesg: WorkoutMesg = {
     sport: 'running',
     subSport: 'generic',
-    wktName: `${workout.workoutDate} ${rx.title || workout.workoutCategory}`.slice(0, 63),
+    wktName: `${workout.workoutDate} ${rx.title || rx.workoutCategory || workout.workoutCategory}`.slice(
+      0,
+      63
+    ),
     numValidSteps: fitSteps.length,
   };
   encoder.onMesg(Profile.MesgNum.WORKOUT, workoutMesg);
@@ -747,8 +766,10 @@ export function compileCathedralWorkoutToIntervalsDsl(
   vdotEntry: VdotEntry,
   bands?: BandOrderInput
 ): string {
+  const rx = resolveGroupPrescription(workout, group, false, bands);
+  const effCat = rx.workoutCategory ?? workout.workoutCategory;
   const nodes = buildWatchStepsForCathedralWorkout(workout, group, vdotEntry, bands);
-  if (nodes.length === 0) return workout.workoutCategory;
+  if (nodes.length === 0) return rx.title || effCat;
 
   const sections = nodes.map((node) => {
     if (node.kind === 'repeat') {

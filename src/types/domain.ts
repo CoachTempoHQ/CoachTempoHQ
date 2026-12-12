@@ -419,6 +419,7 @@ export interface GroupPrescription {
   details: string;
   rawText?: string;
   workoutCategory?: WorkoutCategory;
+  primaryPaceZone?: PaceZone;
   intensityPct?: number | null;
   structured?: StructuredCellFields;
 }

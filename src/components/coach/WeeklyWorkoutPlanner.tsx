@@ -51,6 +51,7 @@ import {
   relinkSingleGroup,
   resyncOrCopyBlueDown,
   setGroupCategoryOverrideInDraft,
+  setGroupPaceZoneOverrideInDraft,
   updateStructuredCellInDraft,
   type WeeklyDraftDay,
 } from '../../engine/weeklyPlanner';
@@ -884,7 +885,8 @@ export function WeeklyWorkoutPlanner({
                     {draftDays.map((day) => {
                       const w = day.workout;
                       const rx = w.groupPrescriptions[group] ?? { title: '', details: '' };
-                      const isOff = w.workoutCategory === 'Off';
+                      const effectiveCellCategory = rx?.workoutCategory ?? w.workoutCategory;
+                      const isOff = effectiveCellCategory === 'Off';
                       const isAuto = isAutoLevelCategory(w.workoutCategory);
                       const isLinked =
                         isPrimaryBand &&
@@ -930,6 +932,7 @@ export function WeeklyWorkoutPlanner({
                             workoutTypes={workoutTypes}
                             availableCategories={scopedWorkoutTypes}
                             overrideCategory={rx?.workoutCategory ?? null}
+                            overridePaceZone={rx?.primaryPaceZone ?? null}
                             bandDiscipline={
                               isPrimaryBand
                                 ? getBandDiscipline(trainingBands.find((b) => b.id === group))
@@ -968,6 +971,11 @@ export function WeeklyWorkoutPlanner({
                                   trainingBands,
                                   workoutTypes
                                 )
+                              )
+                            }
+                            onChangeOverridePaceZone={(nextZone) =>
+                              updateDayInState(day.dayIndex, (cur) =>
+                                setGroupPaceZoneOverrideInDraft(cur, group, nextZone)
                               )
                             }
                           />
