@@ -36,6 +36,12 @@ import {
   type MonthlyDayCell,
 } from '../engine/monthlyPlan';
 import { computeWorkoutSplitText } from '../engine/vdot';
+import { resolveAdultWorkoutPrescription } from '../engine/adultPlanner';
+import {
+  isNonRunningCrossTraining,
+  resolveEffectiveGroupDay,
+  resolveGroupPrescription,
+} from '../engine/schedule';
 import { DEFAULT_TRAINING_BANDS } from '../lib/teamSettings';
 
 interface AthleteMonthCalendarProps {
@@ -212,13 +218,42 @@ export function AthleteMonthCalendar({
 
   const selectedLog = selectedCell ? logsByDate.get(selectedCell.date) ?? null : null;
   const selectedWeather = selectedCell ? weatherByDate[selectedCell.date] : undefined;
+  const selectedRx = useMemo(() => {
+    if (!selectedCell?.workout) return { title: '', details: '' };
+    return isAdult
+      ? resolveAdultWorkoutPrescription(selectedCell.workout)
+      : resolveGroupPrescription(
+          selectedCell.workout,
+          selectedGroup,
+          false,
+          trainingBands
+        );
+  }, [selectedCell, isAdult, selectedGroup, trainingBands]);
+
+  const selectedEffectiveDay = useMemo(() => {
+    if (!selectedCell?.workout) return null;
+    return resolveEffectiveGroupDay({
+      workout: selectedCell.workout,
+      rx: selectedRx,
+      dayCategory: selectedCell.effectiveCategory ?? selectedCell.workout.workoutCategory,
+    });
+  }, [selectedCell, selectedRx]);
+
   const selectedSplit = useMemo(() => {
     if (!selectedCell?.workout || !selectedCell.effectiveCategory) return null;
+    if (selectedEffectiveDay && (selectedEffectiveDay.isOff || selectedEffectiveDay.isNonRunningXt)) {
+      return null;
+    }
     return computeWorkoutSplitText(
-      { ...selectedCell.workout, workoutCategory: selectedCell.effectiveCategory },
+      {
+        ...selectedCell.workout,
+        workoutCategory: selectedCell.effectiveCategory,
+        primaryPaceZone:
+          selectedEffectiveDay?.effectivePaceZone ?? selectedCell.workout.primaryPaceZone,
+      },
       vdotEntry
     );
-  }, [selectedCell, vdotEntry]);
+  }, [selectedCell, selectedEffectiveDay, vdotEntry]);
 
   return (
     <div className="space-y-4">
@@ -648,7 +683,9 @@ export function AthleteMonthCalendar({
                 </button>
               )}
 
-              {selectedCell.workout && selectedCell.workout.workoutCategory !== 'Off' && (
+              {selectedCell.workout &&
+                selectedCell.effectiveCategory !== 'Off' &&
+                !isNonRunningCrossTraining(selectedRx, selectedCell.effectiveCategory) && (
                 <button
                   type="button"
                   onClick={() => onOpenWatchExport(selectedCell.workout!, selectedGroup)}

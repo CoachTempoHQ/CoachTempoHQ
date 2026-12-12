@@ -6,6 +6,7 @@ import type {
   DistanceUnit,
   DurationUnit,
   GroupPrescription,
+  PaceZone,
   RecoveryUnit,
   StructuredCellFields,
   TenantWorkoutType,
@@ -21,6 +22,7 @@ import {
   isHurdleCategory,
   parsePrescriptionToStructured,
 } from '../../engine/cellFormatter';
+import { defaultPaceZoneForCategory } from '../../engine/vdot';
 import { resolveWorkoutTemplate } from '../../lib/disciplines';
 
 interface PlannerCellEditorProps {
@@ -40,10 +42,37 @@ interface PlannerCellEditorProps {
   workoutTypes?: TenantWorkoutType[];
   availableCategories?: TenantWorkoutType[];
   overrideCategory?: WorkoutCategory | null;
+  overridePaceZone?: PaceZone | null;
   bandDiscipline?: DisciplineId;
   onUpdateFields: (patch: Partial<StructuredCellFields>) => void;
   onRelink?: () => void;
   onChangeOverrideCategory?: (nextCategory: WorkoutCategory | null) => void;
+  onChangeOverridePaceZone?: (nextPaceZone: PaceZone) => void;
+}
+
+const CELL_PACE_ZONE_OPTIONS: { value: PaceZone; label: string }[] = [
+  { value: 'Easy', label: 'Easy Pace' },
+  { value: 'Marathon', label: 'Marathon Pace' },
+  { value: 'Half_Marathon', label: 'Half Marathon' },
+  { value: 'Tempo_Low', label: 'Tempo Low' },
+  { value: 'Tempo_25', label: '25m Tempo' },
+  { value: 'Tempo_30', label: '30m Tempo' },
+  { value: 'Tempo_45', label: '45m Tempo' },
+  { value: 'Tempo_High', label: 'Tempo High' },
+  { value: '5K_Mile', label: '5K (Mile)' },
+  { value: '5K_1K', label: '5K (1K)' },
+  { value: 'vVO2_Mile', label: 'vVO2 (Mile)' },
+  { value: 'vVO2_1K', label: 'vVO2 (1K)' },
+  { value: '3200m', label: '3200m Pace' },
+  { value: '1600m', label: '1600m Pace' },
+  { value: '800m', label: '800m Pace' },
+];
+
+function shortCategoryDisplayName(cat: WorkoutCategory): string {
+  if (cat === 'Easy / Base Run') return 'Easy Run';
+  if (cat === 'Long Run') return 'Long Run';
+  if (cat === 'Off') return 'Off / Rest';
+  return cat;
 }
 
 function parseOptionalInt(raw: string): number | null {
@@ -75,13 +104,14 @@ export function PlannerCellEditor({
   workoutTypes,
   availableCategories,
   overrideCategory = null,
+  overridePaceZone = null,
   bandDiscipline,
   onUpdateFields,
   onRelink,
   onChangeOverrideCategory,
+  onChangeOverridePaceZone,
 }: PlannerCellEditorProps) {
   const [showHurdlePanel, setShowHurdlePanel] = useState(false);
-  const [showTypeSelect, setShowTypeSelect] = useState(false);
   const [emptyUnitOverride, setEmptyUnitOverride] = useState<VolumeUnit | null>(null);
   const displayGroup = groupLabel ?? group;
   const effectiveCategory = overrideCategory ?? prescription?.workoutCategory ?? category;
@@ -89,65 +119,121 @@ export function PlannerCellEditor({
   const fields = parsePrescriptionToStructured(prescription, effectiveCategory, workoutTypes);
   const availableRaceDistances =
     raceDistances && raceDistances.length > 0 ? raceDistances : RACE_DISTANCES;
-  const isOverridden = Boolean(overrideCategory);
+  const isOverridden = Boolean(overrideCategory && overrideCategory !== category);
 
   useEffect(() => {
     setEmptyUnitOverride(null);
   }, [effectiveCategory]);
 
-  const overrideSelector =
-    availableCategories && availableCategories.length > 1 && onChangeOverrideCategory ? (
-      <div className="flex items-center justify-between gap-1 pt-0.5">
-        {isOverridden || showTypeSelect ? (
-          <select
-            aria-label={`${displayGroup} workout type override`}
-            value={overrideCategory ?? ''}
-            autoFocus={showTypeSelect && !isOverridden}
-            onBlur={() => {
-              if (!isOverridden) setShowTypeSelect(false);
-            }}
-            onChange={(e) => {
-              const val = e.target.value;
-              onChangeOverrideCategory(val ? (val as WorkoutCategory) : null);
-              if (!val) setShowTypeSelect(false);
-            }}
-            className={`max-w-full px-1.5 py-0.5 rounded border text-[10px] font-semibold truncate ${
-              isOverridden
-                ? 'border-[var(--brand-accent)] bg-[var(--gold-soft)] text-[var(--text-primary)]'
-                : 'border-[var(--border-subtle)] bg-[var(--bg-input)] text-[var(--text-secondary)]'
-            }`}
-            title="Override workout type for this band only"
-          >
-            <option value="">Day: {category}</option>
-            {availableCategories
-              .filter((wt) => wt.label !== category)
-              .map((wt) => (
-                <option key={wt.id} value={wt.label}>
-                  {wt.label}
-                </option>
-              ))}
-          </select>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setShowTypeSelect(true)}
-            aria-label={`Override workout type for ${displayGroup}`}
-            title="Override workout type for this band only"
-            className="text-[10px] font-semibold text-[var(--text-muted)] hover:text-[var(--brand-accent)] px-1 py-0.5 rounded transition"
-          >
-            · Type
-          </button>
+  const canSwitchCategory =
+    Boolean(availableCategories && availableCategories.length > 1 && onChangeOverrideCategory);
+
+  const renderInlineTypeSelect = (
+    variant: 'inline-suffix' | 'header' | 'off-full',
+    fallbackLabel?: string
+  ) => {
+    if (!canSwitchCategory) {
+      if (variant === 'inline-suffix' && fallbackLabel) {
+        return (
+          <span className="text-[11px] font-semibold text-[var(--text-secondary)] select-none whitespace-nowrap">
+            {fallbackLabel}
+          </span>
+        );
+      }
+      return null;
+    }
+
+    const otherCategories = (availableCategories ?? []).filter((wt) => wt.label !== category);
+    const hasCustomOverrideMissing =
+      isOverridden &&
+      overrideCategory &&
+      !otherCategories.some((wt) => wt.label === overrideCategory);
+
+    const variantClass =
+      variant === 'off-full'
+        ? isOverridden
+          ? 'w-full px-2.5 py-2 rounded-lg border border-[var(--brand-accent)] bg-[var(--gold-soft)] text-[11px] font-bold text-[var(--brand-primary)] dark:text-[var(--brand-accent)] text-center cursor-pointer focus:outline-none'
+          : 'w-full px-2.5 py-2 rounded-lg border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 hover:border-[var(--brand-accent)] text-[11px] font-semibold text-[var(--text-muted)] text-center cursor-pointer focus:outline-none'
+        : variant === 'header'
+          ? isOverridden
+            ? 'min-w-0 flex-1 px-1.5 py-0.5 rounded border border-[var(--brand-accent)] bg-[var(--gold-soft)] text-[10px] font-bold text-[var(--brand-primary)] dark:text-[var(--brand-accent)] truncate cursor-pointer focus:outline-none'
+            : 'min-w-0 flex-1 px-1.5 py-0.5 rounded border border-[var(--border-subtle)]/80 bg-[var(--bg-surface)] hover:border-[var(--brand-accent)] text-[10px] font-semibold text-[var(--text-secondary)] truncate cursor-pointer focus:outline-none'
+          : isOverridden
+            ? 'min-w-0 flex-1 px-1.5 py-0.5 rounded border border-[var(--brand-accent)] bg-[var(--gold-soft)] text-[11px] font-bold text-[var(--brand-primary)] dark:text-[var(--brand-accent)] truncate cursor-pointer focus:outline-none'
+            : 'min-w-0 flex-1 px-1.5 py-0.5 rounded border border-[var(--border-subtle)]/70 bg-[var(--bg-card)]/70 hover:border-[var(--brand-accent)] text-[11px] font-semibold text-[var(--text-secondary)] truncate cursor-pointer focus:outline-none';
+
+    return (
+      <select
+        aria-label={`${displayGroup} workout type`}
+        value={isOverridden ? overrideCategory ?? '' : ''}
+        onChange={(e) => {
+          const val = e.target.value;
+          onChangeOverrideCategory?.(val ? (val as WorkoutCategory) : null);
+        }}
+        title={
+          isOverridden
+            ? `Custom workout type for ${displayGroup} (Day is ${category})`
+            : `Switch workout type for ${displayGroup}`
+        }
+        className={variantClass}
+      >
+        <option value="">
+          {isOverridden ? `↩ Match Day (${category})` : shortCategoryDisplayName(category)}
+        </option>
+        {hasCustomOverrideMissing && overrideCategory && (
+          <option value={overrideCategory}>{shortCategoryDisplayName(overrideCategory)}</option>
         )}
-      </div>
-    ) : null;
+        {otherCategories.map((wt) => (
+          <option key={wt.id} value={wt.label}>
+            {shortCategoryDisplayName(wt.label)}
+          </option>
+        ))}
+      </select>
+    );
+  };
+
+  const supportsPaceZoneOverride =
+    isOverridden &&
+    Boolean(onChangeOverridePaceZone) &&
+    effectiveCategory !== 'Off' &&
+    effectiveCategory !== 'Recovery / XT' &&
+    resolvedTemplate !== 'recovery' &&
+    resolvedTemplate !== 'reps_sets' &&
+    resolvedTemplate !== 'freeform' &&
+    resolvedTemplate !== 'off';
+
+  const activePaceZoneValue: PaceZone =
+    overridePaceZone ?? defaultPaceZoneForCategory(effectiveCategory);
+
+  const renderPaceZoneSelect = (compactWidthClass = 'px-1.5 py-0.5 text-[10px]') => {
+    if (!supportsPaceZoneOverride) return null;
+    return (
+      <select
+        aria-label={`${displayGroup} target pace zone`}
+        value={activePaceZoneValue}
+        onChange={(e) => onChangeOverridePaceZone?.(e.target.value as PaceZone)}
+        title={`Target pace zone for ${displayGroup}'s ${effectiveCategory} override`}
+        className={`${compactWidthClass} rounded border border-[var(--brand-accent)]/70 bg-[var(--bg-card)] font-semibold text-[var(--text-primary)] truncate focus:outline-none focus:border-[var(--brand-accent)]`}
+      >
+        {CELL_PACE_ZONE_OPTIONS.map((opt) => (
+          <option key={opt.value} value={opt.value}>
+            {opt.label}
+          </option>
+        ))}
+      </select>
+    );
+  };
 
   if (effectiveCategory === 'Off' || resolvedTemplate === 'off') {
     return (
       <div className="space-y-1">
-        <div className="px-2.5 py-2 rounded-lg border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 text-[11px] font-semibold text-[var(--text-muted)] text-center select-none">
-          Off / Rest
-        </div>
-        {overrideSelector}
+        {canSwitchCategory ? (
+          renderInlineTypeSelect('off-full')
+        ) : (
+          <div className="px-2.5 py-2 rounded-lg border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 text-[11px] font-semibold text-[var(--text-muted)] text-center select-none">
+            Off / Rest
+          </div>
+        )}
       </div>
     );
   }
@@ -178,8 +264,12 @@ export function PlannerCellEditor({
     return (
       <div className="space-y-1">
         <div
-          className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 bg-[var(--bg-input)] focus-within:border-[var(--brand-accent)] ${
-            isEdited ? 'border-[var(--brand-accent)]/70' : 'border-[var(--border-subtle)]'
+          className={`flex items-center gap-1 rounded-lg border px-1.5 py-1.5 bg-[var(--bg-input)] focus-within:border-[var(--brand-accent)] ${
+            isOverridden
+              ? 'border-[var(--brand-accent)] ring-1 ring-[var(--brand-accent)]/30'
+              : isEdited
+                ? 'border-[var(--brand-accent)]/70'
+                : 'border-[var(--border-subtle)]'
           }`}
         >
           <input
@@ -195,7 +285,7 @@ export function PlannerCellEditor({
             }
             placeholder={isMilesUnit ? (isLong ? '14' : '6') : isLong ? '60' : '40'}
             aria-label={`${displayGroup} ${suffix}`}
-            className="w-12 px-1.5 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-subtle)] text-center text-xs font-extrabold tabular-nums focus:outline-none focus:border-[var(--brand-accent)]"
+            className="w-11 shrink-0 px-1 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-subtle)] text-center text-xs font-extrabold tabular-nums focus:outline-none focus:border-[var(--brand-accent)]"
           />
           {allowMilesOnEasyLong && (
             <button
@@ -218,19 +308,21 @@ export function PlannerCellEditor({
               }}
               title="Toggle minutes / miles"
               aria-label={`Toggle ${displayGroup} volume unit`}
-              className="px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[10px] font-bold text-[var(--text-primary)]"
+              className="shrink-0 px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[10px] font-bold text-[var(--text-primary)]"
             >
               {isMilesUnit ? 'mi' : 'min'}
             </button>
           )}
-          <span className="text-[11px] font-semibold text-[var(--text-secondary)] select-none whitespace-nowrap">
-            {allowMilesOnEasyLong ? baseName : suffix}
-          </span>
+          {renderInlineTypeSelect('inline-suffix', allowMilesOnEasyLong ? baseName : suffix)}
         </div>
 
         <div className="flex items-center justify-between gap-1 min-h-[16px]">
-          <div className="min-w-0 flex-1">{overrideSelector}</div>
-          {isLinked && !overrideCategory && (
+          {supportsPaceZoneOverride ? (
+            <div className="min-w-0 flex-1">{renderPaceZoneSelect('w-full px-1.5 py-0.5 text-[10px]')}</div>
+          ) : (
+            <div />
+          )}
+          {isLinked && !isOverridden && (
             <span
               title={`Auto-synced from ${leaderLabel}`}
               className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-[var(--blue-soft)] text-[var(--blue)]"
@@ -246,7 +338,7 @@ export function PlannerCellEditor({
               )
             </span>
           )}
-          {isEdited && onRelink && !overrideCategory && (
+          {isEdited && onRelink && !isOverridden && (
             <button
               type="button"
               onClick={onRelink}
@@ -270,7 +362,12 @@ export function PlannerCellEditor({
   // Dedicated Hurdle Rhythm / Technique Prescription Editor
   if (isHurdleCategory(effectiveCategory) && resolvedTemplate !== 'reps_sets') {
     return (
-      <div className="space-y-1">
+      <div
+        className={`space-y-1 ${
+          isOverridden ? 'rounded-lg p-1 ring-1 ring-[var(--brand-accent)]/50 bg-[var(--gold-soft)]/20' : ''
+        }`}
+      >
+        {canSwitchCategory && <div className="flex items-center gap-1">{renderInlineTypeSelect('header')}</div>}
         <div className="grid grid-cols-3 gap-1">
           <label className="flex flex-col text-[9px] font-bold uppercase text-[var(--text-muted)]">
             <span className="px-0.5">Reps</span>
@@ -359,7 +456,6 @@ export function PlannerCellEditor({
           aria-label={`${displayGroup} hurdle notes`}
           className="w-full px-2 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[11px] text-[var(--text-secondary)] focus:outline-none focus:border-[var(--brand-accent)]"
         />
-        {overrideSelector}
       </div>
     );
   }
@@ -367,7 +463,12 @@ export function PlannerCellEditor({
   // Freeform / Drill Notes template (Plyos / Lift, custom freeform workouts)
   if (resolvedTemplate === 'freeform') {
     return (
-      <div className="space-y-1">
+      <div
+        className={`space-y-1 ${
+          isOverridden ? 'rounded-lg p-1 ring-1 ring-[var(--brand-accent)]/50 bg-[var(--gold-soft)]/20' : ''
+        }`}
+      >
+        {canSwitchCategory && <div className="flex items-center gap-1">{renderInlineTypeSelect('header')}</div>}
         <input
           type="text"
           value={fields.mainWorkout ?? ''}
@@ -392,16 +493,21 @@ export function PlannerCellEditor({
           aria-label={`${displayGroup} ${effectiveCategory} notes`}
           className="w-full px-2 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[11px] text-[var(--text-secondary)] focus:outline-none focus:border-[var(--brand-accent)]"
         />
-        {overrideSelector}
       </div>
     );
   }
 
-  // Premeet: pure numeric minutes box + hardcoded "min Premeet"
+  // Premeet: numeric minutes box + "min" + inline Premeet/type dropdown
   if (effectiveCategory === 'Premeet') {
     return (
       <div className="space-y-1">
-        <div className="flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-2 py-1.5 bg-[var(--bg-input)] focus-within:border-[#C8A951]">
+        <div
+          className={`flex items-center gap-1 rounded-lg border px-1.5 py-1.5 bg-[var(--bg-input)] focus-within:border-[#C8A951] ${
+            isOverridden
+              ? 'border-[var(--brand-accent)] ring-1 ring-[var(--brand-accent)]/30'
+              : 'border-[var(--border-subtle)]'
+          }`}
+        >
           <input
             type="number"
             min={0}
@@ -410,24 +516,32 @@ export function PlannerCellEditor({
             value={fields.minutes ?? ''}
             onChange={(e) => onUpdateFields({ minutes: parseOptionalInt(e.target.value) })}
             placeholder="25"
-            aria-label={`${group} premeet minutes`}
-            className="w-12 px-1 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-subtle)] text-center text-xs font-extrabold tabular-nums focus:outline-none focus:border-[#C8A951]"
+            aria-label={`${displayGroup} premeet minutes`}
+            className="w-11 shrink-0 px-1 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-subtle)] text-center text-xs font-extrabold tabular-nums focus:outline-none focus:border-[#C8A951]"
           />
-          <span className="text-[11px] font-semibold text-[var(--text-secondary)] select-none whitespace-nowrap">
-            min Premeet
+          <span className="shrink-0 text-[10px] font-semibold text-[var(--text-muted)] select-none">
+            min
           </span>
+          {renderInlineTypeSelect('inline-suffix', 'Premeet')}
         </div>
-        {overrideSelector}
+        {supportsPaceZoneOverride && (
+          <div>{renderPaceZoneSelect('w-full px-1.5 py-0.5 text-[10px]')}</div>
+        )}
       </div>
     );
   }
 
-  // Recovery / XT: minutes box + "min" + preset activity dropdown
+  // Recovery / XT: inline type header + minutes box + "min" + preset activity dropdown
   if (effectiveCategory === 'Recovery / XT' || resolvedTemplate === 'recovery') {
     const activity = fields.mainWorkout || 'Recovery Run';
     const isPreset = (RECOVERY_ACTIVITIES as readonly string[]).includes(activity);
     return (
-      <div className="space-y-1">
+      <div
+        className={`space-y-1 ${
+          isOverridden ? 'rounded-lg p-1 ring-1 ring-[var(--brand-accent)]/50 bg-[var(--gold-soft)]/20' : ''
+        }`}
+      >
+        {canSwitchCategory && <div className="flex items-center gap-1">{renderInlineTypeSelect('header')}</div>}
         <div className="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] p-1.5 bg-[var(--bg-input)] focus-within:border-[#C8A951]">
           <input
             type="number"
@@ -437,14 +551,16 @@ export function PlannerCellEditor({
             value={fields.minutes ?? ''}
             onChange={(e) => onUpdateFields({ minutes: parseOptionalInt(e.target.value) })}
             placeholder="30"
-            aria-label={`${group} recovery minutes`}
-            className="w-11 px-1 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-subtle)] text-center text-xs font-extrabold tabular-nums focus:outline-none focus:border-[#C8A951]"
+            aria-label={`${displayGroup} recovery minutes`}
+            className="w-11 shrink-0 px-1 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-subtle)] text-center text-xs font-extrabold tabular-nums focus:outline-none focus:border-[#C8A951]"
           />
-          <span className="text-[10px] font-semibold text-[var(--text-muted)] select-none">min</span>
+          <span className="shrink-0 text-[10px] font-semibold text-[var(--text-muted)] select-none">
+            min
+          </span>
           <select
             value={isPreset ? activity : 'Recovery Run'}
             onChange={(e) => onUpdateFields({ mainWorkout: e.target.value })}
-            aria-label={`${group} recovery activity`}
+            aria-label={`${displayGroup} recovery activity`}
             className="flex-1 min-w-0 px-1.5 py-1 rounded bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] font-semibold focus:outline-none focus:border-[#C8A951]"
           >
             {RECOVERY_ACTIVITIES.map((act) => (
@@ -454,7 +570,6 @@ export function PlannerCellEditor({
             ))}
           </select>
         </div>
-        {overrideSelector}
       </div>
     );
   }
@@ -472,7 +587,7 @@ export function PlannerCellEditor({
             value={fields.warmupMin ?? ''}
             onChange={(e) => onUpdateFields({ warmupMin: parseOptionalInt(e.target.value) })}
             placeholder="10"
-            aria-label={`${group} warmup minutes`}
+            aria-label={`${displayGroup} warmup minutes`}
             className="w-9 px-1 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-subtle)] text-center text-[11px] font-bold text-[var(--text-primary)] tabular-nums focus:outline-none focus:border-[#C8A951]"
           />
           <span>m</span>
@@ -489,7 +604,7 @@ export function PlannerCellEditor({
             value={fields.cooldownMin ?? ''}
             onChange={(e) => onUpdateFields({ cooldownMin: parseOptionalInt(e.target.value) })}
             placeholder="10"
-            aria-label={`${group} cooldown minutes`}
+            aria-label={`${displayGroup} cooldown minutes`}
             className="w-9 px-1 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-subtle)] text-center text-[11px] font-bold text-[var(--text-primary)] tabular-nums focus:outline-none focus:border-[#C8A951]"
           />
           <span>m</span>
@@ -498,12 +613,22 @@ export function PlannerCellEditor({
     </div>
   );
 
-  // Fartlek: WU + CD + Reps × On [num][m|s] / Rec [num][m|s]
+  // Fartlek: inline header + WU/CD + Reps × On / Rec
   if (effectiveCategory === 'Fartlek') {
     const workUnit: DurationUnit = fields.workUnit === 'sec' ? 'sec' : 'min';
     const recUnit: DurationUnit = fields.recoveryUnit === 'sec' ? 'sec' : 'min';
     return (
-      <div className="space-y-1">
+      <div
+        className={`space-y-1 ${
+          isOverridden ? 'rounded-lg p-1 ring-1 ring-[var(--brand-accent)]/50 bg-[var(--gold-soft)]/20' : ''
+        }`}
+      >
+        {(canSwitchCategory || supportsPaceZoneOverride) && (
+          <div className="flex items-center gap-1">
+            {renderInlineTypeSelect('header')}
+            {renderPaceZoneSelect('max-w-[96px] px-1 py-0.5 text-[10px]')}
+          </div>
+        )}
         {wuCdRow}
         <div className="grid grid-cols-3 gap-1">
           <label className="flex flex-col text-[9px] font-bold uppercase text-[var(--text-muted)]">
@@ -515,7 +640,7 @@ export function PlannerCellEditor({
               value={fields.reps ?? ''}
               onChange={(e) => onUpdateFields({ reps: parseOptionalInt(e.target.value) })}
               placeholder="8"
-              aria-label={`${group} fartlek reps`}
+              aria-label={`${displayGroup} fartlek reps`}
               className="w-full px-1 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] text-center text-xs font-bold text-[var(--text-primary)] tabular-nums focus:outline-none focus:border-[#C8A951]"
             />
           </label>
@@ -531,7 +656,7 @@ export function PlannerCellEditor({
                 value={fields.workAmount ?? ''}
                 onChange={(e) => onUpdateFields({ workAmount: parseOptionalNum(e.target.value) })}
                 placeholder="2"
-                aria-label={`${group} fartlek on amount`}
+                aria-label={`${displayGroup} fartlek on amount`}
                 className="w-full min-w-0 px-1 py-1 bg-transparent text-center text-xs font-bold text-[var(--text-primary)] tabular-nums focus:outline-none"
               />
               <button
@@ -560,7 +685,7 @@ export function PlannerCellEditor({
                   onUpdateFields({ recoveryAmount: parseOptionalNum(e.target.value) })
                 }
                 placeholder="1"
-                aria-label={`${group} fartlek recovery amount`}
+                aria-label={`${displayGroup} fartlek recovery amount`}
                 className="w-full min-w-0 px-1 py-1 bg-transparent text-center text-xs font-semibold text-[var(--text-primary)] tabular-nums focus:outline-none"
               />
               <button
@@ -576,12 +701,11 @@ export function PlannerCellEditor({
             </div>
           </label>
         </div>
-        {overrideSelector}
       </div>
     );
   }
 
-  // Intervals: WU + CD + Reps × Dist [num][m|mi] / Rec [num][m|s|jog-m]
+  // Intervals: inline header + WU/CD + Reps × Dist / Rec
   if (effectiveCategory === 'Intervals') {
     const distUnit: DistanceUnit = fields.workUnit === 'mi' ? 'mi' : 'm';
     const recUnit: RecoveryUnit =
@@ -595,7 +719,17 @@ export function PlannerCellEditor({
     };
 
     return (
-      <div className="space-y-1">
+      <div
+        className={`space-y-1 ${
+          isOverridden ? 'rounded-lg p-1 ring-1 ring-[var(--brand-accent)]/50 bg-[var(--gold-soft)]/20' : ''
+        }`}
+      >
+        {(canSwitchCategory || supportsPaceZoneOverride) && (
+          <div className="flex items-center gap-1">
+            {renderInlineTypeSelect('header')}
+            {renderPaceZoneSelect('max-w-[96px] px-1 py-0.5 text-[10px]')}
+          </div>
+        )}
         {wuCdRow}
         <div className="grid grid-cols-3 gap-1">
           <label className="flex flex-col text-[9px] font-bold uppercase text-[var(--text-muted)]">
@@ -607,7 +741,7 @@ export function PlannerCellEditor({
               value={fields.reps ?? ''}
               onChange={(e) => onUpdateFields({ reps: parseOptionalInt(e.target.value) })}
               placeholder="5"
-              aria-label={`${group} interval reps`}
+              aria-label={`${displayGroup} interval reps`}
               className="w-full px-1 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] text-center text-xs font-bold text-[var(--text-primary)] tabular-nums focus:outline-none focus:border-[#C8A951]"
             />
           </label>
@@ -623,7 +757,7 @@ export function PlannerCellEditor({
                 value={fields.workAmount ?? ''}
                 onChange={(e) => onUpdateFields({ workAmount: parseOptionalNum(e.target.value) })}
                 placeholder={distUnit === 'mi' ? '1' : '1000'}
-                aria-label={`${group} interval distance`}
+                aria-label={`${displayGroup} interval distance`}
                 className="w-full min-w-0 px-1 py-1 bg-transparent text-center text-xs font-bold text-[var(--text-primary)] tabular-nums focus:outline-none"
               />
               <button
@@ -652,7 +786,7 @@ export function PlannerCellEditor({
                   onUpdateFields({ recoveryAmount: parseOptionalNum(e.target.value) })
                 }
                 placeholder="2"
-                aria-label={`${group} interval recovery`}
+                aria-label={`${displayGroup} interval recovery`}
                 className="w-full min-w-0 px-1 py-1 bg-transparent text-center text-xs font-semibold text-[var(--text-primary)] tabular-nums focus:outline-none"
               />
               <button
@@ -666,7 +800,6 @@ export function PlannerCellEditor({
             </div>
           </label>
         </div>
-        {overrideSelector}
       </div>
     );
   }
@@ -705,7 +838,12 @@ export function PlannerCellEditor({
       (bandDiscipline === 'hurdles' && isHurdleCategory(effectiveCategory));
 
     return (
-      <div className="space-y-1">
+      <div
+        className={`space-y-1 ${
+          isOverridden ? 'rounded-lg p-1 ring-1 ring-[var(--brand-accent)]/50 bg-[var(--gold-soft)]/20' : ''
+        }`}
+      >
+        {canSwitchCategory && <div className="flex items-center gap-1">{renderInlineTypeSelect('header')}</div>}
         <div className="grid grid-cols-3 gap-1">
           <label className="flex flex-col text-[9px] font-bold uppercase text-[var(--text-muted)]">
             <span className="px-0.5">Sets</span>
@@ -878,9 +1016,8 @@ export function PlannerCellEditor({
           </div>
         )}
 
-        <div className="flex items-center justify-between gap-1">
-          <div className="min-w-0 flex-1">{overrideSelector}</div>
-          {!showHurdles && (
+        {!showHurdles && (
+          <div className="flex justify-end">
             <button
               type="button"
               onClick={() => setShowHurdlePanel(true)}
@@ -888,18 +1025,28 @@ export function PlannerCellEditor({
             >
               + Hurdles
             </button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
     );
   }
 
-  // Race / Meet: WU + CD + preset distance dropdown
+  // Race / Meet: inline header + WU/CD + preset distance dropdown
   if (effectiveCategory === 'Race / Meet' || resolvedTemplate === 'race') {
     const raceDist = fields.mainWorkout || availableRaceDistances[0] || '5K';
     const isPreset = (availableRaceDistances as readonly string[]).includes(raceDist);
     return (
-      <div className="space-y-1">
+      <div
+        className={`space-y-1 ${
+          isOverridden ? 'rounded-lg p-1 ring-1 ring-[var(--brand-accent)]/50 bg-[var(--gold-soft)]/20' : ''
+        }`}
+      >
+        {(canSwitchCategory || supportsPaceZoneOverride) && (
+          <div className="flex items-center gap-1">
+            {renderInlineTypeSelect('header')}
+            {renderPaceZoneSelect('max-w-[96px] px-1 py-0.5 text-[10px]')}
+          </div>
+        )}
         {wuCdRow}
         <select
           value={isPreset ? raceDist : availableRaceDistances[0] ?? '5K'}
@@ -913,18 +1060,23 @@ export function PlannerCellEditor({
             </option>
           ))}
         </select>
-        {overrideSelector}
       </div>
     );
   }
 
-  // PPM: WU + CD + numeric box + [mi | min] unit toggle + hardcoded PPM
+  // PPM: WU + CD + numeric box + [mi | min] unit toggle + inline type dropdown
   if (effectiveCategory === 'PPM') {
     const unit: 'min' | 'mi' = fields.mainUnit === 'min' ? 'min' : 'mi';
     return (
       <div className="space-y-1">
         {wuCdRow}
-        <div className="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2 py-1 bg-[var(--bg-input)] focus-within:border-[#C8A951]">
+        <div
+          className={`flex items-center gap-1 rounded-lg border px-1.5 py-1 bg-[var(--bg-input)] focus-within:border-[#C8A951] ${
+            isOverridden
+              ? 'border-[var(--brand-accent)] ring-1 ring-[var(--brand-accent)]/30'
+              : 'border-[var(--border-subtle)]'
+          }`}
+        >
           <input
             type="number"
             min={0}
@@ -933,22 +1085,22 @@ export function PlannerCellEditor({
             value={fields.mainValue ?? ''}
             onChange={(e) => onUpdateFields({ mainValue: parseOptionalNum(e.target.value) })}
             placeholder={unit === 'mi' ? '3' : '20'}
-            aria-label={`${group} PPM volume`}
-            className="w-12 px-1 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-subtle)] text-center text-xs font-extrabold tabular-nums focus:outline-none focus:border-[#C8A951]"
+            aria-label={`${displayGroup} PPM volume`}
+            className="w-11 shrink-0 px-1 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-subtle)] text-center text-xs font-extrabold tabular-nums focus:outline-none focus:border-[#C8A951]"
           />
           <button
             type="button"
             onClick={() => onUpdateFields({ mainUnit: unit === 'mi' ? 'min' : 'mi' })}
             title="Toggle miles / minutes"
-            className="px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[10px] font-bold text-[var(--text-primary)]"
+            className="shrink-0 px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[10px] font-bold text-[var(--text-primary)]"
           >
             {unit}
           </button>
-          <span className="text-[11px] font-semibold text-[var(--text-secondary)] select-none">
-            PPM
-          </span>
+          {renderInlineTypeSelect('inline-suffix', 'PPM')}
         </div>
-        {overrideSelector}
+        {supportsPaceZoneOverride && (
+          <div>{renderPaceZoneSelect('w-full px-1.5 py-0.5 text-[10px]')}</div>
+        )}
       </div>
     );
   }
@@ -964,7 +1116,13 @@ export function PlannerCellEditor({
   return (
     <div className="space-y-1">
       {wuCdRow}
-      <div className="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2 py-1 bg-[var(--bg-input)] focus-within:border-[#C8A951]">
+      <div
+        className={`flex items-center gap-1 rounded-lg border px-1.5 py-1 bg-[var(--bg-input)] focus-within:border-[#C8A951] ${
+          isOverridden
+            ? 'border-[var(--brand-accent)] ring-1 ring-[var(--brand-accent)]/30'
+            : 'border-[var(--border-subtle)]'
+        }`}
+      >
         <input
           type="number"
           min={0}
@@ -982,7 +1140,7 @@ export function PlannerCellEditor({
           }
           placeholder={unit === 'mi' ? '4' : effectiveCategory === 'Tempo' ? '20' : '25'}
           aria-label={`${displayGroup} ${unit} ${suffixLabel}`}
-          className="w-12 px-1 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-subtle)] text-center text-xs font-extrabold tabular-nums focus:outline-none focus:border-[#C8A951]"
+          className="w-11 shrink-0 px-1 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-subtle)] text-center text-xs font-extrabold tabular-nums focus:outline-none focus:border-[#C8A951]"
         />
         <button
           type="button"
@@ -1000,15 +1158,15 @@ export function PlannerCellEditor({
           }}
           title="Toggle miles / minutes"
           aria-label={`Toggle ${displayGroup} ${effectiveCategory} unit`}
-          className="px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[10px] font-bold text-[var(--text-primary)]"
+          className="shrink-0 px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[10px] font-bold text-[var(--text-primary)]"
         >
           {unit}
         </button>
-        <span className="text-[11px] font-semibold text-[var(--text-secondary)] select-none whitespace-nowrap">
-          {suffixLabel}
-        </span>
+        {renderInlineTypeSelect('inline-suffix', suffixLabel)}
       </div>
-      {overrideSelector}
+      {supportsPaceZoneOverride && (
+        <div>{renderPaceZoneSelect('w-full px-1.5 py-0.5 text-[10px]')}</div>
+      )}
     </div>
   );
 }

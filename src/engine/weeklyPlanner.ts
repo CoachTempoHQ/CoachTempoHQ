@@ -3,6 +3,7 @@ import type {
   Athlete,
   DisciplineId,
   GroupPrescription,
+  PaceZone,
   PlanTemplate,
   PlanTemplateDay,
   RaceResult,
@@ -42,7 +43,7 @@ import {
   resolveWorkoutTemplate,
 } from '../lib/disciplines';
 import { estimatePrescribedSprintMeters } from './sprintPaces';
-import { getVdotEntry, resolveAthleteVdot } from './vdot';
+import { defaultPaceZoneForCategory, getVdotEntry, resolveAthleteVdot } from './vdot';
 
 export interface WeeklyDraftDay {
   date: string; // YYYY-MM-DD
@@ -164,6 +165,7 @@ function clonePrescriptions(
         ...(v.workoutCategory
           ? { workoutCategory: normalizeWorkoutCategory(v.workoutCategory) }
           : {}),
+        ...(v.primaryPaceZone ? { primaryPaceZone: v.primaryPaceZone } : {}),
         ...(v.intensityPct != null ? { intensityPct: v.intensityPct } : {}),
         ...(v.structured ? { structured: { ...v.structured } } : {}),
       };
@@ -478,12 +480,21 @@ export function updateStructuredCellInDraft(
   const leader = groupIds[0] ?? 'Blue';
   const existingCell = day.workout.groupPrescriptions[group];
   const overrideCat = existingCell?.workoutCategory;
+  const preservedPaceZone = existingCell?.primaryPaceZone;
   const cat = overrideCat ?? day.workout.workoutCategory;
   const nextRx = clonePrescriptions(day.workout.groupPrescriptions);
   const currentFields = parsePrescriptionToStructured(nextRx[group], cat, workoutTypes);
   const mergedFields: StructuredCellFields = { ...currentFields, ...patch };
   const formatted = formatStructuredToPrescription(mergedFields, cat, workoutTypes);
-  nextRx[group] = overrideCat ? { ...formatted, workoutCategory: overrideCat } : formatted;
+  nextRx[group] = overrideCat
+    ? {
+        ...formatted,
+        workoutCategory: overrideCat,
+        ...(preservedPaceZone ? { primaryPaceZone: preservedPaceZone } : {}),
+      }
+    : preservedPaceZone
+      ? { ...formatted, primaryPaceZone: preservedPaceZone }
+      : formatted;
 
   const nextLinked = { ...day.linkedGroups };
   let nextPaceZone = day.workout.primaryPaceZone;
@@ -563,19 +574,80 @@ export function setGroupCategoryOverrideInDraft(
   day: WeeklyDraftDay,
   group: AnyTrainingGroup,
   overrideCategory: WorkoutCategory | null,
-  _bands: BandOrderInput = TRAINING_GROUPS,
+  bands: BandOrderInput = TRAINING_GROUPS,
   workoutTypes?: TenantWorkoutType[]
 ): WeeklyDraftDay {
+  const groupIds = extractBandIds(bands);
+  const leader = groupIds[0] ?? 'Blue';
   const nextRx = clonePrescriptions(day.workout.groupPrescriptions);
   const nextLinked = { ...day.linkedGroups };
-  const targetCat = overrideCategory ?? day.workout.workoutCategory;
   const existing = nextRx[group];
-  const parsed = parsePrescriptionToStructured(existing, targetCat, workoutTypes);
 
+  // Clearing override back to day category
+  if (!overrideCategory || overrideCategory === day.workout.workoutCategory) {
+    const dayCat = day.workout.workoutCategory;
+    if (existing) {
+      const cleaned = formatStructuredToPrescription(
+        parsePrescriptionToStructured(existing, dayCat, workoutTypes),
+        dayCat,
+        workoutTypes
+      );
+      const { workoutCategory: _wc, primaryPaceZone: _pz, ...rest } = {
+        ...existing,
+        ...cleaned,
+      };
+      nextRx[group] = rest;
+    }
+
+    const baseDay: WeeklyDraftDay = {
+      ...day,
+      workout: {
+        ...day.workout,
+        groupPrescriptions: nextRx,
+      },
+      linkedGroups: nextLinked,
+    };
+
+    const bandEntry = bands.find((b) => (typeof b === 'string' ? b : b.id) === group);
+    const canCascade =
+      group !== leader &&
+      group !== 'Varsity' &&
+      group !== 'JV' &&
+      group !== 'Alt' &&
+      (!bandEntry || typeof bandEntry === 'string' || doesBandAutoCascade(bandEntry)) &&
+      isAutoLevelCategory(dayCat);
+
+    if (canCascade) {
+      return relinkSingleGroup(baseDay, group as TrainingGroup, bands, workoutTypes);
+    }
+    return baseDay;
+  }
+
+  const targetCat = normalizeWorkoutCategory(overrideCategory);
+  const parsed = parsePrescriptionToStructured(existing, targetCat, workoutTypes);
   const template = resolveWorkoutTemplate(targetCat, workoutTypes);
   const matchedWt = workoutTypes?.find(
     (wt) => wt.label.trim().toLowerCase() === targetCat.trim().toLowerCase()
   );
+
+  // Smart pre-fill when overriding any non-Recovery cell to Recovery / XT:
+  // carry over existing minutes (converting miles ~8 min/mi if needed) and default to Cross-Train.
+  if (targetCat === 'Recovery / XT' || template === 'recovery') {
+    if (parsed.minutes == null) {
+      if (existing?.structured?.minutes != null && existing.structured.minutes > 0) {
+        parsed.minutes = Math.round(existing.structured.minutes);
+      } else if (existing?.structured?.miles != null && existing.structured.miles > 0) {
+        parsed.minutes = Math.round(existing.structured.miles * 8);
+      } else {
+        const minMatch = existing?.title?.match(/(\d+(?:\.\d+)?)\s*(?:min|minutes|m\b)/i);
+        if (minMatch) parsed.minutes = Math.round(Number(minMatch[1]));
+      }
+    }
+    if (existing?.workoutCategory !== 'Recovery / XT') {
+      parsed.mainWorkout = 'Cross-Train';
+    }
+  }
+
   if (
     template === 'reps_sets' &&
     parsed.intensityPct == null &&
@@ -583,16 +655,23 @@ export function setGroupCategoryOverrideInDraft(
   ) {
     parsed.intensityPct = matchedWt.defaultIntensityPct;
   }
-  const formatted = formatStructuredToPrescription(parsed, targetCat, workoutTypes);
 
-  if (overrideCategory && overrideCategory !== day.workout.workoutCategory) {
-    nextRx[group] = { ...formatted, workoutCategory: overrideCategory };
-    if (group !== 'Varsity' && group !== 'JV' && group !== 'Alt') {
-      nextLinked[group] = false;
-    }
-  } else {
-    const { workoutCategory: _cleared, ...rest } = formatted;
-    nextRx[group] = rest;
+  const formatted = formatStructuredToPrescription(parsed, targetCat, workoutTypes);
+  const defaultZone: PaceZone | undefined =
+    template === 'off' ||
+    template === 'recovery' ||
+    template === 'reps_sets' ||
+    template === 'freeform'
+      ? undefined
+      : matchedWt?.defaultPaceZone ?? defaultPaceZoneForCategory(targetCat);
+
+  nextRx[group] = {
+    ...formatted,
+    workoutCategory: targetCat,
+    ...(defaultZone ? { primaryPaceZone: defaultZone } : {}),
+  };
+  if (group !== 'Varsity' && group !== 'JV' && group !== 'Alt') {
+    nextLinked[group] = false;
   }
 
   return {
@@ -602,6 +681,26 @@ export function setGroupCategoryOverrideInDraft(
       groupPrescriptions: nextRx,
     },
     linkedGroups: nextLinked,
+  };
+}
+
+export function setGroupPaceZoneOverrideInDraft(
+  day: WeeklyDraftDay,
+  group: AnyTrainingGroup,
+  paceZone: PaceZone
+): WeeklyDraftDay {
+  const nextRx = clonePrescriptions(day.workout.groupPrescriptions);
+  const cur = nextRx[group] ?? { title: '', details: '' };
+  nextRx[group] = {
+    ...cur,
+    primaryPaceZone: paceZone,
+  };
+  return {
+    ...day,
+    workout: {
+      ...day.workout,
+      groupPrescriptions: nextRx,
+    },
   };
 }
 
@@ -1250,12 +1349,12 @@ export function computeWeeklyGroupTotals(
     const isPost = grp === 'Varsity' || grp === 'JV' || grp === 'Alt';
 
     for (const w of list) {
-      if (w.workoutCategory === 'Off') continue;
       const rx = resolveGroupPrescription(w, grp, isPost, bands);
-      const { minutes, miles } = estimatePrescribedMinutesAndMiles(rx, vdotEntry);
+      const effCat = rx.workoutCategory ?? w.workoutCategory;
+      if (effCat === 'Off') continue;
+      const { minutes, miles } = estimatePrescribedMinutesAndMiles(rx, vdotEntry, effCat);
       if (minutes != null) totalMinutes += minutes;
       if (miles != null) estMiles += miles;
-      const effCat = rx.workoutCategory ?? w.workoutCategory;
       const sprintVol = estimatePrescribedSprintMeters(rx, effCat);
       totalMeters += sprintVol.totalMeters;
       highIntensityMeters += sprintVol.highIntensityMeters;

@@ -94,7 +94,7 @@ export function computeWeekSummaryStats(params: {
       if (KEY_SESSION_CATEGORIES.has(effectiveCategory)) {
         keySessions++;
       }
-      const est = estimatePrescribedMinutesAndMiles(rx, vdotEntry);
+      const est = estimatePrescribedMinutesAndMiles(rx, vdotEntry, effectiveCategory);
       plannedMiles += est.miles ?? 0;
       plannedMinutes += est.minutes ?? 0;
     }

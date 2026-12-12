@@ -219,4 +219,36 @@ describe('Watch export engine (canonical RunWorkoutNode, .FIT & Intervals.icu)',
       expect(nodes[1].steps[0].label).toContain('5:35-5:45/mi');
     }
   });
+
+  it('respects per-group category and pace zone overrides for watch export (Off/XT empty, Tempo pace targets)', () => {
+    const vdot52 = getVdotEntry(52, VDOT_TABLE);
+    const mixedFriday: Workout = {
+      ...EASY_STRIDES_WORKOUT,
+      id: 'W-MIXED-FRI',
+      groupPrescriptions: {
+        Blue: {
+          title: 'WU: 10 min • 20 min Tempo • CD: 10 min',
+          details: 'WU: 10 min • 20 min Tempo • CD: 10 min',
+          workoutCategory: 'Tempo',
+          primaryPaceZone: 'Tempo_30',
+          structured: { warmupMin: 10, cooldownMin: 10, mainValue: 20, mainUnit: 'min' },
+        },
+        Orange: {
+          title: '30 min Cross-Train',
+          details: '',
+          workoutCategory: 'Recovery / XT',
+          structured: { minutes: 30, mainWorkout: 'Cross-Train' },
+        },
+      },
+    };
+
+    expect(buildWatchStepsForCathedralWorkout(mixedFriday, 'Orange', vdot52)).toEqual([]);
+    const blueNodes = buildWatchStepsForCathedralWorkout(mixedFriday, 'Blue', vdot52);
+    expect(blueNodes).toHaveLength(3);
+    expect(blueNodes[1].kind).toBe('step');
+    if (blueNodes[1].kind === 'step') {
+      expect(blueNodes[1].target.type).toBe('pace_range');
+      expect(blueNodes[1].target.vdotZone).toBe('Tempo_30');
+    }
+  });
 });
