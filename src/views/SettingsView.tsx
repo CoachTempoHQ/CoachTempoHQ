@@ -185,6 +185,7 @@ interface SettingsViewProps {
     options?: { applySportDefaults?: boolean; syncMilestoneEvents?: boolean }
   ) => void;
   onOpenWhatsNew?: () => void;
+  onOpenCalendarSubscribe?: (initialOnly?: 'all' | 'events') => void;
   onSignOut?: () => void;
   isSignedIn?: boolean;
   userEmail?: string;
@@ -274,6 +275,7 @@ export function SettingsView({
   onSaveSettings,
   onSaveSeason,
   onOpenWhatsNew,
+  onOpenCalendarSubscribe,
   onSignOut,
   isSignedIn = false,
   userEmail = '',
@@ -1755,6 +1757,34 @@ export function SettingsView({
             )}
           </div>
           {myWeatherError && <p className="text-xs text-[var(--rose)]">{myWeatherError}</p>}
+        </section>
+      )}
+
+      {/* Apple & Google Calendar Live Sync */}
+      {onOpenCalendarSubscribe && (
+        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 lg:p-6 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <CalendarPlus className="w-4 h-4 text-[var(--brand-accent)] shrink-0 mt-0.5" />
+              <div>
+                <h3 className="text-sm lg:text-base font-bold">
+                  Apple Calendar &amp; Google Calendar Sync
+                </h3>
+                <p className="text-xs text-[var(--text-muted)]">
+                  Subscribe once to your live training schedule and meets feed (<code className="font-mono">webcal://</code> for Apple
+                  Calendar or one-click Google Calendar sync), or download <code className="font-mono">.ics</code> files.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onOpenCalendarSubscribe('all')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold hover:opacity-95 transition shrink-0"
+            >
+              <CalendarPlus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+              Subscribe to Calendar
+            </button>
+          </div>
         </section>
       )}
 

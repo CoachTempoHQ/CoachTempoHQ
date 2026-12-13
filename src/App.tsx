@@ -204,6 +204,11 @@ const WatchExportModal = lazy(() =>
 const EventModal = lazy(() =>
   import('./components/EventModal').then((m) => ({ default: m.EventModal }))
 );
+const CalendarSubscribeModal = lazy(() =>
+  import('./components/CalendarSubscribeModal').then((m) => ({
+    default: m.CalendarSubscribeModal,
+  }))
+);
 
 type TabId =
   | 'schedule'
@@ -376,6 +381,10 @@ export default function App() {
     open: boolean;
     event: TeamEvent | null;
   }>({ open: false, event: null });
+  const [calendarModalState, setCalendarModalState] = useState<{
+    open: boolean;
+    initialOnly: 'all' | 'events';
+  }>({ open: false, initialOnly: 'all' });
   const [coachNavIntent, setCoachNavIntent] = useState<{
     subtab: CoachSubtab;
     weekNum?: number | null;
@@ -4056,6 +4065,9 @@ export default function App() {
             onOpenWatchExport={(workout, group) =>
               setWatchExportTarget({ workout, group })
             }
+            onOpenCalendarSubscribe={(initialOnly = 'all') =>
+              setCalendarModalState({ open: true, initialOnly })
+            }
           />
         )}
 
@@ -4109,6 +4121,9 @@ export default function App() {
             onSaveRsvp={handleSaveEventRsvp}
             onOpenNewEvent={() => setEventModalState({ open: true, event: null })}
             onEditEvent={(evt) => setEventModalState({ open: true, event: evt })}
+            onOpenCalendarSubscribe={(initialOnly = 'events') =>
+              setCalendarModalState({ open: true, initialOnly })
+            }
           />
         )}
 
@@ -4369,6 +4384,9 @@ export default function App() {
               onSaveSettings={handleSaveTeamSettings}
               onSaveSeason={handleSaveSeason}
               onOpenWhatsNew={() => setShowWhatsNew(true)}
+              onOpenCalendarSubscribe={(initialOnly = 'all') =>
+                setCalendarModalState({ open: true, initialOnly })
+              }
               onSignOut={isCloudSession ? () => void handleSignOut() : undefined}
               isSignedIn={Boolean(isCloudSession && session?.user)}
               userEmail={userProfile?.email ?? ''}
@@ -4627,6 +4645,26 @@ export default function App() {
                 (teamSettings.showFoundryLink !== false || isCoach)
             )}
             onClose={() => setWatchExportTarget(null)}
+          />
+        </Suspense>
+      )}
+      {calendarModalState.open && (
+        <Suspense fallback={null}>
+          <CalendarSubscribeModal
+            open={calendarModalState.open}
+            teamName={teamSettings.teamName}
+            seasonName={activeSeason?.name}
+            coachingMode={teamSettings.coachingMode}
+            trainingBands={teamSettings.trainingBands}
+            athlete={currentAthlete}
+            workouts={isAdultMode ? programWorkouts : seasonWorkouts}
+            events={programEvents}
+            isCoach={isCoach}
+            isParent={isParent}
+            isCloudSession={isCloudSession}
+            initialOnly={calendarModalState.initialOnly}
+            onNotify={showToast}
+            onClose={() => setCalendarModalState((prev) => ({ ...prev, open: false }))}
           />
         </Suspense>
       )}

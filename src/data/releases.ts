@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.36.0',
+    date: '2026-12-13',
+    title: 'Apple Calendar & Google Calendar Live Subscriptions',
+    highlights: [
+      'Added one-tap Apple Calendar (`webcal://`) and Google Calendar live subscriptions (`Subscribe` button on Schedule, Meets & Events, and Settings) backed by private per-user calendar feed tokens.',
+      'Subscribed calendars automatically refresh whenever coaches add or update workouts, practice times, locations, meets, banquets, or itineraries—with an option to subscribe to Practices + Meets or Meets & Events Only.',
+      'Parents can subscribe cleanly to their linked student’s live schedule (including family events), and athletes or coaches can reset their private feed URL or download instant Full-Season / Current-Week `.ics` files anytime.',
+    ],
+  },
+  {
     version: '1.35.0',
     date: '2026-12-13',
     title: 'Discipline Subgroups & Multi-Event Group Management',
