@@ -37,6 +37,7 @@ import {
 } from '../lib/messaging';
 import { getBandDisplayName } from '../lib/groupColors';
 import { DEFAULT_TRAINING_BANDS } from '../lib/teamSettings';
+import { TrainingBandOptions } from '../components/TrainingBandOptions';
 
 interface MessagesViewProps {
   programId: string;
@@ -576,11 +577,7 @@ export function MessagesView({
                 onChange={(e) => setNewGroupId(e.target.value)}
                 className="px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold"
               >
-                {trainingBands.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name} Group
-                  </option>
-                ))}
+                <TrainingBandOptions trainingBands={trainingBands} labelSuffix=" Group" />
               </select>
             )}
 

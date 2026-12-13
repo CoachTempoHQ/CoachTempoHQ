@@ -9,7 +9,11 @@ import {
   getAthleteDisciplines,
   getCoachDisciplines,
   getDefaultEventsForDisciplines,
+  getDefaultSubgroupsForDiscipline,
   getDefaultWorkoutTypesForDisciplines,
+  getDisciplineLeaderBandId,
+  getSubgroupsForDiscipline,
+  groupBandsByDiscipline,
   mergeScopedWorkoutSave,
   needsSprintHurdleDefaults,
   resolveDisciplineDayDetails,
@@ -349,5 +353,44 @@ describe('multi-discipline & coach scoping helpers', () => {
         ...patch,
       })
     ).toBe(false);
+  });
+
+  it('groups subgroups by discipline and resolves per-discipline leaders', () => {
+    const distanceDefaults = getDefaultSubgroupsForDiscipline('distance');
+    expect(distanceDefaults.map((b) => b.id)).toEqual(['Blue', 'Red', 'Gold', 'Green', 'Orange']);
+    expect(distanceDefaults.every((b) => b.discipline === 'distance' && b.autoCascade === true)).toBe(
+      true
+    );
+    expect(getDefaultSubgroupsForDiscipline('sprints').map((b) => b.id)).toEqual([
+      'ShortSprints',
+      'LongSprints',
+    ]);
+    expect(getDefaultSubgroupsForDiscipline('hurdles').map((b) => b.id)).toEqual(['Hurdles']);
+    expect(getDefaultSubgroupsForDiscipline('mid_distance').map((b) => b.id)).toEqual([
+      'MidDistance',
+    ]);
+
+    const mixed: TrainingBand[] = [
+      { id: 'ShortSprints', name: 'Short Sprints', color: '#DC2626', discipline: 'sprints', autoCascade: false },
+      { id: 'LongSprints', name: 'Long Sprints', color: '#F97316', discipline: 'sprints', autoCascade: true },
+      { id: 'Blue', name: 'Blue', color: '#2563EB', discipline: 'distance', autoCascade: true },
+      { id: 'Red', name: 'Red', color: '#DC2626', discipline: 'distance', autoCascade: true },
+    ];
+
+    expect(getSubgroupsForDiscipline(mixed, 'distance').map((b) => b.id)).toEqual(['Blue', 'Red']);
+    expect(getSubgroupsForDiscipline(mixed, 'sprints').map((b) => b.id)).toEqual([
+      'ShortSprints',
+      'LongSprints',
+    ]);
+    expect(getDisciplineLeaderBandId(mixed, 'distance')).toBe('Blue');
+    expect(getDisciplineLeaderBandId(mixed, 'sprints')).toBe('LongSprints');
+    expect(getDisciplineLeaderBandId(mixed, 'hurdles')).toBeNull();
+
+    const grouped = groupBandsByDiscipline(mixed, ['distance', 'hurdles']);
+    expect(grouped.map((g) => `${g.discipline.id}:${g.bands.length}:${g.isEnabled}`)).toEqual([
+      'distance:2:true',
+      'sprints:2:false',
+      'hurdles:0:true',
+    ]);
   });
 });

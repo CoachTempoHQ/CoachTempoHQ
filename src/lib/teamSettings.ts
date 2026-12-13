@@ -297,6 +297,7 @@ export function sanitizeTeamSettings(
   };
 
   const seenIds = new Set<string>();
+  const seenCountByDiscipline = new Map<DisciplineId, number>();
   const trainingBands: TrainingBand[] = [];
   if (Array.isArray(raw.trainingBands)) {
     for (const item of raw.trainingBands) {
@@ -313,14 +314,16 @@ export function sanitizeTeamSettings(
       if (seenIds.has(id.toLowerCase())) continue;
       seenIds.add(id.toLowerCase());
       const color = normalizeHexColor(item.color, '#2563EB');
-      const bandIndex = trainingBands.length;
-      const easyCutdownMin = bandIndex > 0 ? parseCutdown(item.easyCutdownMin) : undefined;
-      const longCutdownMin = bandIndex > 0 ? parseCutdown(item.longCutdownMin) : undefined;
       const discipline =
         typeof item.discipline === 'string' &&
         VALID_DISCIPLINE_IDS.has(item.discipline as DisciplineId)
           ? (item.discipline as DisciplineId)
           : undefined;
+      const effectiveDisc: DisciplineId = discipline ?? 'distance';
+      const discIndex = seenCountByDiscipline.get(effectiveDisc) ?? 0;
+      seenCountByDiscipline.set(effectiveDisc, discIndex + 1);
+      const easyCutdownMin = discIndex > 0 ? parseCutdown(item.easyCutdownMin) : undefined;
+      const longCutdownMin = discIndex > 0 ? parseCutdown(item.longCutdownMin) : undefined;
       const autoCascade = typeof item.autoCascade === 'boolean' ? item.autoCascade : undefined;
       trainingBands.push({
         id,

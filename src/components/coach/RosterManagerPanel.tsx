@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { AthletePaceOverridesModal } from './AthletePaceOverridesModal';
 import { RosterImportModal } from './RosterImportModal';
+import { TrainingBandOptions } from '../TrainingBandOptions';
 import type {
   Athlete,
   AthletePaceOverrides,
@@ -76,6 +77,7 @@ import {
   ALL_DISCIPLINES,
   getAthleteDisciplines,
   getBandDiscipline,
+  groupBandsByDiscipline,
 } from '../../lib/disciplines';
 
 interface RosterManagerPanelProps {
@@ -815,11 +817,7 @@ export function RosterManagerPanel({
                   {!hasKnownBand && (
                     <option value={athlete.trainingGroup}>{athlete.trainingGroup}</option>
                   )}
-                  {trainingBands.map((band) => (
-                    <option key={band.id} value={band.id}>
-                      {band.name}
-                    </option>
-                  ))}
+                  <TrainingBandOptions trainingBands={trainingBands} />
                 </select>
                 {showDisciplineTools && (
                   <div className="flex flex-wrap gap-1">
@@ -1112,11 +1110,7 @@ export function RosterManagerPanel({
                         }
                         className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-semibold text-[var(--text-primary)]"
                       >
-                        {trainingBands.map((band) => (
-                          <option key={band.id} value={band.id}>
-                            {band.name}
-                          </option>
-                        ))}
+                        <TrainingBandOptions trainingBands={trainingBands} />
                       </select>
                     </label>
 
@@ -1741,11 +1735,7 @@ export function RosterManagerPanel({
               onChange={(e) => setNewBandId(e.target.value)}
               className="px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs font-semibold"
             >
-              {trainingBands.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
+              <TrainingBandOptions trainingBands={trainingBands} />
             </select>
             {!isAdult ? (
               <input
@@ -1824,24 +1814,45 @@ export function RosterManagerPanel({
               All ({groupCounts.ALL})
             </button>
 
-            {trainingBands.map((band) => {
-              const toggle = getBandToggleProps(
-                band.id,
-                resolvedGroupFilter === band.id,
-                trainingBands
+            {(() => {
+              const discSections = groupBandsByDiscipline(trainingBands).filter(
+                (s) => s.bands.length > 0
               );
-              return (
-                <button
-                  key={band.id}
-                  type="button"
-                  onClick={() => setGroupFilter(band.id)}
-                  style={toggle.style}
-                  className={`shrink-0 px-2.5 py-1 rounded-full text-xs font-bold border transition tabular-nums ${toggle.className}`}
-                >
-                  {band.name} ({groupCounts[band.id] ?? 0})
-                </button>
-              );
-            })}
+              const showDiscDivider = discSections.length > 1;
+              return discSections.map((section, sIdx) => (
+                <Fragment key={section.discipline.id}>
+                  {showDiscDivider && sIdx > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className="h-4 w-px bg-[var(--border-subtle)] shrink-0 mx-0.5"
+                    />
+                  )}
+                  {showDiscDivider && (
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] shrink-0">
+                      {section.discipline.shortLabel}:
+                    </span>
+                  )}
+                  {section.bands.map((band) => {
+                    const toggle = getBandToggleProps(
+                      band.id,
+                      resolvedGroupFilter === band.id,
+                      trainingBands
+                    );
+                    return (
+                      <button
+                        key={band.id}
+                        type="button"
+                        onClick={() => setGroupFilter(band.id)}
+                        style={toggle.style}
+                        className={`shrink-0 px-2.5 py-1 rounded-full text-xs font-bold border transition tabular-nums ${toggle.className}`}
+                      >
+                        {band.name} ({groupCounts[band.id] ?? 0})
+                      </button>
+                    );
+                  })}
+                </Fragment>
+              ));
+            })()}
           </div>
 
           {resolvedGroupFilter === 'ALL' && (

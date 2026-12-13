@@ -494,4 +494,42 @@ describe('weeklyPlanner engine', () => {
     expect(copied[4].workout.groupPrescriptions.Orange?.workoutCategory).toBe('Recovery / XT');
     expect(copied[4].workout.groupPrescriptions.Gold?.primaryPaceZone).toBe('Tempo_Low');
   });
+
+  it('cascades and relinks subgroups independently per discipline without cross-contaminating leaders', () => {
+    const multiBands: TrainingBand[] = [
+      { id: 'ShortSprints', name: 'Short Sprints', color: '#DC2626', discipline: 'sprints', autoCascade: false },
+      { id: 'Blue', name: 'Blue', color: '#2563EB', discipline: 'distance', autoCascade: true },
+      { id: 'Red', name: 'Red', color: '#DC2626', discipline: 'distance', autoCascade: true },
+      { id: 'MidLead', name: 'Mid Lead', color: '#0891B2', discipline: 'mid_distance', autoCascade: true },
+      { id: 'MidB', name: 'Mid B', color: '#06B6D4', discipline: 'mid_distance', autoCascade: true, easyCutdownMin: 4 },
+    ];
+
+    const draft = buildDraftWeek({
+      targetMondayIso: '2027-03-08',
+      targetWeekNum: 4,
+      season: TRACK_SEASON,
+      seasonWorkouts: [],
+      trainingBands: multiBands,
+    });
+
+    // Editing Distance leader (Blue) cascades to Red (-3m), but NOT MidLead/MidB/ShortSprints
+    let mon = updateStructuredCellInDraft(draft[0], 'Blue', { minutes: 45 }, multiBands);
+    expect(mon.workout.groupPrescriptions.Blue?.title).toBe('45 min Easy Run');
+    expect(mon.workout.groupPrescriptions.Red?.title).toBe('42 min Easy Run');
+    expect(mon.workout.groupPrescriptions.MidLead?.title ?? '').not.toBe('45 min Easy Run');
+    expect(mon.workout.groupPrescriptions.ShortSprints?.title ?? '').not.toBe('45 min Easy Run');
+
+    // Editing Mid-Distance leader (MidLead) cascades ONLY to MidB (-4m), leaving Blue/Red intact
+    mon = updateStructuredCellInDraft(mon, 'MidLead', { minutes: 34 }, multiBands);
+    expect(mon.workout.groupPrescriptions.MidLead?.title).toBe('34 min Easy Run');
+    expect(mon.workout.groupPrescriptions.MidB?.title).toBe('30 min Easy Run');
+    expect(mon.workout.groupPrescriptions.Blue?.title).toBe('45 min Easy Run');
+
+    // Override MidB manually, then relinkSingleGroup -> relinks back to MidLead (NOT ShortSprints or Blue)
+    mon = updateStructuredCellInDraft(mon, 'MidB', { minutes: 20 }, multiBands);
+    expect(mon.linkedGroups.MidB).toBe(false);
+    mon = relinkSingleGroup(mon, 'MidB', multiBands);
+    expect(mon.linkedGroups.MidB).toBe(true);
+    expect(mon.workout.groupPrescriptions.MidB?.title).toBe('30 min Easy Run');
+  });
 });
