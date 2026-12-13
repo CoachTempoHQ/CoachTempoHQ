@@ -352,7 +352,7 @@ export function RosterManagerPanel({
 
   const [inviteModal, setInviteModal] = useState<{
     code: string;
-    targetRole: 'athlete' | 'coach' | 'program_owner';
+    targetRole: TeamInviteCode['targetRole'];
     recipientName: string;
     recipientEmail: string;
     isPersonal: boolean;
@@ -1993,9 +1993,11 @@ export function RosterManagerPanel({
                   <span className="text-[var(--text-secondary)] font-semibold">
                     {inviteModal.targetRole === 'coach'
                       ? 'Assistant Coach Invite'
-                      : inviteModal.isPersonal
-                        ? '1-to-1 Personal Invite Link'
-                        : 'Team Invite Link'}
+                      : inviteModal.targetRole === 'parent'
+                        ? 'Parent View-Only Invite'
+                        : inviteModal.isPersonal
+                          ? '1-to-1 Personal Invite Link'
+                          : 'Team Invite Link'}
                   </span>
                 </div>
 

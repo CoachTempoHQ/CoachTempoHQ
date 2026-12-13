@@ -480,6 +480,7 @@ export function sanitizeTeamSettings(
     weatherLat,
     weatherLon,
     showFoundryLink: raw.showFoundryLink !== false,
+    messagingEnabled: Boolean(raw.messagingEnabled),
     practiceLocations: cleanList(raw.practiceLocations, defaultLocs),
     practiceTimes: cleanList(raw.practiceTimes, DEFAULT_PRACTICE_TIMES),
     ...(raw.isSuspended ? { isSuspended: true } : {}),

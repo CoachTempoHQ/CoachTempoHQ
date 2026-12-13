@@ -11,6 +11,7 @@ interface LogViewProps {
   todayIso: string;
   coachingMode?: CoachingMode;
   trainingBands?: TrainingBand[];
+  readOnly?: boolean;
   onLogAdHoc: () => void;
   onEditLog: (log: WorkoutLog) => void;
 }
@@ -21,6 +22,7 @@ export function LogView({
   todayIso,
   coachingMode = 'high_school',
   trainingBands = DEFAULT_TRAINING_BANDS,
+  readOnly = false,
   onLogAdHoc,
   onEditLog,
 }: LogViewProps) {
@@ -128,14 +130,20 @@ export function LogView({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={onLogAdHoc}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold shrink-0"
-        >
-          <Plus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
-          {isAdult ? 'Log Ad-Hoc Run' : showSprintCards ? 'Log Workout / OYO' : 'Log Ad-Hoc / OYO Run'}
-        </button>
+        {!readOnly ? (
+          <button
+            type="button"
+            onClick={onLogAdHoc}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold shrink-0"
+          >
+            <Plus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+            {isAdult ? 'Log Ad-Hoc Run' : showSprintCards ? 'Log Workout / OYO' : 'Log Ad-Hoc / OYO Run'}
+          </button>
+        ) : (
+          <span className="px-2.5 py-1 rounded-full bg-[var(--bg-input)] border border-[var(--border-subtle)] text-xs font-semibold text-[var(--text-secondary)]">
+            Parent View-Only
+          </span>
+        )}
       </div>
 
       {/* Weekly & Rolling Summary */}
@@ -208,14 +216,16 @@ export function LogView({
         <h2 className="text-sm font-bold uppercase tracking-wide text-[var(--text-secondary)]">
           Training Log History
         </h2>
-        <button
-          type="button"
-          onClick={onLogAdHoc}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold"
-        >
-          <Plus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
-          {isAdult ? 'Log Ad-Hoc Run' : showSprintCards ? 'Log Workout / OYO' : 'Log Ad-Hoc / OYO Run'}
-        </button>
+        {!readOnly && (
+          <button
+            type="button"
+            onClick={onLogAdHoc}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold"
+          >
+            <Plus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+            {isAdult ? 'Log Ad-Hoc Run' : showSprintCards ? 'Log Workout / OYO' : 'Log Ad-Hoc / OYO Run'}
+          </button>
+        )}
       </div>
 
       {/* Search & Filter Bar */}
@@ -344,14 +354,16 @@ export function LogView({
                         )}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => onEditLog(log)}
-                          aria-label={`Edit log for ${log.logDate}`}
-                          className="p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)]"
-                        >
-                          <Edit3 className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-                        </button>
+                        {!readOnly && (
+                          <button
+                            type="button"
+                            onClick={() => onEditLog(log)}
+                            aria-label={`Edit log for ${log.logDate}`}
+                            className="p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)]"
+                          >
+                            <Edit3 className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                          </button>
+                        )}
                       </td>
                     </tr>
                   );
@@ -425,14 +437,16 @@ export function LogView({
                     )}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => onEditLog(log)}
-                    aria-label={`Edit log for ${log.logDate}`}
-                    className="p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] shrink-0"
-                  >
-                    <Edit3 className="w-4 h-4 text-[var(--text-secondary)]" />
-                  </button>
+                  {!readOnly && (
+                    <button
+                      type="button"
+                      onClick={() => onEditLog(log)}
+                      aria-label={`Edit log for ${log.logDate}`}
+                      className="p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] shrink-0"
+                    >
+                      <Edit3 className="w-4 h-4 text-[var(--text-secondary)]" />
+                    </button>
+                  )}
                 </div>
               );
             })}

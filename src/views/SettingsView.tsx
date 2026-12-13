@@ -32,12 +32,16 @@ import {
   Sun,
   Trash2,
   Upload,
+  UserPlus,
+  Users,
 } from 'lucide-react';
 import type {
   Athlete,
   DisciplineId,
   MeetEventDefaults,
   MeetType,
+  ParentAthleteLink,
+  ParentInviteSummary,
   ProgramSubscription,
   Routine,
   Season,
@@ -45,6 +49,7 @@ import type {
   TenantWorkoutType,
   ThemeMode,
   TrainingBand,
+  UserRole,
   VolumeUnit,
   WeatherLocationPreference,
   WorkoutInputTemplate,
@@ -114,6 +119,12 @@ import {
   type DesktopSettingsSectionId,
   type SettingsSubtab,
 } from '../lib/settingsNav';
+import { buildInviteUrl } from '../lib/invites';
+import {
+  createParentInviteCodeInCloud,
+  linkAdditionalChildInCloud,
+  revokeParentLinkInCloud,
+} from '../lib/parentAccess';
 import {
   DEFAULT_FOUNDRY_STATUS,
   disconnectFoundryLink,
@@ -130,6 +141,12 @@ interface SettingsViewProps {
   baseRoutines?: Routine[];
   canEditTeamSettings: boolean;
   isAdmin?: boolean;
+  userRole?: UserRole;
+  isParent?: boolean;
+  parentLinks?: ParentAthleteLink[];
+  parentInvites?: ParentInviteSummary[];
+  onRefreshParentLinks?: () => Promise<void> | void;
+  onParentLinkNotice?: (message: string) => void;
   currentUserId?: string | null;
   coachName?: string;
   subscription?: ProgramSubscription | null;
@@ -222,6 +239,12 @@ export function SettingsView({
   baseRoutines = DEFAULT_ROUTINES,
   canEditTeamSettings,
   isAdmin = false,
+  userRole = 'athlete',
+  isParent = false,
+  parentLinks = [],
+  parentInvites = [],
+  onRefreshParentLinks,
+  onParentLinkNotice,
   currentUserId = null,
   coachName = 'Head Coach',
   subscription = null,
@@ -299,6 +322,10 @@ export function SettingsView({
   const [foundryStatus, setFoundryStatus] = useState<FoundryLinkStatus>(DEFAULT_FOUNDRY_STATUS);
   const [foundryBusy, setFoundryBusy] = useState(false);
   const [foundryError, setFoundryError] = useState<string | null>(null);
+  const [parentBusy, setParentBusy] = useState(false);
+  const [parentError, setParentError] = useState<string | null>(null);
+  const [extraChildCode, setExtraChildCode] = useState('');
+  const [copiedParentCode, setCopiedParentCode] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -1596,7 +1623,7 @@ export function SettingsView({
       )}
 
       {/* Foundry Lift Interop + 50% Runner Discount (shown in Account when not already visible in Integrations on desktop) */}
-      {(!canEditTeamSettings || effectiveDesktopSection !== 'all') && (
+      {(!canEditTeamSettings || effectiveDesktopSection !== 'all') && !isParent && (
         <div
           className={
             !canEditTeamSettings || effectiveDesktopSection === 'account' ? 'block' : 'lg:hidden'
@@ -1604,6 +1631,213 @@ export function SettingsView({
         >
           {foundryConnectCard}
         </div>
+      )}
+
+      {/* Parent & Family View-Only Access (Team Mode) */}
+      {settings.coachingMode !== 'adult' && isSignedIn && (
+        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 lg:p-6 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Users className="w-4 h-4 text-[var(--brand-accent)] shrink-0" />
+              <div>
+                <h3 className="text-sm lg:text-base font-bold">Parent &amp; Family View-Only Access</h3>
+                <p className="text-xs text-[var(--text-muted)]">
+                  {isParent
+                    ? 'View-only access linked to your student-athlete(s). Link siblings with their student invite code below.'
+                    : userRole === 'athlete'
+                      ? 'Invite a parent or guardian to follow your schedule, paces, messages, and RSVP to family events.'
+                      : 'Linked parent/guardian view-only accounts in your program.'}
+                </p>
+              </div>
+            </div>
+
+            {userRole === 'athlete' && !isParent && (
+              <button
+                type="button"
+                disabled={parentBusy}
+                onClick={async () => {
+                  setParentBusy(true);
+                  setParentError(null);
+                  try {
+                    const res = await createParentInviteCodeInCloud();
+                    await onRefreshParentLinks?.();
+                    onParentLinkNotice?.(`Parent invite code ${res.code} created (valid 7 days).`);
+                  } catch (err) {
+                    setParentError(
+                      err instanceof Error ? err.message : 'Unable to generate parent invite code.'
+                    );
+                  } finally {
+                    setParentBusy(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold disabled:opacity-50"
+              >
+                <UserPlus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                {parentBusy ? 'Generating...' : 'Invite Parent / Guardian'}
+              </button>
+            )}
+          </div>
+
+          {parentError && (
+            <p className="text-xs text-[var(--rose)] bg-[var(--rose-soft)] p-2 rounded-lg">
+              {parentError}
+            </p>
+          )}
+
+          {isParent && (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const cleaned = extraChildCode.trim();
+                if (!cleaned) return;
+                setParentBusy(true);
+                setParentError(null);
+                try {
+                  const res = await linkAdditionalChildInCloud(cleaned);
+                  setExtraChildCode('');
+                  await onRefreshParentLinks?.();
+                  onParentLinkNotice?.(`Linked ${res.athleteName} to your parent account.`);
+                } catch (err) {
+                  setParentError(
+                    err instanceof Error ? err.message : 'Unable to link child invite code.'
+                  );
+                } finally {
+                  setParentBusy(false);
+                }
+              }}
+              className="flex flex-wrap items-center gap-2"
+            >
+              <input
+                type="text"
+                value={extraChildCode}
+                onChange={(e) => setExtraChildCode(e.target.value)}
+                placeholder="Enter another child's PAR-... invite code"
+                className="flex-1 min-w-[200px] px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-mono"
+              />
+              <button
+                type="submit"
+                disabled={parentBusy || !extraChildCode.trim()}
+                className="px-3 py-1.5 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold disabled:opacity-50"
+              >
+                {parentBusy ? 'Linking...' : 'Link Child'}
+              </button>
+            </form>
+          )}
+
+          {parentInvites.length > 0 && (
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-[var(--text-secondary)]">
+                Active Single-Use Parent Invite Codes
+              </p>
+              <div className="space-y-1.5">
+                {parentInvites.map((inv) => {
+                  const inviteUrl = buildInviteUrl(inv.code);
+                  return (
+                    <div
+                      key={inv.code}
+                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl border border-[var(--brand-accent)]/40 bg-[var(--gold-soft)] text-xs"
+                    >
+                      <div>
+                        <span className="font-mono font-bold text-[var(--text-primary)]">
+                          {inv.code}
+                        </span>
+                        {inv.expiresAt && (
+                          <span className="ml-2 text-[11px] text-[var(--text-muted)]">
+                            Expires {new Date(inv.expiresAt).toLocaleDateString()}
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(inviteUrl);
+                            setCopiedParentCode(inv.code);
+                            setTimeout(() => setCopiedParentCode(null), 2000);
+                          } catch {
+                            onParentLinkNotice?.(`Share code: ${inv.code}`);
+                          }
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] font-bold hover:border-[var(--brand-accent)]"
+                      >
+                        {copiedParentCode === inv.code ? 'Copied Link!' : 'Copy Invite Link'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {parentLinks.length === 0 ? (
+            <p className="text-xs text-[var(--text-muted)]">
+              {isParent
+                ? 'No active student links found.'
+                : userRole === 'athlete'
+                  ? 'No parents linked yet. Tap Invite Parent / Guardian to generate a private 7-day link.'
+                  : 'No parent view-only accounts linked to students yet.'}
+            </p>
+          ) : (
+            <div className="space-y-1.5">
+              {parentLinks.map((lnk) => (
+                <div
+                  key={lnk.id}
+                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs"
+                >
+                  <div className="min-w-0">
+                    <span className="font-bold text-[var(--text-primary)]">
+                      {isParent
+                        ? lnk.athleteName || lnk.athleteId
+                        : lnk.parentName || lnk.parentEmail || 'Parent / Guardian'}
+                    </span>
+                    {!isParent && lnk.athleteName && (
+                      <span className="text-[var(--text-secondary)]">
+                        {' '}
+                        &bull; Student: <strong>{lnk.athleteName}</strong>
+                      </span>
+                    )}
+                    {isParent && lnk.trainingGroup && (
+                      <span className="text-[var(--text-muted)]">
+                        {' '}
+                        &bull; {lnk.trainingGroup}
+                        {lnk.gradYear ? ` '${String(lnk.gradYear).slice(-2)}` : ''}
+                      </span>
+                    )}
+                    {lnk.parentEmail && !isParent && (
+                      <span className="block text-[11px] text-[var(--text-muted)]">
+                        {lnk.parentEmail}
+                      </span>
+                    )}
+                  </div>
+                  {!isParent && (
+                    <button
+                      type="button"
+                      disabled={parentBusy}
+                      onClick={async () => {
+                        setParentBusy(true);
+                        setParentError(null);
+                        try {
+                          await revokeParentLinkInCloud(lnk.id);
+                          await onRefreshParentLinks?.();
+                          onParentLinkNotice?.('Parent access revoked.');
+                        } catch (err) {
+                          setParentError(
+                            err instanceof Error ? err.message : 'Unable to revoke parent link.'
+                          );
+                        } finally {
+                          setParentBusy(false);
+                        }
+                      }}
+                      className="px-2.5 py-1 rounded-lg border border-[var(--rose)]/35 bg-[var(--rose-soft)] text-[var(--rose)] text-[11px] font-bold hover:opacity-90"
+                    >
+                      Revoke
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
       )}
 
       {/* App Version, What's New & Account */}
@@ -2078,6 +2312,30 @@ export function SettingsView({
             'integrations'
           )} space-y-4`}
         >
+        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 lg:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm lg:text-base font-bold">
+                Team &amp; Group Messaging (FERPA &amp; SafeSport Mode)
+              </h3>
+              <p className="text-xs text-[var(--text-muted)]">
+                Enable Team Channels, Training Group channels, and monitored Coaching Staff messages. Head Coach oversees all messages, athlete-to-athlete DMs are always disabled, and linked parents always have read-only visibility on High School threads.
+              </p>
+            </div>
+            <label className="inline-flex items-center gap-2 text-xs font-bold cursor-pointer shrink-0">
+              <input
+                type="checkbox"
+                checked={Boolean(draft.messagingEnabled)}
+                onChange={(e) =>
+                  setDraft((prev) => ({ ...prev, messagingEnabled: e.target.checked }))
+                }
+                className="rounded"
+              />
+              <span>{draft.messagingEnabled ? 'Messaging Enabled' : 'Messaging Off'}</span>
+            </label>
+          </div>
+        </section>
+
         <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 lg:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
