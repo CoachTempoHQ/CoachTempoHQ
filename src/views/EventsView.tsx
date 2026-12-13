@@ -7,8 +7,10 @@ import {
   ChevronDown,
   ChevronRight,
   ClipboardCheck,
+  Clock,
   Download,
   Edit3,
+  ExternalLink,
   Flag,
   MapPin,
   Table,
@@ -25,8 +27,11 @@ import {
   generateEventIcs,
   generateMeetReportCsv,
   getMeetTypeLabel,
+  getTransportPolicyLabel,
   partitionEventsByArchive,
   resolveEventMeetType,
+  resolveTransportPolicy,
+  sanitizeExternalUrl,
 } from '../engine/meets';
 import { getBandDisplayName, getBandPillProps } from '../lib/groupColors';
 import { DEFAULT_TRAINING_BANDS } from '../lib/teamSettings';
@@ -132,12 +137,12 @@ export function EventsView({
         <div className="hidden lg:flex items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
           <div className="min-w-0">
             <h2 className="text-2xl font-extrabold tracking-tight text-[var(--text-primary)]">
-              {isAdult ? 'Goal Races' : 'Meets, Relays & Team Events'}
+              {isAdult ? 'Goal Races' : 'Meets & Team Events'}
             </h2>
             <p className="text-sm text-[var(--text-secondary)] mt-0.5">
               {isAdult
                 ? `${sortedEvents.length} scheduled target ${sortedEvents.length === 1 ? 'race' : 'races'} with goal times and countdowns.`
-                : `${sortedEvents.length} scheduled team meets, entries, travel schedules, and calendar exports.`}
+                : `${sortedEvents.length} scheduled team meets, meetings, banquets, travel itineraries, and calendar exports.`}
             </p>
           </div>
           {(isCoach || isAdult) && (
@@ -162,7 +167,7 @@ export function EventsView({
           <h2 className="text-sm font-bold uppercase tracking-wide text-[var(--text-secondary)]">
             {isAdult
               ? `Goal Races (${sortedEvents.length})`
-              : `Meets, Relays & Team Events (${sortedEvents.length})`}
+              : `Meets & Team Events (${sortedEvents.length})`}
           </h2>
         </div>
 
@@ -219,10 +224,9 @@ export function EventsView({
           {upcomingEvents.map((evt) => {
             const myRsvp = myRsvpMap.get(evt.id);
             const rsvpsForEvt = eventRsvps.filter((r) => r.eventId === evt.id);
-            const attendingCount = rsvpsForEvt.filter((r) => r.rsvpStatus === 'Attending').length;
-            const relayEntries = Object.entries(evt.relayRosters ?? {}).filter(
-              ([, ids]) => Array.isArray(ids) && ids.length > 0
-            );
+            const attendingRsvps = rsvpsForEvt.filter((r) => r.rsvpStatus === 'Attending');
+            const attendingCount = attendingRsvps.length;
+            const totalGuests = attendingRsvps.reduce((sum, r) => sum + (r.guestCount ?? 0), 0);
             const showGrid = expandedGridId === evt.id;
             const targetRunner = evt.athleteId ? athleteMap.get(evt.athleteId) : null;
             const runnerPill = targetRunner
@@ -232,6 +236,26 @@ export function EventsView({
               (new Date(`${evt.eventDate}T12:00:00Z`).getTime() - Date.now()) / 86400000
             );
             const weeksUntil = diffDays >= 0 ? Math.max(0, Math.ceil(diffDays / 7)) : null;
+            const timeWindow =
+              evt.startTime && evt.endTime
+                ? `${evt.startTime} – ${evt.endTime}`
+                : evt.startTime || '';
+            const transportPolicy = resolveTransportPolicy(evt.transportPolicy, evt.eventType);
+            const showTransportSelect =
+              transportPolicy === 'team_bus' ||
+              transportPolicy === 'bus_optional' ||
+              transportPolicy === 'carpool';
+            const timelineItems = evt.timeline ?? [];
+            const info = evt.additionalInfo ?? {};
+            const safeLink = sanitizeExternalUrl(info.externalUrl);
+            const infoBadges = [
+              info.attire ? { label: 'Attire', value: info.attire } : null,
+              info.mealInfo ? { label: 'Meal', value: info.mealInfo } : null,
+              info.costInfo ? { label: 'Cost', value: info.costInfo } : null,
+              info.parkingInfo ? { label: 'Parking', value: info.parkingInfo } : null,
+              info.whatToBring ? { label: 'Bring', value: info.whatToBring } : null,
+              info.contactInfo ? { label: 'Contact', value: info.contactInfo } : null,
+            ].filter((item): item is { label: string; value: string } => item !== null);
 
             return (
               <article
@@ -246,8 +270,18 @@ export function EventsView({
                           ? evt.raceDistance || 'Goal Race'
                           : evt.eventType === 'Meet'
                             ? `${evt.eventType} • ${getMeetTypeLabel(resolveEventMeetType(evt))}`
-                            : evt.eventType}
+                            : evt.eventCategory || evt.eventType}
                       </span>
+                      {!isAdult && evt.includeParents && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-[var(--emerald-soft)] text-[var(--emerald)]">
+                          <Users className="w-3 h-3" /> Parents Invited
+                        </span>
+                      )}
+                      {!isAdult && evt.rsvpDeadline && evt.rsvpEnabled !== false && (
+                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--bg-input)] border border-[var(--border-subtle)] text-[var(--text-secondary)] tabular-nums">
+                          RSVP by {evt.rsvpDeadline}
+                        </span>
+                      )}
                       {isAdult && evt.goalTime && (
                         <span className="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-[var(--gold-soft)] text-[var(--brand-primary)] dark:text-[var(--brand-accent)] tabular-nums">
                           Goal: {evt.goalTime}
@@ -274,12 +308,24 @@ export function EventsView({
                     </div>
                     <h3 className="text-base sm:text-lg font-bold mt-1">{evt.title}</h3>
                     <div className="flex flex-wrap gap-3 mt-1 text-xs text-[var(--text-secondary)]">
+                      {!isAdult && timeWindow && (
+                        <span className="inline-flex items-center gap-1 font-semibold">
+                          <Clock className="w-3.5 h-3.5 text-[var(--brand-accent)]" /> {timeWindow}
+                        </span>
+                      )}
                       {evt.location && (
                         <span className="inline-flex items-center gap-1">
                           <MapPin className="w-3.5 h-3.5 text-[var(--brand-accent)]" /> {evt.location}
                         </span>
                       )}
-                      {!isAdult && evt.busTime && (
+                      {!isAdult && transportPolicy !== 'none' && (
+                        <span className="inline-flex items-center gap-1">
+                          <Bus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                          <span className="font-semibold">{getTransportPolicyLabel(transportPolicy)}</span>
+                          {evt.busTime ? ` (${evt.busTime})` : ''}
+                        </span>
+                      )}
+                      {!isAdult && transportPolicy === 'none' && evt.busTime && (
                         <span className="inline-flex items-center gap-1">
                           <Bus className="w-3.5 h-3.5 text-[var(--brand-accent)]" /> {evt.busTime}
                         </span>
@@ -290,6 +336,11 @@ export function EventsView({
                         </span>
                       )}
                     </div>
+                    {!isAdult && evt.transportDetails && (
+                      <p className="text-[11px] text-[var(--text-muted)] mt-1">
+                        Travel: {evt.transportDetails}
+                      </p>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap gap-1.5">
@@ -347,25 +398,60 @@ export function EventsView({
 
                 {evt.notes && <p className="text-xs text-[var(--text-secondary)]">{evt.notes}</p>}
 
-                {/* Relay Rosters (HS only) */}
-                {!isAdult && relayEntries.length > 0 && (
-                  <div className="rounded-xl bg-[var(--gold-soft)] border border-[var(--brand-accent)]/40 p-3 space-y-1.5">
-                    <p className="text-xs font-bold uppercase tracking-wide flex items-center gap-1.5">
-                      <Users className="w-3.5 h-3.5 text-[#B8922E]" /> Relay Lineups
+                {/* Event Timeline / Itinerary */}
+                {!isAdult && timelineItems.length > 0 && (
+                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)]/70 p-3 space-y-2">
+                    <p className="text-[11px] font-bold uppercase tracking-wide flex items-center gap-1.5 text-[var(--text-secondary)]">
+                      <Clock className="w-3.5 h-3.5 text-[var(--brand-accent)]" /> Schedule &amp; Timeline
                     </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                      {relayEntries.map(([squad, ids]) => (
-                        <div key={squad} className="bg-[var(--bg-card)] px-3 py-2 rounded-lg">
-                          <span className="font-bold">{squad}:</span>{' '}
-                          {ids.map((id) => athleteMap.get(id)?.displayName ?? id).join(' → ')}
-                        </div>
+                    <ol className="space-y-1.5 text-xs">
+                      {timelineItems.map((step) => (
+                        <li key={step.id} className="flex items-start gap-2.5">
+                          <span className="min-w-[4.5rem] font-bold tabular-nums text-[var(--brand-accent)] shrink-0">
+                            {step.time || '•'}
+                          </span>
+                          <div className="min-w-0">
+                            <span className="font-semibold text-[var(--text-primary)]">
+                              {step.title}
+                            </span>
+                            {step.notes && (
+                              <span className="text-[var(--text-muted)]"> — {step.notes}</span>
+                            )}
+                          </div>
+                        </li>
                       ))}
-                    </div>
+                    </ol>
                   </div>
                 )}
 
-                {/* Athlete RSVP & Event Registration (HS only) */}
-                {!isAdult && (
+                {/* Additional Event Logistics */}
+                {!isAdult && (infoBadges.length > 0 || safeLink) && (
+                  <div className="flex flex-wrap gap-2 text-xs">
+                    {infoBadges.map((item) => (
+                      <div
+                        key={item.label}
+                        className="px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)]/60"
+                      >
+                        <span className="font-bold text-[var(--text-secondary)]">{item.label}: </span>
+                        <span className="text-[var(--text-primary)]">{item.value}</span>
+                      </div>
+                    ))}
+                    {safeLink && (
+                      <a
+                        href={safeLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--brand-accent)]/50 bg-[var(--gold-soft)] text-xs font-bold hover:opacity-90"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                        {info.externalUrlLabel || 'Event Info / Sign-Up'}
+                      </a>
+                    )}
+                  </div>
+                )}
+
+                {/* Athlete RSVP & Event Registration (HS/Team only) */}
+                {!isAdult && evt.rsvpEnabled !== false && (
                 <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-3.5 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-bold uppercase tracking-wide text-[var(--text-secondary)]">
@@ -389,62 +475,85 @@ export function EventsView({
                     </div>
                   </div>
 
-                  {evt.eventType === 'Meet' ? (
-                    <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <div className="flex flex-wrap items-center gap-3 text-xs">
+                    {showTransportSelect && (
                       <select
-                        value={myRsvp?.transportMode ?? 'Bus Both Ways'}
+                        value={
+                          myRsvp?.transportMode ??
+                          (transportPolicy === 'carpool' ? 'Carpool' : 'Bus Both Ways')
+                        }
                         onChange={(e) => updateMyRsvp(evt, { transportMode: e.target.value })}
                         className="px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] font-medium"
                       >
-                        <option value="Bus Both Ways">Bus Both Ways</option>
-                        <option value="Riding Home w/ Parents">Riding Home w/ Parents</option>
-                        <option value="Self-Transport">Self-Transport</option>
+                        {transportPolicy === 'carpool' ? (
+                          <>
+                            <option value="Need Ride">Need Ride</option>
+                            <option value="Can Drive / Carpool">Can Drive / Carpool</option>
+                            <option value="Self-Transport">Self-Transport</option>
+                          </>
+                        ) : (
+                          <>
+                            <option value="Bus Both Ways">Bus Both Ways</option>
+                            {transportPolicy === 'bus_optional' && (
+                              <option value="Riding Home w/ Parents">Riding Home w/ Parents</option>
+                            )}
+                            {transportPolicy === 'bus_optional' && (
+                              <option value="Self-Transport">Self-Transport</option>
+                            )}
+                          </>
+                        )}
                       </select>
+                    )}
 
-                      {evt.eventsOffered.length > 0 && (
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-[var(--text-muted)] font-semibold">Events:</span>
-                          {evt.eventsOffered.map((evName) => {
-                            const selected = (myRsvp?.registeredEvents ?? []).includes(evName);
-                            return (
-                              <button
-                                key={evName}
-                                type="button"
-                                onClick={() => {
-                                  const cur = myRsvp?.registeredEvents ?? [];
-                                  const next = selected
-                                    ? cur.filter((x) => x !== evName)
-                                    : [...cur, evName];
-                                  updateMyRsvp(evt, { registeredEvents: next });
-                                }}
-                                className={`px-2 py-0.5 rounded-full border font-semibold ${
-                                  selected
-                                    ? 'bg-[var(--brand-accent)] text-[var(--brand-on-accent)] border-[var(--brand-accent)]'
-                                    : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
-                                }`}
-                              >
-                                {evName}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-2 text-xs">
-                      <span className="font-semibold text-[var(--text-secondary)]">Guests:</span>
-                      <input
-                        type="number"
-                        min={0}
-                        max={10}
-                        value={myRsvp?.guestCount ?? 0}
-                        onChange={(e) =>
-                          updateMyRsvp(evt, { guestCount: Math.max(0, Number(e.target.value) || 0) })
-                        }
-                        className="w-16 px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] tabular-nums"
-                      />
-                    </div>
-                  )}
+                    {evt.eventType === 'Meet' && evt.eventsOffered.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[var(--text-muted)] font-semibold">Events:</span>
+                        {evt.eventsOffered.map((evName) => {
+                          const selected = (myRsvp?.registeredEvents ?? []).includes(evName);
+                          return (
+                            <button
+                              key={evName}
+                              type="button"
+                              onClick={() => {
+                                const cur = myRsvp?.registeredEvents ?? [];
+                                const next = selected
+                                  ? cur.filter((x) => x !== evName)
+                                  : [...cur, evName];
+                                updateMyRsvp(evt, { registeredEvents: next });
+                              }}
+                              className={`px-2 py-0.5 rounded-full border font-semibold ${
+                                selected
+                                  ? 'bg-[var(--brand-accent)] text-[var(--brand-on-accent)] border-[var(--brand-accent)]'
+                                  : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
+                              }`}
+                            >
+                              {evName}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {(evt.eventType === 'Team Event' || evt.includeParents) && (
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-[var(--text-secondary)]">
+                          Family / Guests:
+                        </span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={12}
+                          value={myRsvp?.guestCount ?? 0}
+                          onChange={(e) =>
+                            updateMyRsvp(evt, {
+                              guestCount: Math.max(0, Number(e.target.value) || 0),
+                            })
+                          }
+                          className="w-16 px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] tabular-nums"
+                        />
+                      </div>
+                    )}
+                  </div>
                 </div>
                 )}
 
@@ -457,8 +566,9 @@ export function EventsView({
                       className="inline-flex items-center gap-1.5 text-xs font-bold text-[#B8922E] hover:underline"
                     >
                       <Table className="w-3.5 h-3.5" />
-                      {showGrid ? 'Hide' : 'Show'} Registration Grid ({attendingCount} Attending /{' '}
-                      {rsvpsForEvt.length} Responses)
+                      {showGrid ? 'Hide' : 'Show'} Registration Grid ({attendingCount} Attending
+                      {totalGuests > 0 ? ` + ${totalGuests} Guests` : ''} / {rsvpsForEvt.length}{' '}
+                      Responses)
                     </button>
 
                     {showGrid && (

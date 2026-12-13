@@ -1,5 +1,10 @@
 import { DEFAULT_ROUTINES } from '../data/routines';
 import { VDOT_TABLE } from '../data/vdotTable';
+import {
+  resolveTransportPolicy,
+  sanitizeEventAdditionalInfo,
+  sanitizeEventTimeline,
+} from '../engine/meets';
 import { sanitizeAthletePaceOverrides } from '../engine/vdot';
 import { normalizeStructuredSteps } from '../types/running';
 import { normalizeDisciplineDetailsMap, normalizeWorkoutCategory } from './disciplines';
@@ -486,16 +491,26 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
       race_schedule: e.raceSchedule,
       is_indoor: e.isIndoor,
       events_offered: e.eventsOffered,
-      relay_rosters: e.relayRosters,
+      relay_rosters: e.relayRosters ?? {},
       notes: e.notes,
       athlete_id: e.athleteId ?? null,
       race_distance: e.raceDistance ?? '',
       goal_time: e.goalTime ?? '',
+      meet_type: e.meetType ?? null,
       ...(e.programId ? { program_id: e.programId } : {}),
     };
     const fullEventRow = {
       ...baseEventRow,
-      meet_type: e.meetType ?? null,
+      event_category: e.eventCategory ?? '',
+      start_time: e.startTime ?? '',
+      end_time: e.endTime ?? '',
+      include_parents: Boolean(e.includeParents),
+      rsvp_enabled: e.rsvpEnabled !== false,
+      rsvp_deadline: e.rsvpDeadline || null,
+      transport_policy: e.transportPolicy ?? (e.eventType === 'Meet' ? 'bus_optional' : 'none'),
+      transport_details: e.transportDetails ?? '',
+      timeline: sanitizeEventTimeline(e.timeline),
+      additional_info: sanitizeEventAdditionalInfo(e.additionalInfo),
     };
     const { error } = await sb.from('events').upsert(fullEventRow, { onConflict: 'id' });
     if (error) {
@@ -1358,31 +1373,45 @@ function hydrateDatasetFromCloudRows(bundle: CloudRowsBundle): AppDataset {
     updatedAt: r.updated_at,
   }));
 
-  const events: TeamEvent[] = eventRows.map((r) => ({
-    id: r.id,
-    programId: r.program_id ?? activeProgramId,
-    seasonId: r.season_id,
-    athleteId: r.athlete_id ?? null,
-    eventDate: String(r.event_date).slice(0, 10),
-    eventType: r.event_type,
-    title: r.title,
-    raceDistance: r.race_distance ?? '',
-    goalTime: r.goal_time ?? '',
-    location: r.location ?? '',
-    busTime: r.bus_time ?? '',
-    raceSchedule: r.race_schedule ?? '',
-    isIndoor: Boolean(r.is_indoor),
-    meetType:
-      r.meet_type === 'xc' || r.meet_type === 'indoor_track' || r.meet_type === 'outdoor_track'
-        ? r.meet_type
-        : undefined,
-    eventsOffered: Array.isArray(r.events_offered) ? r.events_offered : [],
-    relayRosters:
-      r.relay_rosters && typeof r.relay_rosters === 'object'
-        ? (r.relay_rosters as Record<string, string[]>)
-        : {},
-    notes: r.notes ?? '',
-  }));
+  const events: TeamEvent[] = eventRows.map((r) => {
+    const timeline = sanitizeEventTimeline(r.timeline);
+    const additionalInfo = sanitizeEventAdditionalInfo(r.additional_info);
+    return {
+      id: r.id,
+      programId: r.program_id ?? activeProgramId,
+      seasonId: r.season_id,
+      athleteId: r.athlete_id ?? null,
+      eventDate: String(r.event_date).slice(0, 10),
+      eventType: r.event_type,
+      title: r.title,
+      eventCategory: typeof r.event_category === 'string' && r.event_category ? r.event_category : undefined,
+      startTime: typeof r.start_time === 'string' ? r.start_time : '',
+      endTime: typeof r.end_time === 'string' ? r.end_time : '',
+      includeParents: Boolean(r.include_parents),
+      rsvpEnabled: r.rsvp_enabled !== false,
+      rsvpDeadline: r.rsvp_deadline ? String(r.rsvp_deadline).slice(0, 10) : null,
+      transportPolicy: resolveTransportPolicy(r.transport_policy, r.event_type),
+      transportDetails: typeof r.transport_details === 'string' ? r.transport_details : '',
+      ...(timeline.length > 0 ? { timeline } : {}),
+      ...(Object.keys(additionalInfo).length > 0 ? { additionalInfo } : {}),
+      raceDistance: r.race_distance ?? '',
+      goalTime: r.goal_time ?? '',
+      location: r.location ?? '',
+      busTime: r.bus_time ?? '',
+      raceSchedule: r.race_schedule ?? '',
+      isIndoor: Boolean(r.is_indoor),
+      meetType:
+        r.meet_type === 'xc' || r.meet_type === 'indoor_track' || r.meet_type === 'outdoor_track'
+          ? r.meet_type
+          : undefined,
+      eventsOffered: Array.isArray(r.events_offered) ? r.events_offered : [],
+      relayRosters:
+        r.relay_rosters && typeof r.relay_rosters === 'object'
+          ? (r.relay_rosters as Record<string, string[]>)
+          : {},
+      notes: r.notes ?? '',
+    };
+  });
 
   const eventRsvps: EventRsvp[] = rsvpRows.map((r) => ({
     id: r.id,

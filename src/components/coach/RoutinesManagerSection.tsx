@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { CopyPlus, Dumbbell, Edit3, Plus, Trash2 } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { CopyPlus, Dumbbell, Edit3, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import type {
   DisciplineId,
   Routine,
@@ -7,7 +7,11 @@ import type {
   RoutineExercise,
 } from '../../types/domain';
 import { ALL_DISCIPLINES, getDisciplineMeta } from '../../lib/disciplines';
-import { ROUTINE_CATEGORIES, getEffectiveRoutines } from '../../lib/practiceFlow';
+import {
+  ROUTINE_CATEGORIES,
+  getBuiltInRoutineMap,
+  getEffectiveRoutines,
+} from '../../lib/practiceFlow';
 
 interface RoutinesManagerSectionProps {
   baseRoutines: Routine[];
@@ -40,6 +44,7 @@ export function RoutinesManagerSection({
   enabledDisciplines,
   onChange,
 }: RoutinesManagerSectionProps) {
+  const formRef = useRef<HTMLFormElement | null>(null);
   const [showAllBuiltIns, setShowAllBuiltIns] = useState(false);
   const [editingRoutineId, setEditingRoutineId] = useState<string | null>(null);
   const [name, setName] = useState('');
@@ -51,6 +56,8 @@ export function RoutinesManagerSection({
   );
   const [exercises, setExercises] = useState<ExerciseDraft[]>([emptyExercise(1)]);
 
+  const builtInById = getBuiltInRoutineMap(baseRoutines);
+  const customById = new Map(customRoutines.map((r) => [r.id, r]));
   const hiddenSet = new Set(hiddenRoutineIds);
   const visiblePool = getEffectiveRoutines(
     baseRoutines,
@@ -87,7 +94,7 @@ export function RoutinesManagerSection({
     onChange({ hiddenRoutineIds: nextHidden });
   };
 
-  const handleEditCustom = (routine: Routine) => {
+  const handleEditRoutine = (routine: Routine) => {
     setEditingRoutineId(routine.id);
     setName(routine.name);
     setCategory(routine.category || 'Warmup');
@@ -110,6 +117,7 @@ export function RoutinesManagerSection({
           }))
         : [emptyExercise(1)]
     );
+    formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   };
 
   const handleDuplicateRoutine = (routine: Routine) => {
@@ -131,9 +139,10 @@ export function RoutinesManagerSection({
           }))
         : [emptyExercise(1)]
     );
+    formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   };
 
-  const handleDeleteCustom = (routineId: string) => {
+  const handleDeleteOrResetCustom = (routineId: string) => {
     onChange({
       customRoutines: customRoutines.filter((r) => r.id !== routineId),
       hiddenRoutineIds: hiddenRoutineIds.filter((id) => id !== routineId),
@@ -179,6 +188,11 @@ export function RoutinesManagerSection({
         .replace(/^-|-$/g, '') || 'routine';
     const targetId = editingRoutineId ?? `custom-routine-${slug}-${Date.now().toString(36).slice(-4)}`;
 
+    const existingCustom =
+      editingRoutineId != null ? customById.get(editingRoutineId) : undefined;
+    const existingBuiltIn =
+      editingRoutineId != null ? builtInById.get(editingRoutineId) : undefined;
+
     const nextRoutine: Routine = {
       id: targetId,
       name: cleanName,
@@ -186,16 +200,16 @@ export function RoutinesManagerSection({
       description: description.trim() || `${category} checklist (${cleanExercises.length} drills)`,
       exercises: cleanExercises,
       sortOrder:
-        editingRoutineId != null
-          ? customRoutines.find((r) => r.id === editingRoutineId)?.sortOrder ?? 50
-          : 50 + customRoutines.length,
+        existingCustom?.sortOrder ??
+        existingBuiltIn?.sortOrder ??
+        50 + customRoutines.length,
       disciplines: [...disciplines],
       defaultSlot,
       isCustom: true,
     };
 
     const nextCustom =
-      editingRoutineId != null
+      editingRoutineId != null && existingCustom
         ? customRoutines.map((r) => (r.id === editingRoutineId ? nextRoutine : r))
         : [...customRoutines, nextRoutine];
 
@@ -216,7 +230,7 @@ export function RoutinesManagerSection({
               Routines &amp; Warmups ({visiblePool.filter((r) => !hiddenSet.has(r.id)).length} active)
             </h3>
             <p className="text-[11px] text-[var(--text-muted)]">
-              Enable built-in warmups/circuits, duplicate presets to customize, or create new routines with timed drills. Deleting a custom routine removes it from assigned workouts and templates once settings are saved.
+              Enable or edit any built-in warmup/circuit directly for your team, reset edited presets to default anytime, or create new routines with timed drills.
             </p>
           </div>
         </div>
@@ -235,6 +249,9 @@ export function RoutinesManagerSection({
       <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
         {visiblePool.map((r) => {
           const isActive = !hiddenSet.has(r.id);
+          const isBuiltIn = builtInById.has(r.id);
+          const isOverriddenBuiltIn = isBuiltIn && customById.has(r.id);
+          const isPureCustom = !isBuiltIn && customById.has(r.id);
           const slot = r.defaultSlot ?? (r.category === 'Warmup' || r.category === 'Mechanics' ? 'before' : 'after');
           return (
             <div
@@ -255,7 +272,12 @@ export function RoutinesManagerSection({
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-xs font-bold truncate">{r.name}</span>
-                    {r.isCustom && (
+                    {isOverriddenBuiltIn && (
+                      <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-[var(--gold-soft)] text-[var(--brand-accent)]">
+                        Edited
+                      </span>
+                    )}
+                    {isPureCustom && (
                       <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-[var(--gold-soft)] text-[var(--brand-accent)]">
                         Custom
                       </span>
@@ -274,33 +296,44 @@ export function RoutinesManagerSection({
               </label>
 
               <div className="flex items-center gap-1 shrink-0">
-                {r.isCustom ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => handleEditCustom(r)}
-                      title="Edit custom routine"
-                      className="p-1.5 rounded-lg hover:bg-[var(--bg-card)] text-[var(--text-secondary)]"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteCustom(r.id)}
-                      title="Delete custom routine (removes from assigned workouts when saved)"
-                      className="p-1.5 rounded-lg hover:bg-[var(--rose-soft)] text-[var(--rose)]"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </>
-                ) : (
+                <button
+                  type="button"
+                  onClick={() => handleEditRoutine(r)}
+                  title={isBuiltIn ? 'Edit warmup/routine for this team' : 'Edit custom routine'}
+                  aria-label={`Edit ${r.name}`}
+                  className="p-1.5 rounded-lg hover:bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDuplicateRoutine(r)}
+                  title="Duplicate as new custom routine"
+                  aria-label={`Duplicate ${r.name}`}
+                  className="p-1.5 rounded-lg hover:bg-[var(--bg-card)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                >
+                  <CopyPlus className="w-3.5 h-3.5" />
+                </button>
+                {isOverriddenBuiltIn && (
                   <button
                     type="button"
-                    onClick={() => handleDuplicateRoutine(r)}
-                    title="Duplicate & customize"
-                    className="p-1.5 rounded-lg hover:bg-[var(--bg-card)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    onClick={() => handleDeleteOrResetCustom(r.id)}
+                    title="Reset to built-in default"
+                    aria-label={`Reset ${r.name} to default`}
+                    className="p-1.5 rounded-lg hover:bg-[var(--bg-card)] text-[var(--brand-accent)]"
                   >
-                    <CopyPlus className="w-3.5 h-3.5" />
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                {isPureCustom && (
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteOrResetCustom(r.id)}
+                    title="Delete custom routine (removes from assigned workouts when saved)"
+                    aria-label={`Delete ${r.name}`}
+                    className="p-1.5 rounded-lg hover:bg-[var(--rose-soft)] text-[var(--rose)]"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 )}
               </div>
@@ -309,14 +342,19 @@ export function RoutinesManagerSection({
         })}
       </div>
 
-      {/* Add / Edit Custom Routine Form */}
+      {/* Add / Edit Routine Form */}
       <form
+        ref={formRef}
         onSubmit={handleSaveRoutine}
         className="rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-input)] p-3.5 space-y-3"
       >
         <div className="flex items-center justify-between gap-2">
           <p className="text-[11px] font-bold uppercase tracking-wide text-[var(--text-secondary)]">
-            {editingRoutineId ? 'Edit Custom Routine' : 'Add Custom Routine'}
+            {editingRoutineId
+              ? builtInById.has(editingRoutineId)
+                ? 'Edit Built-In Routine (Team Override)'
+                : 'Edit Custom Routine'
+              : 'Add Custom Routine'}
           </p>
           {editingRoutineId && (
             <button

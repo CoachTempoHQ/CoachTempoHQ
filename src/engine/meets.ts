@@ -2,7 +2,10 @@ import type {
   Athlete,
   Coach,
   DisciplineId,
+  EventAdditionalInfo,
   EventRsvp,
+  EventTimelineItem,
+  EventTransportPolicy,
   MeetEventDefaults,
   MeetType,
   TeamEvent,
@@ -209,6 +212,143 @@ function addOneDayCompact(isoDate: string): string {
   return dt.toISOString().slice(0, 10).replace(/-/g, '');
 }
 
+export const TEAM_EVENT_CATEGORIES = [
+  'Call-Out Meeting',
+  'Banquet',
+  'Team Meeting',
+  'Team Dinner',
+  'Parent Meeting',
+  'Fundraiser',
+  'Camp / Clinic',
+  'Other',
+] as const;
+
+export const TRANSPORT_POLICY_OPTIONS: Array<{
+  id: EventTransportPolicy;
+  label: string;
+  shortLabel: string;
+}> = [
+  { id: 'team_bus', label: 'Team Bus Provided', shortLabel: 'Team Bus' },
+  { id: 'bus_optional', label: 'Bus Optional (Bus or Parent Ride)', shortLabel: 'Bus Optional' },
+  { id: 'self_transport', label: 'Self-Transport / Parent Drop-Off', shortLabel: 'Self-Transport' },
+  { id: 'carpool', label: 'Carpool / Coordinate', shortLabel: 'Carpool' },
+  { id: 'none', label: 'No Transportation Needed', shortLabel: 'On Site / N/A' },
+];
+
+const VALID_TRANSPORT_POLICIES = new Set<EventTransportPolicy>([
+  'none',
+  'team_bus',
+  'bus_optional',
+  'self_transport',
+  'carpool',
+]);
+
+export function resolveTransportPolicy(
+  raw: unknown,
+  eventType?: 'Meet' | 'Team Event'
+): EventTransportPolicy {
+  if (typeof raw === 'string' && VALID_TRANSPORT_POLICIES.has(raw as EventTransportPolicy)) {
+    return raw as EventTransportPolicy;
+  }
+  return eventType === 'Meet' ? 'bus_optional' : 'none';
+}
+
+export function getTransportPolicyLabel(policy?: EventTransportPolicy): string {
+  const match = TRANSPORT_POLICY_OPTIONS.find((opt) => opt.id === policy);
+  return match?.shortLabel ?? 'On Site / N/A';
+}
+
+export function sanitizeExternalUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return '';
+}
+
+export function sanitizeEventTimeline(raw: unknown): EventTimelineItem[] {
+  if (!Array.isArray(raw)) return [];
+  const items: EventTimelineItem[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const entry = raw[i];
+    if (!entry || typeof entry !== 'object') continue;
+    const rec = entry as Record<string, unknown>;
+    const time = typeof rec.time === 'string' ? rec.time.trim() : '';
+    const title = typeof rec.title === 'string' ? rec.title.trim() : '';
+    const notes = typeof rec.notes === 'string' ? rec.notes.trim() : '';
+    if (!time && !title && !notes) continue;
+    items.push({
+      id: typeof rec.id === 'string' && rec.id.trim() ? rec.id.trim() : `tl-${i + 1}`,
+      time,
+      title: title || notes || 'Agenda Item',
+      ...(notes && notes !== title ? { notes } : {}),
+    });
+  }
+  return items;
+}
+
+export function sanitizeEventAdditionalInfo(raw: unknown): EventAdditionalInfo {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const rec = raw as Record<string, unknown>;
+  const cleanStr = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  const externalUrl = sanitizeExternalUrl(rec.externalUrl);
+  const out: EventAdditionalInfo = {};
+  const attire = cleanStr(rec.attire);
+  const mealInfo = cleanStr(rec.mealInfo);
+  const costInfo = cleanStr(rec.costInfo);
+  const parkingInfo = cleanStr(rec.parkingInfo);
+  const whatToBring = cleanStr(rec.whatToBring);
+  const contactInfo = cleanStr(rec.contactInfo);
+  const externalUrlLabel = cleanStr(rec.externalUrlLabel);
+  if (attire) out.attire = attire;
+  if (mealInfo) out.mealInfo = mealInfo;
+  if (costInfo) out.costInfo = costInfo;
+  if (parkingInfo) out.parkingInfo = parkingInfo;
+  if (whatToBring) out.whatToBring = whatToBring;
+  if (contactInfo) out.contactInfo = contactInfo;
+  if (externalUrl) out.externalUrl = externalUrl;
+  if (externalUrlLabel && externalUrl) out.externalUrlLabel = externalUrlLabel;
+  return out;
+}
+
+export function getEventTimelineTemplate(
+  kind: 'callout' | 'banquet' | 'meet'
+): EventTimelineItem[] {
+  const stamp = Date.now().toString(36);
+  if (kind === 'callout') {
+    return [
+      { id: `tl-${stamp}-1`, time: '6:00 PM', title: 'Check-In & Roster QR Sign-Up' },
+      { id: `tl-${stamp}-2`, time: '6:10 PM', title: 'Program Mission & Coaching Staff Intro' },
+      {
+        id: `tl-${stamp}-3`,
+        time: '6:25 PM',
+        title: 'Season Calendar, Attendance & Expectations',
+      },
+      {
+        id: `tl-${stamp}-4`,
+        time: '6:45 PM',
+        title: 'Required Gear, Communication & Q&A',
+      },
+    ];
+  }
+  if (kind === 'banquet') {
+    return [
+      { id: `tl-${stamp}-1`, time: '6:00 PM', title: 'Welcome & Opening Prayer' },
+      { id: `tl-${stamp}-2`, time: '6:15 PM', title: 'Team & Family Dinner' },
+      { id: `tl-${stamp}-3`, time: '6:55 PM', title: 'Season Recap & Coaching Staff Recognition' },
+      { id: `tl-${stamp}-4`, time: '7:15 PM', title: 'Underclassmen & Senior Recognition' },
+      { id: `tl-${stamp}-5`, time: '7:45 PM', title: 'Team Awards & School Records' },
+    ];
+  }
+  return [
+    { id: `tl-${stamp}-1`, time: '7:30 AM', title: 'Bus Departure from Campus' },
+    { id: `tl-${stamp}-2`, time: '8:15 AM', title: 'Team Camp Setup & Packet Pickup' },
+    { id: `tl-${stamp}-3`, time: '9:00 AM', title: 'Warmup Begins (First Flight)' },
+    { id: `tl-${stamp}-4`, time: '10:00 AM', title: 'Competition Begins' },
+    { id: `tl-${stamp}-5`, time: '2:00 PM', title: 'Team Cool-Down & Departure' },
+  ];
+}
+
 export function generateEventIcs(
   event: TeamEvent,
   teamName = 'Distance Training Hub'
@@ -216,10 +356,46 @@ export function generateEventIcs(
   const startCompact = event.eventDate.replace(/-/g, '');
   const endCompact = addOneDayCompact(event.eventDate);
   const safeProdTeam = teamName.replace(/[\r\n/]+/g, ' ').trim() || 'Distance Training Hub';
+  const timeWindow =
+    event.startTime && event.endTime
+      ? `${event.startTime} – ${event.endTime}`
+      : event.startTime || '';
+  const timelineLines =
+    event.timeline && event.timeline.length > 0
+      ? [
+          'Itinerary:',
+          ...event.timeline.map((t) =>
+            `  - ${t.time ? `${t.time}: ` : ''}${t.title}${t.notes ? ` (${t.notes})` : ''}`
+          ),
+        ]
+      : [];
+  const info = event.additionalInfo;
+  const infoLines = [
+    info?.attire ? `Attire: ${info.attire}` : '',
+    info?.mealInfo ? `Meal: ${info.mealInfo}` : '',
+    info?.costInfo ? `Cost: ${info.costInfo}` : '',
+    info?.parkingInfo ? `Parking / Drop-Off: ${info.parkingInfo}` : '',
+    info?.whatToBring ? `Bring: ${info.whatToBring}` : '',
+    info?.contactInfo ? `Contact: ${info.contactInfo}` : '',
+    info?.externalUrl ? `Link: ${info.externalUrl}` : '',
+  ].filter(Boolean);
+
   const descParts = [
+    event.eventCategory ? `Category: ${event.eventCategory}` : '',
+    timeWindow ? `Time: ${timeWindow}` : '',
+    event.includeParents ? 'Audience: Athletes & Parents Invited' : '',
+    event.transportPolicy && event.transportPolicy !== 'none'
+      ? `Transportation: ${getTransportPolicyLabel(event.transportPolicy)}${
+          event.transportDetails ? ` — ${event.transportDetails}` : ''
+        }`
+      : event.transportDetails
+        ? `Transportation: ${event.transportDetails}`
+        : '',
     event.busTime ? `Bus: ${event.busTime}` : '',
     event.raceSchedule ? `Schedule: ${event.raceSchedule}` : '',
     event.eventsOffered.length ? `Events: ${event.eventsOffered.join(', ')}` : '',
+    ...timelineLines,
+    ...infoLines,
     event.notes || '',
   ].filter(Boolean);
 

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { VDOT_TABLE } from '../data/vdotTable';
 import {
   buildSeasonFromMilestones,
+  buildSeasonMilestoneEvents,
+  buildSportDefaultTeamSettingsPatch,
   computeLeveledPrescription,
   computeSeasonPhase,
   estimatePrescribedMinutesAndMiles,
@@ -16,7 +18,7 @@ import {
   validateSeasonMilestoneDates,
 } from './schedule';
 import { getVdotEntry } from './vdot';
-import type { Season, TrainingBand, Workout } from '../types/domain';
+import type { Season, TeamEvent, TrainingBand, Workout } from '../types/domain';
 
 const SAMPLE_WORKOUT: Workout = {
   id: 'W-TEST-1',
@@ -315,5 +317,97 @@ describe('Schedule engine', () => {
     expect(effTempo.isOverridden).toBe(true);
     expect(effTempo.effectivePaceZone).toBe('Tempo_Low');
     expect(effTempo.effectiveStridesRx).toBe('4 x 20 seconds at 5k effort');
+  });
+
+  it('builds sport-driven team settings defaults for XC and Track across team levels', () => {
+    const xcPatch = buildSportDefaultTeamSettingsPatch('XC', {
+      teamLevel: 'high_school',
+      enabledDisciplines: ['distance', 'mid_distance'],
+      hiddenRoutineIds: ['routine-xc-warmup', 'routine-alpha-easy'],
+    });
+    expect(xcPatch.enabledDisciplines).toEqual(['distance']);
+    expect(xcPatch.enabledEvents).toEqual(['Varsity', 'JV']);
+    expect(xcPatch.hiddenRoutineIds).toEqual(['routine-alpha-easy']);
+
+    const trackCollegiatePatch = buildSportDefaultTeamSettingsPatch('Track', {
+      teamLevel: 'collegiate',
+      enabledDisciplines: ['distance', 'sprints'],
+      hiddenRoutineIds: ['routine-tf-dynamic-30'],
+    });
+    expect(trackCollegiatePatch.enabledDisciplines).toEqual(['distance', 'sprints', 'mid_distance']);
+    expect(trackCollegiatePatch.enabledEvents).toContain('1500m');
+    expect(trackCollegiatePatch.enabledEvents).toContain('3000m Steeplechase');
+    expect(trackCollegiatePatch.hiddenRoutineIds).toEqual([]);
+  });
+
+  it('auto-creates milestone calendar events and preserves custom coach edits on date updates', () => {
+    const season = buildSeasonFromMilestones({
+      id: 'SEA-TRACK-2027',
+      programId: 'cathedral',
+      name: '2027 Track',
+      sport: 'Track',
+      isActive: true,
+      preseasonStart: '2027-02-15',
+      callOutMeetingDate: '2027-02-01',
+      inSeasonStart: '2027-03-01',
+      postseasonStart: '2027-05-18',
+      boysStateMeetDate: '2027-06-04',
+      girlsStateMeetDate: '2027-06-05',
+      banquetDate: '2027-06-12',
+    });
+
+    const created = buildSeasonMilestoneEvents(season, [], { teamLevel: 'high_school' });
+    expect(created.map((e) => e.id)).toEqual([
+      'EVT-SEA-TRACK-2027-callout',
+      'EVT-SEA-TRACK-2027-banquet',
+      'EVT-SEA-TRACK-2027-state-boys',
+      'EVT-SEA-TRACK-2027-state-girls',
+    ]);
+
+    const callOut = created.find((e) => e.id === 'EVT-SEA-TRACK-2027-callout')!;
+    expect(callOut.eventDate).toBe('2027-02-01');
+    expect(callOut.includeParents).toBe(true);
+    expect(callOut.eventCategory).toBe('Call-Out Meeting');
+    expect(callOut.timeline?.length).toBeGreaterThanOrEqual(4);
+
+    const banquet = created.find((e) => e.id === 'EVT-SEA-TRACK-2027-banquet')!;
+    expect(banquet.eventDate).toBe('2027-06-12');
+    expect(banquet.includeParents).toBe(true);
+    expect(banquet.eventCategory).toBe('Banquet');
+
+    // Simulate coach customizing location & date edit later -> preserves location and updates date without duplicates
+    const customizedCallOut: TeamEvent = {
+      ...callOut,
+      location: 'Student Life Center',
+      notes: 'Pizza served after',
+    };
+    const updatedSeason: Season = {
+      ...season,
+      callOutMeetingDate: '2027-02-03',
+    };
+    const resynced = buildSeasonMilestoneEvents(updatedSeason, [customizedCallOut, banquet], {
+      teamLevel: 'high_school',
+    });
+    const resyncedCallOut = resynced.find((e) => e.id === 'EVT-SEA-TRACK-2027-callout')!;
+    expect(resyncedCallOut.eventDate).toBe('2027-02-03');
+    expect(resyncedCallOut.location).toBe('Student Life Center');
+    expect(resyncedCallOut.notes).toBe('Pizza served after');
+
+    // Combined state meet when boys and girls share date
+    const xcSeason = buildSeasonFromMilestones({
+      id: 'SEA-XC-2027',
+      name: '2027 XC',
+      sport: 'XC',
+      isActive: true,
+      preseasonStart: '2027-06-05',
+      inSeasonStart: '2027-08-02',
+      postseasonStart: '2027-10-16',
+      boysStateMeetDate: '2027-10-30',
+      girlsStateMeetDate: '2027-10-30',
+    });
+    const xcCreated = buildSeasonMilestoneEvents(xcSeason, [], { teamLevel: 'high_school' });
+    expect(xcCreated).toHaveLength(1);
+    expect(xcCreated[0].id).toBe('EVT-SEA-XC-2027-state');
+    expect(xcCreated[0].meetType).toBe('xc');
   });
 });

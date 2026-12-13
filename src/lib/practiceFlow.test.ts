@@ -4,6 +4,7 @@ import type { PlanTemplate, PracticeFlowBlock, Routine, Workout } from '../types
 import {
   buildAllowedRoutineNameSet,
   buildRenamedRoutineMap,
+  getBuiltInRoutineMap,
   getEffectiveRoutines,
   hasCustomPracticeFlowOrder,
   movePracticeFlowBlock,
@@ -334,5 +335,44 @@ describe('practiceFlow & routines engine', () => {
       { kind: 'routine', routineName: 'Alpha Easy' },
     ]);
     expect(res.template.days[1]).toBe(template.days[1]);
+  });
+
+  it('allows overriding a built-in warmup/routine in-place per instance, propagating rename, and resetting to default', () => {
+    const builtInMap = getBuiltInRoutineMap(DEFAULT_ROUTINES);
+    const alphaBuiltIn = builtInMap.get('routine-alpha-easy');
+    expect(alphaBuiltIn).toBeDefined();
+
+    const editedBuiltIn: Routine = {
+      ...alphaBuiltIn!,
+      name: 'Alpha Easy (Modified)',
+      exercises: [
+        { id: 'ex-m1', order: 1, name: 'Planks', reps: '45s', prescription: 'Planks 45s' },
+      ],
+      isCustom: true,
+    };
+
+    const prevPool = getEffectiveRoutines(DEFAULT_ROUTINES, {
+      enabledDisciplines: ['distance'],
+    });
+    const nextPool = getEffectiveRoutines(DEFAULT_ROUTINES, {
+      enabledDisciplines: ['distance'],
+      customRoutines: [editedBuiltIn],
+    });
+
+    // Replaced in-place without duplicating Alpha Easy
+    expect(nextPool.filter((r) => r.id === 'routine-alpha-easy')).toHaveLength(1);
+    expect(nextPool.some((r) => r.name === 'Alpha Easy')).toBe(false);
+    expect(nextPool.find((r) => r.id === 'routine-alpha-easy')?.name).toBe('Alpha Easy (Modified)');
+
+    // Rename map picks up built-in rename across full pool comparison
+    const renamedMap = buildRenamedRoutineMap(prevPool, nextPool);
+    expect(renamedMap.get('alpha easy')).toBe('Alpha Easy (Modified)');
+
+    // Resetting removes custom override and restores built-in preset
+    const resetPool = getEffectiveRoutines(DEFAULT_ROUTINES, {
+      enabledDisciplines: ['distance'],
+      customRoutines: [],
+    });
+    expect(resetPool.find((r) => r.id === 'routine-alpha-easy')?.name).toBe('Alpha Easy');
   });
 });

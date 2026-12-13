@@ -623,9 +623,19 @@ export function AthleteMonthCalendar({
                   >
                     <Flag className="w-3.5 h-3.5 text-[var(--brand-accent)] shrink-0" />
                     <span className="truncate">{evt.title}</span>
+                    {evt.startTime && (
+                      <span className="text-[var(--text-secondary)] font-semibold shrink-0 tabular-nums">
+                        • {evt.startTime}
+                      </span>
+                    )}
                     {evt.location && (
                       <span className="text-[var(--text-muted)] font-normal truncate">
                         @ {evt.location}
+                      </span>
+                    )}
+                    {evt.includeParents && (
+                      <span className="ml-auto text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--emerald-soft)] text-[var(--emerald)] shrink-0">
+                        Parents Invited
                       </span>
                     )}
                   </div>
