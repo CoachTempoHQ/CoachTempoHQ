@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDownToLine,
@@ -62,7 +62,13 @@ import {
   getBandDisplayName,
   getBandPillProps,
 } from '../../lib/groupColors';
-import { getBandDiscipline } from '../../lib/disciplines';
+import {
+  DISCIPLINE_DISPLAY_ORDER,
+  doesBandAutoCascade,
+  getBandDiscipline,
+  getDisciplineLeaderBandId,
+  getDisciplineMeta,
+} from '../../lib/disciplines';
 import { DEFAULT_TRAINING_BANDS } from '../../lib/teamSettings';
 import {
   createUndoHistory,
@@ -297,9 +303,52 @@ export function WeeklyWorkoutPlanner({
     return map;
   }, [seasonWorkouts, season]);
 
-  const visibleGroups: AnyTrainingGroup[] = showPostseason
-    ? [...bandIds, ...POSTSEASON_GROUPS]
-    : [...bandIds];
+  const disciplineLeaderInfo = useMemo(() => {
+    const map = new Map<
+      DisciplineId,
+      { leaderId: string; leaderName: string; cascadingCount: number }
+    >();
+    for (const disc of DISCIPLINE_DISPLAY_ORDER) {
+      const inDisc = trainingBands.filter((b) => getBandDiscipline(b) === disc);
+      if (inDisc.length === 0) continue;
+      const dLeaderId = getDisciplineLeaderBandId(trainingBands, disc) ?? inDisc[0].id;
+      const cascadingCount = inDisc.filter((b) => doesBandAutoCascade(b)).length;
+      map.set(disc, {
+        leaderId: dLeaderId,
+        leaderName: getBandDisplayName(dLeaderId, trainingBands),
+        cascadingCount,
+      });
+    }
+    return map;
+  }, [trainingBands]);
+
+  const visibleBandSections = useMemo(() => {
+    const sections: Array<{ id: string; label: string; groups: AnyTrainingGroup[] }> = [];
+    for (const disc of DISCIPLINE_DISPLAY_ORDER) {
+      const inDisc = trainingBands.filter((b) => getBandDiscipline(b) === disc);
+      if (inDisc.length > 0) {
+        sections.push({
+          id: disc,
+          label: getDisciplineMeta(disc).label,
+          groups: inDisc.map((b) => b.id),
+        });
+      }
+    }
+    if (sections.length === 0 && bandIds.length > 0) {
+      sections.push({ id: 'distance', label: 'Distance', groups: [...bandIds] });
+    }
+    if (showPostseason) {
+      sections.push({
+        id: 'postseason',
+        label: 'Postseason Tiers',
+        groups: [...POSTSEASON_GROUPS],
+      });
+    }
+    return sections;
+  }, [trainingBands, bandIds, showPostseason]);
+
+  const hasMultipleDisciplineSections =
+    visibleBandSections.filter((s) => s.id !== 'postseason').length > 1;
 
   const handleSelectWeek = (nextWk: number) => {
     if (nextWk === selectedWeekNum) return;
@@ -838,150 +887,170 @@ export function WeeklyWorkoutPlanner({
             </thead>
 
             <tbody className="divide-y divide-[var(--border-subtle)]">
-              {visibleGroups.map((group) => {
-                const tot = weeklyTotals[group] ?? {
-                  totalMinutes: 0,
-                  estMiles: 0,
-                  prevMiles: null,
-                  deltaPct: null,
-                  hasJumpWarning: false,
-                  totalMeters: 0,
-                  highIntensityMeters: 0,
-                  prevMeters: null,
-                  meterDeltaPct: null,
-                  hasMeterJumpWarning: false,
-                };
-                const isPrimaryBand = bandIds.includes(group as TrainingGroup);
-                const bandDisc = isPrimaryBand
-                  ? getBandDiscipline(trainingBands.find((b) => b.id === group))
-                  : undefined;
-                const isSprintRollup =
-                  bandDisc === 'sprints' ||
-                  bandDisc === 'hurdles' ||
-                  (tot.totalMeters > 0 && tot.estMiles === 0);
-                const borderProps = getBandAccentBorderProps(group, trainingBands);
-                const pillProps = getBandPillProps(group, trainingBands);
-
-                return (
-                  <tr
-                    key={group}
-                    style={borderProps.style}
-                    className={`${borderProps.className} hover:bg-[var(--bg-surface)]/40 transition-colors`}
-                  >
-                    {/* Sticky Group Name */}
-                    <td className="sticky left-0 z-10 bg-[var(--bg-card)] px-3 py-2.5 border-r border-[var(--border-subtle)] align-top">
-                      <span
-                        style={pillProps.style}
-                        className={`inline-block px-2 py-0.5 rounded-full border text-xs font-extrabold ${pillProps.className}`}
+              {visibleBandSections.map((section) => (
+                <Fragment key={section.id}>
+                  {hasMultipleDisciplineSections && (
+                    <tr className="bg-[var(--bg-surface)]/80">
+                      <td
+                        colSpan={9}
+                        className="px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-[var(--text-secondary)] border-b border-[var(--border-subtle)]"
                       >
-                        {getBandDisplayName(group, trainingBands)}
-                      </span>
-                      {group === leaderId && (
-                        <p className="text-[10px] text-[var(--text-muted)] mt-1">Leader</p>
-                      )}
-                    </td>
+                        {section.label}
+                      </td>
+                    </tr>
+                  )}
+                  {section.groups.map((group) => {
+                    const tot = weeklyTotals[group] ?? {
+                      totalMinutes: 0,
+                      estMiles: 0,
+                      prevMiles: null,
+                      deltaPct: null,
+                      hasJumpWarning: false,
+                      totalMeters: 0,
+                      highIntensityMeters: 0,
+                      prevMeters: null,
+                      meterDeltaPct: null,
+                      hasMeterJumpWarning: false,
+                    };
+                    const isPrimaryBand = bandIds.includes(group as TrainingGroup);
+                    const bandDisc = isPrimaryBand
+                      ? getBandDiscipline(trainingBands.find((b) => b.id === group))
+                      : undefined;
+                    const discLeaderMeta = bandDisc
+                      ? disciplineLeaderInfo.get(bandDisc)
+                      : undefined;
+                    const rowLeaderId = discLeaderMeta?.leaderId ?? leaderId;
+                    const rowLeaderName = discLeaderMeta?.leaderName ?? leaderName;
+                    const isRowLeader =
+                      isPrimaryBand &&
+                      group === rowLeaderId &&
+                      (!hasMultipleDisciplineSections ||
+                        (discLeaderMeta?.cascadingCount ?? 0) > 1);
+                    const isSprintRollup =
+                      bandDisc === 'sprints' ||
+                      bandDisc === 'hurdles' ||
+                      (tot.totalMeters > 0 && tot.estMiles === 0);
+                    const borderProps = getBandAccentBorderProps(group, trainingBands);
+                    const pillProps = getBandPillProps(group, trainingBands);
 
-                    {/* 7 Day Cells */}
-                    {draftDays.map((day) => {
-                      const w = day.workout;
-                      const rx = w.groupPrescriptions[group] ?? { title: '', details: '' };
-                      const effectiveCellCategory = rx?.workoutCategory ?? w.workoutCategory;
-                      const isOff = effectiveCellCategory === 'Off';
-                      const isAuto = isAutoLevelCategory(w.workoutCategory);
-                      const isLinked =
-                        isPrimaryBand &&
-                        group !== leaderId &&
-                        isAuto &&
-                        Boolean(day.linkedGroups[group as TrainingGroup]);
-                      const isEdited =
-                        isPrimaryBand &&
-                        group !== leaderId &&
-                        isAuto &&
-                        day.linkedGroups[group as TrainingGroup] === false;
-
-                      return (
-                        <td
-                          key={`${group}-${day.date}`}
-                          className={`p-2 border-r border-[var(--border-subtle)] align-top ${
-                            isOff ? 'bg-[var(--bg-surface)]/50' : ''
-                          }`}
-                        >
-                          <PlannerCellEditor
-                            category={w.workoutCategory}
-                            prescription={rx}
-                            group={group}
-                            groupLabel={getBandDisplayName(group, trainingBands)}
-                            leaderLabel={leaderName}
-                            midBandLabel={midBandName}
-                            autoCutdownMin={
-                              isPrimaryBand && group !== leaderId && isAuto
-                                ? getBandCutdownMinutes(
-                                    group as TrainingGroup,
-                                    w.workoutCategory === 'Long Run',
-                                    trainingBands
-                                  )
-                                : undefined
-                            }
-                            isLinked={isLinked}
-                            isEdited={isEdited}
-                            showPostseasonFallback={showPostseason && !isPrimaryBand}
-                            defaultVolumeUnit={defaultVolumeUnit}
-                            raceDistances={
-                              enabledEvents && enabledEvents.length > 0 ? enabledEvents : undefined
-                            }
-                            workoutTypes={workoutTypes}
-                            availableCategories={scopedWorkoutTypes}
-                            overrideCategory={rx?.workoutCategory ?? null}
-                            overridePaceZone={rx?.primaryPaceZone ?? null}
-                            bandDiscipline={
-                              isPrimaryBand
-                                ? getBandDiscipline(trainingBands.find((b) => b.id === group))
-                                : undefined
-                            }
-                            onUpdateFields={(patch) =>
-                              updateDayInState(
-                                day.dayIndex,
-                                (cur) =>
-                                  updateStructuredCellInDraft(
-                                    cur,
-                                    group,
-                                    patch,
-                                    trainingBands,
-                                    workoutTypes
-                                  ),
-                                `cell:${day.dayIndex}:${group}`
-                              )
-                            }
-                            onRelink={() =>
-                              updateDayInState(day.dayIndex, (cur) =>
-                                relinkSingleGroup(
-                                  cur,
-                                  group as TrainingGroup,
-                                  trainingBands,
-                                  workoutTypes
-                                )
-                              )
-                            }
-                            onChangeOverrideCategory={(nextCat) =>
-                              updateDayInState(day.dayIndex, (cur) =>
-                                setGroupCategoryOverrideInDraft(
-                                  cur,
-                                  group,
-                                  nextCat,
-                                  trainingBands,
-                                  workoutTypes
-                                )
-                              )
-                            }
-                            onChangeOverridePaceZone={(nextZone) =>
-                              updateDayInState(day.dayIndex, (cur) =>
-                                setGroupPaceZoneOverrideInDraft(cur, group, nextZone)
-                              )
-                            }
-                          />
+                    return (
+                      <tr
+                        key={group}
+                        style={borderProps.style}
+                        className={`${borderProps.className} hover:bg-[var(--bg-surface)]/40 transition-colors`}
+                      >
+                        {/* Sticky Group Name */}
+                        <td className="sticky left-0 z-10 bg-[var(--bg-card)] px-3 py-2.5 border-r border-[var(--border-subtle)] align-top">
+                          <span
+                            style={pillProps.style}
+                            className={`inline-block px-2 py-0.5 rounded-full border text-xs font-extrabold ${pillProps.className}`}
+                          >
+                            {getBandDisplayName(group, trainingBands)}
+                          </span>
+                          {isRowLeader && (
+                            <p className="text-[10px] text-[var(--text-muted)] mt-1">Leader</p>
+                          )}
                         </td>
-                      );
-                    })}
+
+                        {/* 7 Day Cells */}
+                        {draftDays.map((day) => {
+                          const w = day.workout;
+                          const rx = w.groupPrescriptions[group] ?? { title: '', details: '' };
+                          const effectiveCellCategory = rx?.workoutCategory ?? w.workoutCategory;
+                          const isOff = effectiveCellCategory === 'Off';
+                          const isAuto = isAutoLevelCategory(w.workoutCategory);
+                          const isLinked =
+                            isPrimaryBand &&
+                            group !== rowLeaderId &&
+                            isAuto &&
+                            Boolean(day.linkedGroups[group as TrainingGroup]);
+                          const isEdited =
+                            isPrimaryBand &&
+                            group !== rowLeaderId &&
+                            isAuto &&
+                            day.linkedGroups[group as TrainingGroup] === false;
+
+                          return (
+                            <td
+                              key={`${group}-${day.date}`}
+                              className={`p-2 border-r border-[var(--border-subtle)] align-top ${
+                                isOff ? 'bg-[var(--bg-surface)]/50' : ''
+                              }`}
+                            >
+                              <PlannerCellEditor
+                                category={w.workoutCategory}
+                                prescription={rx}
+                                group={group}
+                                groupLabel={getBandDisplayName(group, trainingBands)}
+                                leaderLabel={rowLeaderName}
+                                midBandLabel={midBandName}
+                                autoCutdownMin={
+                                  isPrimaryBand && group !== rowLeaderId && isAuto
+                                    ? getBandCutdownMinutes(
+                                        group as TrainingGroup,
+                                        w.workoutCategory === 'Long Run',
+                                        trainingBands
+                                      )
+                                    : undefined
+                                }
+                                isLinked={isLinked}
+                                isEdited={isEdited}
+                                showPostseasonFallback={showPostseason && !isPrimaryBand}
+                                defaultVolumeUnit={defaultVolumeUnit}
+                                raceDistances={
+                                  enabledEvents && enabledEvents.length > 0
+                                    ? enabledEvents
+                                    : undefined
+                                }
+                                workoutTypes={workoutTypes}
+                                availableCategories={scopedWorkoutTypes}
+                                overrideCategory={rx?.workoutCategory ?? null}
+                                overridePaceZone={rx?.primaryPaceZone ?? null}
+                                bandDiscipline={bandDisc}
+                                onUpdateFields={(patch) =>
+                                  updateDayInState(
+                                    day.dayIndex,
+                                    (cur) =>
+                                      updateStructuredCellInDraft(
+                                        cur,
+                                        group,
+                                        patch,
+                                        trainingBands,
+                                        workoutTypes
+                                      ),
+                                    `cell:${day.dayIndex}:${group}`
+                                  )
+                                }
+                                onRelink={() =>
+                                  updateDayInState(day.dayIndex, (cur) =>
+                                    relinkSingleGroup(
+                                      cur,
+                                      group as TrainingGroup,
+                                      trainingBands,
+                                      workoutTypes
+                                    )
+                                  )
+                                }
+                                onChangeOverrideCategory={(nextCat) =>
+                                  updateDayInState(day.dayIndex, (cur) =>
+                                    setGroupCategoryOverrideInDraft(
+                                      cur,
+                                      group,
+                                      nextCat,
+                                      trainingBands,
+                                      workoutTypes
+                                    )
+                                  )
+                                }
+                                onChangeOverridePaceZone={(nextZone) =>
+                                  updateDayInState(day.dayIndex, (cur) =>
+                                    setGroupPaceZoneOverrideInDraft(cur, group, nextZone)
+                                  )
+                                }
+                              />
+                            </td>
+                          );
+                        })}
 
                     {/* Weekly Volume Rollup */}
                     <td className="p-2.5 align-top tabular-nums">
@@ -1035,6 +1104,8 @@ export function WeeklyWorkoutPlanner({
                   </tr>
                 );
               })}
+                </Fragment>
+              ))}
             </tbody>
           </table>
         </div>

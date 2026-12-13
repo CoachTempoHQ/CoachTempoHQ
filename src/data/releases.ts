@@ -2,6 +2,27 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.35.0',
+    date: '2026-12-13',
+    title: 'Discipline Subgroups & Multi-Event Group Management',
+    highlights: [
+      'Training color bands (Blue, Red, Gold, Green, Orange) now appear visually nested and indented under Distance, and you can drag and drop any subgroup handle to reorder or move it under another discipline in Settings → Disciplines & Subgroups.',
+      'Step-down progression, Leader badges, and cascading Easy/Long cut-downs now scope independently to each discipline so Sprint, Hurdle, or Mid-Distance subgroups never interfere with Distance cut-downs.',
+      'Weekly Planner rows, Roster filter pills, and Training Group dropdowns across Roster, Monthly Calendar, and Messages now group cleanly by discipline whenever a program coaches multiple disciplines.',
+    ],
+  },
+  {
+    version: '1.34.0',
+    date: '2026-12-13',
+    title: 'Multi-Child Parent View-Only Accounts & FERPA-Safe Messaging',
+    highlights: [
+      'Student-athletes and coaches can now generate 7-day single-use Parent invite codes (and revoke parent access anytime in Settings → Family / Parent Access).',
+      'Parents get a dedicated view-only view of their linked athlete(s)’ schedule, paces, progress, training log, and meets—plus a one-click Student switcher for multi-child families.',
+      'Parents can submit and update RSVPs ONLY on events explicitly marked "Parents Invited" (such as banquets and call-out meetings), while workouts and training logs remain strictly read-only.',
+      'Added FERPA-Safe Team, Group, and Coach-to-Athlete Messaging: athlete-to-athlete DMs are blocked everywhere, linked parents automatically get read-only visibility on all relevant threads, coaches can toggle messaging ON/OFF, and the Head Coach / Owner can audit all threads, resolve flagged messages, and export compliance CSVs.',
+    ],
+  },
+  {
     version: '1.33.0',
     date: '2026-12-13',
     title: 'Editable Built-In Routines, Sport-Driven Season Setup & Robust Event Creator',

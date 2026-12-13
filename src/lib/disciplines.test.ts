@@ -9,8 +9,13 @@ import {
   getAthleteDisciplines,
   getCoachDisciplines,
   getDefaultEventsForDisciplines,
+  getDefaultSubgroupsForDiscipline,
   getDefaultWorkoutTypesForDisciplines,
+  getDisciplineLeaderBandId,
+  getSubgroupsForDiscipline,
+  groupBandsByDiscipline,
   mergeScopedWorkoutSave,
+  moveBandToDiscipline,
   needsSprintHurdleDefaults,
   resolveDisciplineDayDetails,
   resolveWorkoutTemplate,
@@ -349,5 +354,71 @@ describe('multi-discipline & coach scoping helpers', () => {
         ...patch,
       })
     ).toBe(false);
+  });
+
+  it('groups subgroups by discipline and resolves per-discipline leaders', () => {
+    const distanceDefaults = getDefaultSubgroupsForDiscipline('distance');
+    expect(distanceDefaults.map((b) => b.id)).toEqual(['Blue', 'Red', 'Gold', 'Green', 'Orange']);
+    expect(distanceDefaults.every((b) => b.discipline === 'distance' && b.autoCascade === true)).toBe(
+      true
+    );
+    expect(getDefaultSubgroupsForDiscipline('sprints').map((b) => b.id)).toEqual([
+      'ShortSprints',
+      'LongSprints',
+    ]);
+    expect(getDefaultSubgroupsForDiscipline('hurdles').map((b) => b.id)).toEqual(['Hurdles']);
+    expect(getDefaultSubgroupsForDiscipline('mid_distance').map((b) => b.id)).toEqual([
+      'MidDistance',
+    ]);
+
+    const mixed: TrainingBand[] = [
+      { id: 'ShortSprints', name: 'Short Sprints', color: '#DC2626', discipline: 'sprints', autoCascade: false },
+      { id: 'LongSprints', name: 'Long Sprints', color: '#F97316', discipline: 'sprints', autoCascade: true },
+      { id: 'Blue', name: 'Blue', color: '#2563EB', discipline: 'distance', autoCascade: true },
+      { id: 'Red', name: 'Red', color: '#DC2626', discipline: 'distance', autoCascade: true },
+    ];
+
+    expect(getSubgroupsForDiscipline(mixed, 'distance').map((b) => b.id)).toEqual(['Blue', 'Red']);
+    expect(getSubgroupsForDiscipline(mixed, 'sprints').map((b) => b.id)).toEqual([
+      'ShortSprints',
+      'LongSprints',
+    ]);
+    expect(getDisciplineLeaderBandId(mixed, 'distance')).toBe('Blue');
+    expect(getDisciplineLeaderBandId(mixed, 'sprints')).toBe('LongSprints');
+    expect(getDisciplineLeaderBandId(mixed, 'hurdles')).toBeNull();
+
+    const grouped = groupBandsByDiscipline(mixed, ['distance', 'hurdles']);
+    expect(grouped.map((g) => `${g.discipline.id}:${g.bands.length}:${g.isEnabled}`)).toEqual([
+      'distance:2:true',
+      'sprints:2:false',
+      'hurdles:0:true',
+    ]);
+  });
+
+  it('reorders bands within a discipline and nests bands across disciplines via drag-and-drop', () => {
+    const bands: TrainingBand[] = [
+      { id: 'Blue', name: 'Blue', color: '#2563EB', discipline: 'distance', autoCascade: true },
+      { id: 'Red', name: 'Red', color: '#DC2626', discipline: 'distance', autoCascade: true, easyCutdownMin: 3, longCutdownMin: 5 },
+      { id: 'ShortSprints', name: 'Short Sprints', color: '#DC2626', discipline: 'sprints', autoCascade: false },
+    ];
+
+    // Reorder Red before Blue -> Red becomes Distance leader with cutdown overrides stripped
+    const reordered = moveBandToDiscipline(bands, 'Red', 'distance', 'Blue', 'before');
+    expect(reordered.map((b) => b.id)).toEqual(['Red', 'Blue', 'ShortSprints']);
+    expect(reordered[0].easyCutdownMin).toBeUndefined();
+    expect(reordered[0].longCutdownMin).toBeUndefined();
+
+    // Drag Red into Hurdles (empty discipline) -> updates discipline and sets autoCascade: false
+    const nestedToHurdles = moveBandToDiscipline(bands, 'Red', 'hurdles');
+    const movedRed = nestedToHurdles.find((b) => b.id === 'Red')!;
+    expect(movedRed.discipline).toBe('hurdles');
+    expect(movedRed.autoCascade).toBe(false);
+    expect(movedRed.easyCutdownMin).toBeUndefined();
+
+    // Drag ShortSprints into Distance after Blue -> updates discipline & turns step-down on
+    const nestedToDistance = moveBandToDiscipline(bands, 'ShortSprints', 'distance', 'Blue', 'after');
+    expect(nestedToDistance.map((b) => b.id)).toEqual(['Blue', 'ShortSprints', 'Red']);
+    expect(nestedToDistance[1].discipline).toBe('distance');
+    expect(nestedToDistance[1].autoCascade).toBe(true);
   });
 });

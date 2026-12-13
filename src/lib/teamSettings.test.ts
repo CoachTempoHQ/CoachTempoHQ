@@ -187,4 +187,59 @@ describe('teamSettings & dynamic group colors', () => {
     expect(getTeamModeLabel('high_school', 'high_school')).toBe('Team Mode');
     expect(getTeamModeLabel('adult')).toBe('Adult 1-on-1');
   });
+
+  it('strips cut-down overrides per discipline leader even when another discipline precedes it', () => {
+    const clean = sanitizeTeamSettings({
+      trainingBands: [
+        {
+          id: 'ShortSprints',
+          name: 'Short Sprints',
+          color: '#DC2626',
+          discipline: 'sprints',
+          easyCutdownMin: 4,
+          longCutdownMin: 6,
+        },
+        {
+          id: 'LongSprints',
+          name: 'Long Sprints',
+          color: '#F97316',
+          discipline: 'sprints',
+          autoCascade: true,
+          easyCutdownMin: 5,
+          longCutdownMin: 8,
+        },
+        {
+          id: 'Blue',
+          name: 'Blue',
+          color: '#2563EB',
+          discipline: 'distance',
+          easyCutdownMin: 3,
+          longCutdownMin: 5,
+        },
+        {
+          id: 'Red',
+          name: 'Red',
+          color: '#DC2626',
+          discipline: 'distance',
+          easyCutdownMin: 3,
+          longCutdownMin: 5,
+        },
+      ],
+    });
+
+    expect(clean.trainingBands[0]).toEqual({
+      id: 'ShortSprints',
+      name: 'Short Sprints',
+      color: '#DC2626',
+      discipline: 'sprints',
+    });
+    expect(clean.trainingBands[1].easyCutdownMin).toBe(5);
+    expect(clean.trainingBands[2]).toEqual({
+      id: 'Blue',
+      name: 'Blue',
+      color: '#2563EB',
+      discipline: 'distance',
+    });
+    expect(clean.trainingBands[3].easyCutdownMin).toBe(3);
+  });
 });

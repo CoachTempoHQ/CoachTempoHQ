@@ -10,6 +10,7 @@ import type {
   TeamSettings,
   TenantWorkoutType,
   TrainingBand,
+  TrainingGroup,
   Workout,
   WorkoutCategory,
   WorkoutInputTemplate,
@@ -252,6 +253,21 @@ const LEGACY_DISTANCE_CATEGORY_SET = new Set([
   'Off',
 ]);
 
+export const DISCIPLINE_DISPLAY_ORDER: DisciplineId[] = [
+  'distance',
+  'mid_distance',
+  'sprints',
+  'hurdles',
+];
+
+export const DISTANCE_BAND_PRESETS: TrainingBand[] = [
+  { id: 'Blue', name: 'Blue', color: '#2563EB', discipline: 'distance', autoCascade: true },
+  { id: 'Red', name: 'Red', color: '#DC2626', discipline: 'distance', autoCascade: true },
+  { id: 'Gold', name: 'Gold', color: '#C8A951', discipline: 'distance', autoCascade: true },
+  { id: 'Green', name: 'Green', color: '#059669', discipline: 'distance', autoCascade: true },
+  { id: 'Orange', name: 'Orange', color: '#F97316', discipline: 'distance', autoCascade: true },
+];
+
 export const SPRINT_HURDLE_BAND_PRESETS: TrainingBand[] = [
   {
     id: 'ShortSprints',
@@ -283,6 +299,18 @@ export const MID_DISTANCE_BAND_PRESET: TrainingBand = {
   discipline: 'mid_distance',
   autoCascade: false,
 };
+
+export function getDefaultSubgroupsForDiscipline(discipline: DisciplineId): TrainingBand[] {
+  if (discipline === 'distance') {
+    return DISTANCE_BAND_PRESETS.map((b) => ({ ...b }));
+  }
+  if (discipline === 'mid_distance') {
+    return [{ ...MID_DISTANCE_BAND_PRESET }];
+  }
+  return SPRINT_HURDLE_BAND_PRESETS.filter(
+    (b) => (b.discipline ?? 'sprints') === discipline
+  ).map((b) => ({ ...b }));
+}
 
 export function getDisciplineMeta(id: DisciplineId): DisciplineMeta {
   return ALL_DISCIPLINES.find((d) => d.id === id) ?? ALL_DISCIPLINES[3];
@@ -412,6 +440,105 @@ export function doesBandAutoCascade(band: TrainingBand | undefined): boolean {
   if (typeof band.autoCascade === 'boolean') return band.autoCascade;
   const disc = getBandDiscipline(band);
   return disc === 'distance' || disc === 'mid_distance';
+}
+
+export function getSubgroupsForDiscipline<T extends TrainingGroup | TrainingBand>(
+  bands: ReadonlyArray<T>,
+  discipline: DisciplineId
+): T[] {
+  return bands.filter((b) => {
+    const disc = typeof b === 'string' ? 'distance' : getBandDiscipline(b);
+    return disc === discipline;
+  });
+}
+
+export function getDisciplineLeaderBandId(
+  bands: ReadonlyArray<TrainingGroup | TrainingBand>,
+  discipline: DisciplineId
+): TrainingGroup | null {
+  const inDisc = getSubgroupsForDiscipline(bands, discipline);
+  if (inDisc.length === 0) return null;
+  const cascading = inDisc.find((b) => typeof b === 'string' || doesBandAutoCascade(b));
+  const chosen = cascading ?? inDisc[0];
+  return typeof chosen === 'string' ? chosen : chosen.id;
+}
+
+export function groupBandsByDiscipline(
+  bands: TrainingBand[],
+  enabledDisciplines?: DisciplineId[]
+): Array<{ discipline: DisciplineMeta; bands: TrainingBand[]; isEnabled: boolean }> {
+  const active =
+    enabledDisciplines && enabledDisciplines.length > 0
+      ? enabledDisciplines
+      : (['distance'] as DisciplineId[]);
+  const activeSet = new Set(active);
+  const orderedIds: DisciplineId[] = [];
+  for (const d of DISCIPLINE_DISPLAY_ORDER) {
+    const hasBands = bands.some((b) => getBandDiscipline(b) === d);
+    if (activeSet.has(d) || hasBands) {
+      orderedIds.push(d);
+    }
+  }
+  return orderedIds.map((d) => ({
+    discipline: getDisciplineMeta(d),
+    bands: bands.filter((b) => getBandDiscipline(b) === d),
+    isEnabled: activeSet.has(d),
+  }));
+}
+
+export function moveBandToDiscipline(
+  bands: TrainingBand[],
+  draggedBandId: string,
+  targetDiscipline: DisciplineId,
+  targetBandId?: string | null,
+  position: 'before' | 'after' = 'before'
+): TrainingBand[] {
+  const dragged = bands.find((b) => b.id === draggedBandId);
+  if (!dragged || targetBandId === draggedBandId) return bands;
+
+  const prevDisc = getBandDiscipline(dragged);
+  const { easyCutdownMin: _e, longCutdownMin: _l, ...draggedRest } = dragged;
+  const updatedDragged: TrainingBand =
+    prevDisc === targetDiscipline
+      ? { ...dragged, discipline: targetDiscipline }
+      : {
+          ...draggedRest,
+          discipline: targetDiscipline,
+          autoCascade: targetDiscipline === 'distance' || targetDiscipline === 'mid_distance',
+        };
+
+  const without = bands.filter((b) => b.id !== draggedBandId);
+  let insertIndex = -1;
+
+  if (targetBandId) {
+    const targetIdx = without.findIndex(
+      (b) => b.id === targetBandId && getBandDiscipline(b) === targetDiscipline
+    );
+    if (targetIdx >= 0) {
+      insertIndex = position === 'after' ? targetIdx + 1 : targetIdx;
+    }
+  }
+
+  if (insertIndex < 0) {
+    let lastDiscIdx = -1;
+    without.forEach((b, idx) => {
+      if (getBandDiscipline(b) === targetDiscipline) lastDiscIdx = idx;
+    });
+    insertIndex = lastDiscIdx >= 0 ? lastDiscIdx + 1 : without.length;
+  }
+
+  const next = [...without];
+  next.splice(insertIndex, 0, updatedDragged);
+
+  const affected = new Set<DisciplineId>([prevDisc, targetDiscipline]);
+  const seenAffected = new Set<DisciplineId>();
+  return next.map((b) => {
+    const d = getBandDiscipline(b);
+    if (!affected.has(d) || seenAffected.has(d)) return b;
+    seenAffected.add(d);
+    const { easyCutdownMin: _pe, longCutdownMin: _pl, ...rest } = b;
+    return rest;
+  });
 }
 
 export function getEnabledDisciplines(
