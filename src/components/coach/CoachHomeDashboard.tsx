@@ -422,7 +422,7 @@ export function CoachHomeDashboard({
 
             <button
               type="button"
-              onClick={() => onOpenWeekInPlanner(weekSnapshot.weekNum, todayIso)}
+              onClick={() => onOpenWeekInPlanner(weekSnapshot.weekNum)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-semibold"
             >
               <CalendarRange className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
@@ -799,7 +799,7 @@ export function CoachHomeDashboard({
             </div>
             <button
               type="button"
-              onClick={() => onOpenWeekInPlanner(adultSnapshot.weekNum, todayIso)}
+              onClick={() => onOpenWeekInPlanner(adultSnapshot.weekNum)}
               className="inline-flex items-center gap-1 text-xs font-bold text-[var(--brand-accent)] hover:underline"
             >
               Open 1-on-1 Planner <ArrowUpRight className="w-3.5 h-3.5" />
@@ -955,7 +955,7 @@ export function CoachHomeDashboard({
             </div>
             <button
               type="button"
-              onClick={() => onOpenWeekInPlanner(weekSnapshot.weekNum, todayIso)}
+              onClick={() => onOpenWeekInPlanner(weekSnapshot.weekNum)}
               className="inline-flex items-center gap-1 text-xs font-bold text-[var(--brand-accent)] hover:underline"
             >
               Edit Full Week <ArrowUpRight className="w-3.5 h-3.5" />

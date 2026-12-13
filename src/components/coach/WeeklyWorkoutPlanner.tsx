@@ -113,6 +113,8 @@ function formatDayColumnHeader(isoDate: string): { weekday: string; md: string }
   };
 }
 
+let lastConsumedOpenDateNonce: number | null = null;
+
 export function WeeklyWorkoutPlanner({
   season,
   seasons,
@@ -196,24 +198,37 @@ export function WeeklyWorkoutPlanner({
   const [showTemplateInput, setShowTemplateInput] = useState(false);
   const [templateName, setTemplateName] = useState('');
   const [showSavedTemplates, setShowSavedTemplates] = useState(false);
-  const pendingOpenDateRef = useRef<string | null>(initialOpenDate ?? null);
+  const selectedWeekNumRef = useRef<number>(selectedWeekNum);
+  selectedWeekNumRef.current = selectedWeekNum;
+  const lastHandledNavNonceRef = useRef<number | null>(navNonce ?? null);
+  const pendingOpenDateRef = useRef<string | null>(
+    initialOpenDate && (navNonce == null || navNonce !== lastConsumedOpenDateNonce)
+      ? initialOpenDate
+      : null
+  );
 
-  // Sync week selection and optional target day drawer when jumping from ScheduleView
+  // Sync week selection and optional target day drawer ONCE per new navNonce jump
   useEffect(() => {
-    if (navNonce == null) return;
-    if (initialOpenDate) {
-      pendingOpenDateRef.current = initialOpenDate;
-    }
-    if (initialWeekNum != null && initialWeekNum !== selectedWeekNum) {
+    if (navNonce == null || navNonce === lastHandledNavNonceRef.current) return;
+    lastHandledNavNonceRef.current = navNonce;
+
+    if (initialWeekNum != null && initialWeekNum !== selectedWeekNumRef.current) {
+      pendingOpenDateRef.current = initialOpenDate ?? null;
       setSelectedWeekNum(initialWeekNum);
-    } else if (initialOpenDate) {
-      const idx = draftDays.findIndex((d) => d.date === initialOpenDate);
+      return;
+    }
+
+    if (initialOpenDate && navNonce !== lastConsumedOpenDateNonce) {
+      const idx = draftDaysRef.current.findIndex((d) => d.date === initialOpenDate);
       if (idx >= 0) {
         setDrawerDayIndex(idx);
         pendingOpenDateRef.current = null;
+        lastConsumedOpenDateNonce = navNonce;
+      } else {
+        pendingOpenDateRef.current = initialOpenDate;
       }
     }
-  }, [initialWeekNum, initialOpenDate, navNonce, selectedWeekNum, draftDays]);
+  }, [navNonce, initialWeekNum, initialOpenDate]);
 
   const activeWeekMeta = useMemo(
     () =>
@@ -252,6 +267,9 @@ export function WeeklyWorkoutPlanner({
       const matchIdx = nextDraft.findIndex((d) => d.date === pendingOpenDateRef.current);
       setDrawerDayIndex(matchIdx >= 0 ? matchIdx : null);
       pendingOpenDateRef.current = null;
+      if (lastHandledNavNonceRef.current != null) {
+        lastConsumedOpenDateNonce = lastHandledNavNonceRef.current;
+      }
     } else if (weekChanged) {
       setDrawerDayIndex(null);
     }

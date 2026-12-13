@@ -9,6 +9,7 @@ export const RELEASES: ReleaseEntry[] = [
       'Added direct `Subscribe` / `Subscribe Calendar` buttons across Coach Studio (Coach Home, Weekly Planner, Adult Weekly Planner, Monthly Calendar, and Coach Meets & Events) for one-click Coach Master Calendar or subgroup feeds.',
       'Surfaced Apple Calendar & Google Calendar Sync inside Settings → Integrations for coaches alongside Account settings.',
       'Added a runner feed selector inside the Calendar Sync dialog when coaching in Adult 1-on-1 Mode so coaches can subscribe to or export any runner’s schedule.',
+      'Fixed Weekly Workout Planner so clicking Save Week (or editing cells / switching weeks after jumping from Coach Home) no longer unexpectedly pops open today’s day editor drawer.',
     ],
   },
   {
