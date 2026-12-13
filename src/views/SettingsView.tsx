@@ -11,6 +11,7 @@ import {
   Dumbbell,
   Edit3,
   ExternalLink,
+  GripVertical,
   Image as ImageIcon,
   Layers,
   LayoutGrid,
@@ -68,6 +69,7 @@ import {
   getDisciplineMeta,
   getEnabledDisciplines,
   groupBandsByDiscipline,
+  moveBandToDiscipline,
   needsSprintHurdleDefaults,
 } from '../lib/disciplines';
 import {
@@ -295,6 +297,12 @@ export function SettingsView({
   const [draft, setDraft] = useState<TeamSettings>(() => cloneSettings(settings));
   const [bandReassignments, setBandReassignments] = useState<Record<string, string>>({});
   const [expandedColorBandId, setExpandedColorBandId] = useState<string | null>(null);
+  const [draggingBandId, setDraggingBandId] = useState<string | null>(null);
+  const [dragOverDiscipline, setDragOverDiscipline] = useState<DisciplineId | null>(null);
+  const [dragOverBandTarget, setDragOverBandTarget] = useState<{
+    bandId: string;
+    position: 'before' | 'after';
+  } | null>(null);
   const [editingCutdown, setEditingCutdown] = useState<Record<string, string>>({});
   const [editingWorkoutTypeId, setEditingWorkoutTypeId] = useState<string | null>(null);
   const [newWorkoutLabel, setNewWorkoutLabel] = useState('');
@@ -3187,7 +3195,7 @@ export function SettingsView({
                 <p className="text-[11px] text-[var(--text-muted)]">
                   {draft.coachingMode === 'adult'
                     ? 'Color-coded tags used to organize, filter, and slice adult runners (workouts are programmed 1-on-1).'
-                    : 'Distance color bands live under Distance, and every enabled discipline can add, edit, reorder, and remove its own subgroups.'}
+                    : 'Color bands are nested under Distance by default. Drag and drop any subgroup handle to reorder or nest it under another discipline.'}
                 </p>
               </div>
             </div>
@@ -3214,11 +3222,39 @@ export function SettingsView({
           </div>
 
           {(() => {
+            const clearDragState = () => {
+              setDraggingBandId(null);
+              setDragOverDiscipline(null);
+              setDragOverBandTarget(null);
+            };
+
+            const handleDropBandOnDiscipline = (
+              draggedId: string,
+              targetDiscipline: DisciplineId,
+              targetBandId?: string | null,
+              position: 'before' | 'after' = 'before'
+            ) => {
+              if (!draggedId) return;
+              setDraft((prev) => ({
+                ...prev,
+                trainingBands: moveBandToDiscipline(
+                  prev.trainingBands,
+                  draggedId,
+                  targetDiscipline,
+                  targetBandId,
+                  position
+                ),
+              }));
+              clearDragState();
+            };
+
             const renderSubgroupRow = (
               band: TrainingBand,
               opts: {
                 indexInList: number;
                 totalInList: number;
+                disciplineId?: DisciplineId;
+                nested?: boolean;
                 cascadeLeaderId: string | null;
                 showDisciplineControls: boolean;
                 disciplineScopeBands: TrainingBand[];
@@ -3231,6 +3267,10 @@ export function SettingsView({
               const isExpanded = expandedColorBandId === band.id;
               const isCascading = doesBandAutoCascade(band);
               const isLeader = opts.cascadeLeaderId === band.id;
+              const isDragged = draggingBandId === band.id;
+              const dropPos =
+                dragOverBandTarget?.bandId === band.id ? dragOverBandTarget.position : null;
+              const isDraggable = Boolean(opts.disciplineId);
               const easyCutdownVal = getBandCutdownMinutes(
                 band.id,
                 false,
@@ -3255,11 +3295,69 @@ export function SettingsView({
               return (
                 <div
                   key={band.id}
-                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-3 space-y-2.5"
+                  draggable={isDraggable}
+                  onDragStart={(e) => {
+                    if (!isDraggable) return;
+                    const tag = (e.target as HTMLElement | null)?.tagName;
+                    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') {
+                      e.preventDefault();
+                      return;
+                    }
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', band.id);
+                    setDraggingBandId(band.id);
+                  }}
+                  onDragEnd={clearDragState}
+                  onDragOver={(e) => {
+                    if (!isDraggable || !opts.disciplineId || !draggingBandId || draggingBandId === band.id) {
+                      return;
+                    }
+                    e.preventDefault();
+                    e.stopPropagation();
+                    e.dataTransfer.dropEffect = 'move';
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const pos: 'before' | 'after' =
+                      e.clientY >= rect.top + rect.height / 2 ? 'after' : 'before';
+                    setDragOverDiscipline(opts.disciplineId);
+                    setDragOverBandTarget({ bandId: band.id, position: pos });
+                  }}
+                  onDrop={(e) => {
+                    if (!isDraggable || !opts.disciplineId) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const draggedId =
+                      draggingBandId || e.dataTransfer.getData('text/plain');
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const pos: 'before' | 'after' =
+                      e.clientY >= rect.top + rect.height / 2 ? 'after' : 'before';
+                    handleDropBandOnDiscipline(draggedId, opts.disciplineId, band.id, pos);
+                  }}
+                  className={`relative rounded-xl border bg-[var(--bg-input)] p-3 space-y-2.5 transition ${
+                    opts.nested
+                      ? "before:content-[''] before:hidden sm:before:block before:absolute before:-left-4 before:top-1/2 before:w-3 before:h-px before:bg-[var(--border-subtle)]"
+                      : ''
+                  } ${
+                    isDragged
+                      ? 'opacity-45 border-dashed border-[var(--brand-accent)]'
+                      : dropPos === 'before'
+                        ? 'border-[var(--border-subtle)] border-t-2 border-t-[var(--brand-accent)]'
+                        : dropPos === 'after'
+                          ? 'border-[var(--border-subtle)] border-b-2 border-b-[var(--brand-accent)]'
+                          : 'border-[var(--border-subtle)]'
+                  }`}
                 >
                   <div className="flex flex-wrap items-center gap-2.5 lg:grid lg:grid-cols-[auto_auto_minmax(150px,1fr)_auto_auto_auto] lg:items-center lg:gap-3">
-                    {/* Reorder Up/Down */}
+                    {/* Drag Handle & Reorder Up/Down */}
                     <div className="flex items-center gap-1 shrink-0">
+                      {isDraggable && (
+                        <span
+                          title="Drag to reorder or nest under another discipline"
+                          aria-label={`Drag ${band.name || band.id}`}
+                          className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-grab active:cursor-grabbing"
+                        >
+                          <GripVertical className="w-4 h-4" />
+                        </span>
+                      )}
                       <button
                         type="button"
                         disabled={opts.indexInList === 0}
@@ -3522,10 +3620,39 @@ export function SettingsView({
                       !existingNameSet.has(p.name.trim().toLowerCase())
                   );
 
+                  const isDropDisciplineActive =
+                    draggingBandId !== null && dragOverDiscipline === discipline.id;
+
                   return (
                     <div
                       key={discipline.id}
-                      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/45 p-3.5 space-y-3"
+                      onDragOver={(e) => {
+                        if (!draggingBandId) return;
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = 'move';
+                        setDragOverDiscipline(discipline.id);
+                        setDragOverBandTarget(null);
+                      }}
+                      onDragLeave={(e) => {
+                        if (
+                          !e.currentTarget.contains(e.relatedTarget as Node | null) &&
+                          dragOverDiscipline === discipline.id
+                        ) {
+                          setDragOverDiscipline(null);
+                          setDragOverBandTarget(null);
+                        }
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const draggedId =
+                          draggingBandId || e.dataTransfer.getData('text/plain');
+                        handleDropBandOnDiscipline(draggedId, discipline.id);
+                      }}
+                      className={`rounded-xl border p-3.5 space-y-3 transition-colors ${
+                        isDropDisciplineActive
+                          ? 'border-[var(--brand-accent)] bg-[var(--gold-soft)]/35'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-surface)]/45'
+                      }`}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2 min-w-0">
@@ -3538,6 +3665,11 @@ export function SettingsView({
                           {!isEnabled && (
                             <span className="px-2 py-0.5 rounded-full bg-[var(--amber-soft)] text-[var(--amber)] text-[10px] font-bold">
                               Discipline disabled (reassign or enable above)
+                            </span>
+                          )}
+                          {isDropDisciplineActive && (
+                            <span className="px-2 py-0.5 rounded-full bg-[var(--brand-primary)] text-[var(--brand-accent)] text-[10px] font-bold">
+                              Drop to nest under {discipline.label}
                             </span>
                           )}
                         </div>
@@ -3563,97 +3695,123 @@ export function SettingsView({
                         </div>
                       </div>
 
-                      {cascadingDiscBands.length > 1 && (
-                        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)]/75 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-                          <div className="text-[11px] text-[var(--text-secondary)]">
-                            <span className="font-bold text-[var(--text-primary)]">
-                              Quick step ({discipline.shortLabel})
-                            </span>{' '}
-                            <span className="text-[var(--text-muted)]">
-                              (uniform cut-downs down {discipline.shortLabel} step-down subgroups)
-                            </span>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2 text-xs">
-                            <label className="inline-flex items-center gap-1 font-semibold text-[var(--text-secondary)]">
-                              <span>Easy &minus;</span>
-                              <input
-                                type="number"
-                                min={0}
-                                max={60}
-                                step={1}
-                                aria-label={`${discipline.shortLabel} easy run step per band minutes`}
-                                placeholder={String(DEFAULT_EASY_CUTDOWN_MIN)}
-                                value={stepInputs.easy}
-                                onChange={(e) =>
-                                  setStepInputsByDisc((prev) => ({
-                                    ...prev,
-                                    [discipline.id]: {
-                                      easy: e.target.value,
-                                      long: prev[discipline.id]?.long ?? '',
-                                    },
-                                  }))
+                      <div
+                        className={`ml-3 sm:ml-5 pl-3 sm:pl-4 border-l-2 space-y-2.5 transition-colors ${
+                          isDropDisciplineActive
+                            ? 'border-[var(--brand-accent)]'
+                            : 'border-[var(--border-subtle)]'
+                        }`}
+                      >
+                        {cascadingDiscBands.length > 1 && (
+                          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)]/75 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                            <div className="text-[11px] text-[var(--text-secondary)]">
+                              <span className="font-bold text-[var(--text-primary)]">
+                                Quick step ({discipline.shortLabel})
+                              </span>{' '}
+                              <span className="text-[var(--text-muted)]">
+                                (uniform cut-downs down {discipline.shortLabel} step-down subgroups)
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 text-xs">
+                              <label className="inline-flex items-center gap-1 font-semibold text-[var(--text-secondary)]">
+                                <span>Easy &minus;</span>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={60}
+                                  step={1}
+                                  aria-label={`${discipline.shortLabel} easy run step per band minutes`}
+                                  placeholder={String(DEFAULT_EASY_CUTDOWN_MIN)}
+                                  value={stepInputs.easy}
+                                  onChange={(e) =>
+                                    setStepInputsByDisc((prev) => ({
+                                      ...prev,
+                                      [discipline.id]: {
+                                        easy: e.target.value,
+                                        long: prev[discipline.id]?.long ?? '',
+                                      },
+                                    }))
+                                  }
+                                  className="w-14 px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] text-center font-bold tabular-nums"
+                                />
+                                <span>m</span>
+                              </label>
+                              <label className="inline-flex items-center gap-1 font-semibold text-[var(--text-secondary)]">
+                                <span>Long &minus;</span>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={90}
+                                  step={1}
+                                  aria-label={`${discipline.shortLabel} long run step per band minutes`}
+                                  placeholder={String(DEFAULT_LONG_CUTDOWN_MIN)}
+                                  value={stepInputs.long}
+                                  onChange={(e) =>
+                                    setStepInputsByDisc((prev) => ({
+                                      ...prev,
+                                      [discipline.id]: {
+                                        easy: prev[discipline.id]?.easy ?? '',
+                                        long: e.target.value,
+                                      },
+                                    }))
+                                  }
+                                  className="w-14 px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] text-center font-bold tabular-nums"
+                                />
+                                <span>m</span>
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleApplyUniformCutdownsForDiscipline(discipline.id)
                                 }
-                                className="w-14 px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] text-center font-bold tabular-nums"
-                              />
-                              <span>m</span>
-                            </label>
-                            <label className="inline-flex items-center gap-1 font-semibold text-[var(--text-secondary)]">
-                              <span>Long &minus;</span>
-                              <input
-                                type="number"
-                                min={0}
-                                max={90}
-                                step={1}
-                                aria-label={`${discipline.shortLabel} long run step per band minutes`}
-                                placeholder={String(DEFAULT_LONG_CUTDOWN_MIN)}
-                                value={stepInputs.long}
-                                onChange={(e) =>
-                                  setStepInputsByDisc((prev) => ({
-                                    ...prev,
-                                    [discipline.id]: {
-                                      easy: prev[discipline.id]?.easy ?? '',
-                                      long: e.target.value,
-                                    },
-                                  }))
-                                }
-                                className="w-14 px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] text-center font-bold tabular-nums"
-                              />
-                              <span>m</span>
-                            </label>
-                            <button
-                              type="button"
-                              onClick={() => handleApplyUniformCutdownsForDiscipline(discipline.id)}
-                              className="px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-[11px] font-bold text-[var(--text-primary)] transition"
-                            >
-                              Apply Evenly
-                            </button>
+                                className="px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-[11px] font-bold text-[var(--text-primary)] transition"
+                              >
+                                Apply Evenly
+                              </button>
+                            </div>
                           </div>
-                        </div>
-                      )}
+                        )}
 
-                      {discBands.length === 0 ? (
-                        <p className="text-xs text-[var(--text-muted)] italic py-2">
-                          No subgroups added under {discipline.label} yet. Click{' '}
-                          <span className="font-semibold text-[var(--text-secondary)]">
-                            Add {discipline.shortLabel} Subgroup
-                          </span>{' '}
-                          above to create one.
-                        </p>
-                      ) : (
-                        <div className="space-y-2">
-                          {discBands.map((band, index) =>
-                            renderSubgroupRow(band, {
-                              indexInList: index,
-                              totalInList: discBands.length,
-                              cascadeLeaderId,
-                              showDisciplineControls:
-                                draftDisciplines.length > 1 || !isEnabled,
-                              disciplineScopeBands: discBands,
-                              onMove: (delta) => handleMoveBandWithinDiscipline(band.id, delta),
-                            })
-                          )}
-                        </div>
-                      )}
+                        {discBands.length === 0 ? (
+                          <div
+                            className={`rounded-xl border border-dashed px-3.5 py-3 text-xs italic transition-colors ${
+                              isDropDisciplineActive
+                                ? 'border-[var(--brand-accent)] bg-[var(--gold-soft)]/40 text-[var(--text-primary)] font-semibold not-italic'
+                                : 'border-[var(--border-subtle)] bg-[var(--bg-card)]/40 text-[var(--text-muted)]'
+                            }`}
+                          >
+                            {isDropDisciplineActive ? (
+                              <span>Drop subgroup here to nest under {discipline.label}</span>
+                            ) : (
+                              <span>
+                                No subgroups nested under {discipline.label} yet. Drag a subgroup
+                                here or click{' '}
+                                <span className="font-semibold text-[var(--text-secondary)] not-italic">
+                                  Add {discipline.shortLabel} Subgroup
+                                </span>{' '}
+                                above.
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="space-y-2">
+                            {discBands.map((band, index) =>
+                              renderSubgroupRow(band, {
+                                indexInList: index,
+                                totalInList: discBands.length,
+                                disciplineId: discipline.id,
+                                nested: true,
+                                cascadeLeaderId,
+                                showDisciplineControls:
+                                  draftDisciplines.length > 1 || !isEnabled,
+                                disciplineScopeBands: discBands,
+                                onMove: (delta) =>
+                                  handleMoveBandWithinDiscipline(band.id, delta),
+                              })
+                            )}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   );
                 })}

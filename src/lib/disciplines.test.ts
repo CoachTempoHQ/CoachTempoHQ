@@ -15,6 +15,7 @@ import {
   getSubgroupsForDiscipline,
   groupBandsByDiscipline,
   mergeScopedWorkoutSave,
+  moveBandToDiscipline,
   needsSprintHurdleDefaults,
   resolveDisciplineDayDetails,
   resolveWorkoutTemplate,
@@ -392,5 +393,32 @@ describe('multi-discipline & coach scoping helpers', () => {
       'sprints:2:false',
       'hurdles:0:true',
     ]);
+  });
+
+  it('reorders bands within a discipline and nests bands across disciplines via drag-and-drop', () => {
+    const bands: TrainingBand[] = [
+      { id: 'Blue', name: 'Blue', color: '#2563EB', discipline: 'distance', autoCascade: true },
+      { id: 'Red', name: 'Red', color: '#DC2626', discipline: 'distance', autoCascade: true, easyCutdownMin: 3, longCutdownMin: 5 },
+      { id: 'ShortSprints', name: 'Short Sprints', color: '#DC2626', discipline: 'sprints', autoCascade: false },
+    ];
+
+    // Reorder Red before Blue -> Red becomes Distance leader with cutdown overrides stripped
+    const reordered = moveBandToDiscipline(bands, 'Red', 'distance', 'Blue', 'before');
+    expect(reordered.map((b) => b.id)).toEqual(['Red', 'Blue', 'ShortSprints']);
+    expect(reordered[0].easyCutdownMin).toBeUndefined();
+    expect(reordered[0].longCutdownMin).toBeUndefined();
+
+    // Drag Red into Hurdles (empty discipline) -> updates discipline and sets autoCascade: false
+    const nestedToHurdles = moveBandToDiscipline(bands, 'Red', 'hurdles');
+    const movedRed = nestedToHurdles.find((b) => b.id === 'Red')!;
+    expect(movedRed.discipline).toBe('hurdles');
+    expect(movedRed.autoCascade).toBe(false);
+    expect(movedRed.easyCutdownMin).toBeUndefined();
+
+    // Drag ShortSprints into Distance after Blue -> updates discipline & turns step-down on
+    const nestedToDistance = moveBandToDiscipline(bands, 'ShortSprints', 'distance', 'Blue', 'after');
+    expect(nestedToDistance.map((b) => b.id)).toEqual(['Blue', 'ShortSprints', 'Red']);
+    expect(nestedToDistance[1].discipline).toBe('distance');
+    expect(nestedToDistance[1].autoCascade).toBe(true);
   });
 });

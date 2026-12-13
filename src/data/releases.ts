@@ -6,7 +6,7 @@ export const RELEASES: ReleaseEntry[] = [
     date: '2026-12-13',
     title: 'Discipline Subgroups & Multi-Event Group Management',
     highlights: [
-      'Training color bands (Blue, Red, Gold, Green, Orange) now live cleanly under Distance, and every enabled discipline (Distance, Mid-Distance, Sprints, Hurdles) can add, edit, color-code, reorder, configure step-downs for, and remove its own subgroups in Settings → Disciplines & Subgroups.',
+      'Training color bands (Blue, Red, Gold, Green, Orange) now appear visually nested and indented under Distance, and you can drag and drop any subgroup handle to reorder or move it under another discipline in Settings → Disciplines & Subgroups.',
       'Step-down progression, Leader badges, and cascading Easy/Long cut-downs now scope independently to each discipline so Sprint, Hurdle, or Mid-Distance subgroups never interfere with Distance cut-downs.',
       'Weekly Planner rows, Roster filter pills, and Training Group dropdowns across Roster, Monthly Calendar, and Messages now group cleanly by discipline whenever a program coaches multiple disciplines.',
     ],
