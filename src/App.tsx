@@ -33,6 +33,8 @@ import { DEMO_PROGRAM_SETTINGS, buildDemoDataset } from './data/demoSeed';
 import { LATEST_RELEASE } from './data/releases';
 import { resolveAdultWorkoutPrescription } from './engine/adultPlanner';
 import {
+  buildSeasonMilestoneEvents,
+  buildSportDefaultTeamSettingsPatch,
   computeNextGoalRaceCountdown,
   estimatePrescribedMinutesAndMiles,
   resolveGroupPrescription,
@@ -2073,14 +2075,18 @@ export default function App() {
           })
         : dataset.athletes;
 
-    const renamedRoutines = buildRenamedRoutineMap(
-      teamSettings.customRoutines,
-      stamped.customRoutines
-    );
+    const prevKnownRoutines = getEffectiveRoutines(dataset.routines, teamSettings, {
+      includeHidden: true,
+      includeAllBuiltIns: true,
+    });
     const nextKnownRoutines = getEffectiveRoutines(dataset.routines, stamped, {
       includeHidden: true,
       includeAllBuiltIns: true,
     });
+    const renamedRoutines = buildRenamedRoutineMap(
+      prevKnownRoutines,
+      nextKnownRoutines
+    );
     const nextAllowedRoutineNames = buildAllowedRoutineNameSet(nextKnownRoutines);
 
     const cleanedWorkouts: Workout[] = [];
@@ -2246,7 +2252,10 @@ export default function App() {
     showToast(coachFeedback ? 'Coach note saved' : 'Coach note cleared');
   };
 
-  const handleSaveSeason = (savedSeason: Season) => {
+  const handleSaveSeason = (
+    savedSeason: Season,
+    options?: { applySportDefaults?: boolean; syncMilestoneEvents?: boolean }
+  ) => {
     if (!guardBillingWritable()) return;
     const stamped: Season = {
       ...savedSeason,
@@ -2259,7 +2268,55 @@ export default function App() {
       return stamped.isActive ? { ...s, isActive: false } : s;
     });
     const nextSeasons = exists ? updatedOtherDeactivated : [stamped, ...updatedOtherDeactivated];
-    const nextDataset: AppDataset = { ...dataset, seasons: nextSeasons };
+
+    let nextTeamSettings = teamSettings;
+    let appliedSportDefaults = false;
+    if (!isAdultMode && options?.applySportDefaults) {
+      const patch = buildSportDefaultTeamSettingsPatch(stamped.sport, teamSettings);
+      nextTeamSettings = {
+        ...sanitizeTeamSettings({
+          ...teamSettings,
+          ...patch,
+          programId: activeProgramId,
+        }),
+        updatedAt: new Date().toISOString(),
+      };
+      appliedSportDefaults = true;
+    }
+
+    let syncedMilestoneEvents: TeamEvent[] = [];
+    let nextEvents = dataset.events;
+    if (!isAdultMode && options?.syncMilestoneEvents !== false) {
+      syncedMilestoneEvents = buildSeasonMilestoneEvents(stamped, dataset.events, {
+        teamLevel: nextTeamSettings.teamLevel,
+        meetEventDefaults: nextTeamSettings.meetEventDefaults,
+      }).map((evt) => ({
+        ...evt,
+        programId: evt.programId ?? activeProgramId,
+      }));
+      if (syncedMilestoneEvents.length > 0) {
+        const milestoneById = new Map(syncedMilestoneEvents.map((e) => [e.id, e]));
+        const updatedExisting = dataset.events.map((e) => milestoneById.get(e.id) ?? e);
+        const existingIdSet = new Set(dataset.events.map((e) => e.id));
+        const newlyAdded = syncedMilestoneEvents.filter((e) => !existingIdSet.has(e.id));
+        nextEvents = [...updatedExisting, ...newlyAdded].sort((a, b) =>
+          a.eventDate.localeCompare(b.eventDate)
+        );
+      }
+    }
+
+    const nextDataset: AppDataset = {
+      ...dataset,
+      seasons: nextSeasons,
+      events: nextEvents,
+      ...(appliedSportDefaults ? { teamSettings: nextTeamSettings } : {}),
+    };
+    if (appliedSportDefaults) {
+      setTeamSettings(nextTeamSettings);
+      if (!sandboxModeRef.current) {
+        saveTeamSettings(nextTeamSettings);
+      }
+    }
     setDataset(nextDataset);
     persistLocalBundle(nextDataset);
 
@@ -2270,11 +2327,30 @@ export default function App() {
           enqueueSyncOp({ type: 'upsert_season', payload: s });
         }
       }
+      if (appliedSportDefaults) {
+        enqueueSyncOp({ type: 'upsert_team_settings', payload: nextTeamSettings });
+      }
+      for (const evt of syncedMilestoneEvents) {
+        enqueueSyncOp({ type: 'upsert_event', payload: evt });
+      }
       setPendingOpsCount(loadSyncQueue().length);
       syncAfterQueue();
     }
 
-    showToast(`Saved season "${stamped.name}"`);
+    const summaryExtras: string[] = [];
+    if (appliedSportDefaults) {
+      summaryExtras.push(`${stamped.sport} defaults applied`);
+    }
+    if (syncedMilestoneEvents.length > 0) {
+      summaryExtras.push(
+        `${syncedMilestoneEvents.length} calendar event${syncedMilestoneEvents.length === 1 ? '' : 's'} synced`
+      );
+    }
+    showToast(
+      summaryExtras.length > 0
+        ? `Saved "${stamped.name}" (${summaryExtras.join(' • ')})`
+        : `Saved season "${stamped.name}"`
+    );
   };
 
   const handleSignOut = async () => {

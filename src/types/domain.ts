@@ -524,6 +524,42 @@ export interface WorkoutLog {
   updatedAt: string;
 }
 
+export type EventCategory =
+  | 'Call-Out Meeting'
+  | 'Banquet'
+  | 'Team Meeting'
+  | 'Team Dinner'
+  | 'Parent Meeting'
+  | 'Fundraiser'
+  | 'Camp / Clinic'
+  | 'Other'
+  | (string & {});
+
+export type EventTransportPolicy =
+  | 'none'
+  | 'team_bus'
+  | 'bus_optional'
+  | 'self_transport'
+  | 'carpool';
+
+export interface EventTimelineItem {
+  id: string;
+  time: string;
+  title: string;
+  notes?: string;
+}
+
+export interface EventAdditionalInfo {
+  attire?: string;
+  mealInfo?: string;
+  costInfo?: string;
+  parkingInfo?: string;
+  whatToBring?: string;
+  contactInfo?: string;
+  externalUrl?: string;
+  externalUrlLabel?: string;
+}
+
 export interface TeamEvent {
   id: string;
   programId?: string;
@@ -532,7 +568,17 @@ export interface TeamEvent {
   eventDate: string;
   eventType: 'Meet' | 'Team Event';
   meetType?: MeetType;
+  eventCategory?: EventCategory;
   title: string;
+  startTime?: string;
+  endTime?: string;
+  includeParents?: boolean;
+  rsvpEnabled?: boolean;
+  rsvpDeadline?: string | null;
+  transportPolicy?: EventTransportPolicy;
+  transportDetails?: string;
+  timeline?: EventTimelineItem[];
+  additionalInfo?: EventAdditionalInfo;
   raceDistance?: string;
   goalTime?: string;
   location: string;

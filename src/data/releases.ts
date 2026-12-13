@@ -2,6 +2,17 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.33.0',
+    date: '2026-12-13',
+    title: 'Editable Built-In Routines, Sport-Driven Season Setup & Robust Event Creator',
+    highlights: [
+      'Every built-in warmup, activation, and cooldown routine in Settings → Routines & Warmups can now be edited directly for your team (keeping its spot across schedules) and reset to default anytime.',
+      'Creating or switching a season between Cross Country and Track & Field can now automatically apply matching team defaults (meet format, offered events, disciplines, and warmup presets).',
+      'Saving a season with milestone dates (Call-Out Meeting, Championship / State Meet, and End-of-Year Banquet) automatically creates or updates those events on your calendar and Meets & Events tab.',
+      'Upgraded the Meet & Team Event Creator with event categories, Parents Invited & RSVP toggles, RSVP deadlines, transportation policies & drop-off notes, a step-by-step Timeline / Itinerary builder (with Banquet, Call-Out, and Meet templates), logistics fields (attire, meals, cost, parking, external links), and removed the legacy Relay Builder.',
+    ],
+  },
+  {
     version: '1.32.1',
     date: '2026-12-13',
     title: 'Multi-Tenant Sync & Goal Race RLS Reliability Fix',

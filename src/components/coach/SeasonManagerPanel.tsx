@@ -6,11 +6,16 @@ import {
   validateSeasonMilestoneDates,
 } from '../../engine/schedule';
 
+interface SeasonSaveOptions {
+  applySportDefaults?: boolean;
+  syncMilestoneEvents?: boolean;
+}
+
 interface SeasonManagerPanelProps {
   seasons: Season[];
   coachingMode: CoachingMode;
   teamLevel?: TeamLevel;
-  onSaveSeason: (season: Season) => void;
+  onSaveSeason: (season: Season, options?: SeasonSaveOptions) => void;
 }
 
 function addDaysIsoLocal(iso: string, days: number): string {
@@ -34,6 +39,8 @@ export function SeasonManagerPanel({
   const [name, setName] = useState('');
   const [sport, setSport] = useState<SeasonSport>('XC');
   const [makeActive, setMakeActive] = useState(true);
+  const [applySportDefaults, setApplySportDefaults] = useState(true);
+  const [syncMilestoneEvents, setSyncMilestoneEvents] = useState(true);
   const [validationError, setValidationError] = useState<string | null>(null);
 
   // Adult training block start/end dates
@@ -58,6 +65,8 @@ export function SeasonManagerPanel({
     setName('');
     setSport('XC');
     setMakeActive(true);
+    setApplySportDefaults(true);
+    setSyncMilestoneEvents(true);
     setValidationError(null);
     setStartDate(todayDefault);
     setEndDate(addDaysIsoLocal(todayDefault, 120));
@@ -84,6 +93,8 @@ export function SeasonManagerPanel({
     setName(s.name);
     setSport(s.sport);
     setMakeActive(s.isActive);
+    setApplySportDefaults(false);
+    setSyncMilestoneEvents(true);
     setValidationError(null);
     setStartDate(s.startDate);
     setEndDate(s.endDate);
@@ -178,7 +189,10 @@ export function SeasonManagerPanel({
       ...milestoneInput,
     });
 
-    onSaveSeason(built);
+    onSaveSeason(built, {
+      applySportDefaults,
+      syncMilestoneEvents,
+    });
     setFormOpen(false);
     resetCreateForm();
   };
@@ -226,26 +240,58 @@ export function SeasonManagerPanel({
             </h3>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
             <input
               type="text"
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder={isAdult ? 'e.g. Fall Marathon Block' : 'e.g. 2027 XC'}
-              className="sm:col-span-2 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs"
+              placeholder={isAdult ? 'e.g. Fall Marathon Block' : 'e.g. 2027 XC or 2027 Track'}
+              className="sm:col-span-5 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs"
             />
             {!isAdult && (
-              <select
-                value={sport}
-                onChange={(e) => setSport(e.target.value as SeasonSport)}
-                className="px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs font-semibold"
+              <div
+                role="group"
+                aria-label="Season sport"
+                className="sm:col-span-4 grid grid-cols-2 gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-0.5"
               >
-                <option value="XC">Cross Country</option>
-                <option value="Track">Track</option>
-              </select>
+                {(
+                  [
+                    { id: 'XC', label: 'Cross Country' },
+                    { id: 'Track', label: 'Track & Field' },
+                  ] as const
+                ).map((opt) => {
+                  const active = sport === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        const existing = editingSeasonId
+                          ? seasons.find((s) => s.id === editingSeasonId)
+                          : undefined;
+                        setSport(opt.id);
+                        if (!existing || existing.sport !== opt.id) {
+                          setApplySportDefaults(true);
+                        }
+                      }}
+                      className={`py-1.5 px-2 rounded-lg text-xs font-bold transition ${
+                        active
+                          ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] shadow-xs'
+                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
             )}
-            <label className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs font-semibold cursor-pointer">
+            <label
+              className={`${
+                isAdult ? 'sm:col-span-7' : 'sm:col-span-3'
+              } inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs font-semibold cursor-pointer`}
+            >
               <input
                 type="checkbox"
                 checked={makeActive}
@@ -410,6 +456,43 @@ export function SeasonManagerPanel({
                   }}
                   className="w-full px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs"
                 />
+              </div>
+
+              <div className="sm:col-span-2 lg:col-span-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 space-y-1.5">
+                <label className="flex items-start gap-2 text-xs cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={applySportDefaults}
+                    onChange={(e) => setApplySportDefaults(e.target.checked)}
+                    className="mt-0.5 rounded"
+                  />
+                  <span>
+                    <strong className="font-bold text-[var(--text-primary)]">
+                      Apply {sport === 'XC' ? 'Cross Country' : 'Track & Field'} defaults to team setup
+                    </strong>
+                    <span className="block text-[11px] text-[var(--text-muted)]">
+                      {sport === 'XC'
+                        ? 'Sets default meet format to XC, focuses disciplines on Distance, sets XC event defaults, and ensures XC Dynamic Warmup is active.'
+                        : 'Enables Distance & Mid-Distance track disciplines (preserving Sprints/Hurdles if active), sets Outdoor Track event defaults, and ensures T&F Dynamic Warmup is active.'}
+                    </span>
+                  </span>
+                </label>
+                <label className="flex items-start gap-2 text-xs cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={syncMilestoneEvents}
+                    onChange={(e) => setSyncMilestoneEvents(e.target.checked)}
+                    className="mt-0.5 rounded"
+                  />
+                  <span>
+                    <strong className="font-bold text-[var(--text-primary)]">
+                      Auto-create / update calendar events from milestone dates
+                    </strong>
+                    <span className="block text-[11px] text-[var(--text-muted)]">
+                      Immediately adds or updates Call-Out Meeting, Championship / State Meet, and Banquet events on Meets &amp; Events and Calendar (preserving any custom edits).
+                    </span>
+                  </span>
+                </label>
               </div>
             </div>
           )}

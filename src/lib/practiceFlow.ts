@@ -44,6 +44,32 @@ function enrichBuiltInMetadata(routine: Routine): Routine {
 }
 
 /**
+ * Returns the canonical built-in routine catalog (seeded DB baseRoutines +
+ * compiled-in DEFAULT_ROUTINES & SPRINT_HURDLE_ROUTINES) keyed by routine ID,
+ * before any per-tenant custom overrides or hidden filters are applied.
+ */
+export function getBuiltInRoutineMap(baseRoutines: Routine[] = []): Map<string, Routine> {
+  const byId = new Map<string, Routine>();
+  const seenNames = new Set<string>();
+
+  for (const r of baseRoutines) {
+    const enriched = enrichBuiltInMetadata(r);
+    byId.set(enriched.id, { ...enriched, isCustom: false });
+    seenNames.add(normalizeNameKey(enriched.name));
+  }
+
+  for (const preset of ALL_BUILT_IN_ROUTINES) {
+    const nameKey = normalizeNameKey(preset.name);
+    if (!byId.has(preset.id) && !seenNames.has(nameKey)) {
+      byId.set(preset.id, { ...preset, isCustom: false });
+      seenNames.add(nameKey);
+    }
+  }
+
+  return byId;
+}
+
+/**
  * Merges base DB/seeded routines, built-in Sprint/Hurdle presets (when enabled),
  * and tenant custom routines while respecting per-tenant hidden routine IDs.
  */
@@ -95,7 +121,15 @@ export function getEffectiveRoutines(
   }
 
   for (const custom of settings?.customRoutines ?? []) {
-    byId.set(custom.id, { ...custom, isCustom: true });
+    const existingBuiltIn = byId.get(custom.id);
+    byId.set(custom.id, {
+      ...custom,
+      sortOrder:
+        typeof custom.sortOrder === 'number' && Number.isFinite(custom.sortOrder)
+          ? custom.sortOrder
+          : existingBuiltIn?.sortOrder ?? 50,
+      isCustom: true,
+    });
   }
 
   let list = Array.from(byId.values());

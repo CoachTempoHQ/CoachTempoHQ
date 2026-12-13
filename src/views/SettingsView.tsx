@@ -160,7 +160,10 @@ interface SettingsViewProps {
     nextSettings: TeamSettings,
     bandReassignments: Record<string, string>
   ) => void;
-  onSaveSeason?: (season: Season) => void;
+  onSaveSeason?: (
+    season: Season,
+    options?: { applySportDefaults?: boolean; syncMilestoneEvents?: boolean }
+  ) => void;
   onOpenWhatsNew?: () => void;
   onSignOut?: () => void;
   isSignedIn?: boolean;

@@ -1,12 +1,16 @@
 import type {
   AnyTrainingGroup,
+  DisciplineId,
   GroupPrescription,
+  MeetEventDefaults,
   PaceZone,
   PostseasonGroup,
   Season,
   SeasonPhase,
   SeasonSport,
   TeamEvent,
+  TeamLevel,
+  TeamSettings,
   TrainingBand,
   TrainingGroup,
   VdotEntry,
@@ -15,6 +19,12 @@ import type {
 } from '../types/domain';
 import { defaultPaceZoneForCategory } from './vdot';
 import { doesBandAutoCascade, getBandDiscipline } from '../lib/disciplines';
+import {
+  getDefaultEventsForMeetType,
+  getEventTimelineTemplate,
+  getMeetEventDefaultsForTeamLevel,
+} from './meets';
+import { getEffectiveTeamLevel } from '../lib/teamSettings';
 
 export const TRAINING_GROUPS: TrainingGroup[] = ['Blue', 'Red', 'Gold', 'Green', 'Orange'];
 export const POSTSEASON_GROUPS: PostseasonGroup[] = ['Varsity', 'JV'];
@@ -696,4 +706,205 @@ export function computeNextGoalRaceCountdown(
     event: targetEvent,
     weeksUntil: Math.max(0, Math.ceil(diffDays / 7)),
   };
+}
+
+/**
+ * Computes sensible TeamSettings defaults based on Season sport ('XC' | 'Track')
+ * and TeamLevel (high_school, collegiate, club).
+ */
+export function buildSportDefaultTeamSettingsPatch(
+  sport: SeasonSport,
+  currentSettings: Pick<
+    TeamSettings,
+    'teamLevel' | 'enabledDisciplines' | 'meetEventDefaults' | 'hiddenRoutineIds'
+  >
+): Partial<TeamSettings> {
+  const teamLevel = getEffectiveTeamLevel(currentSettings);
+  const levelDefaults = getMeetEventDefaultsForTeamLevel(teamLevel);
+  const meetEventDefaults = currentSettings.meetEventDefaults ?? levelDefaults;
+  const currentHidden = currentSettings.hiddenRoutineIds ?? [];
+  const currentDisciplines = currentSettings.enabledDisciplines ?? [];
+
+  if (sport === 'XC') {
+    const nextHidden = currentHidden.filter((id) => id !== 'routine-xc-warmup');
+    return {
+      enabledDisciplines: ['distance'],
+      enabledEvents: [...meetEventDefaults.xc],
+      meetEventDefaults,
+      hiddenRoutineIds: nextHidden,
+    };
+  }
+
+  // Track season: preserve Sprints/Hurdles if already enabled; otherwise include Distance + Mid-D
+  const hasSprintsOrHurdles = currentDisciplines.some(
+    (d) => d === 'sprints' || d === 'hurdles'
+  );
+  const nextDisciplines: DisciplineId[] = hasSprintsOrHurdles
+    ? Array.from(new Set([...currentDisciplines, 'distance', 'mid_distance']))
+    : ['distance', 'mid_distance'];
+  const nextHidden = currentHidden.filter((id) => id !== 'routine-tf-dynamic-30');
+
+  return {
+    enabledDisciplines: nextDisciplines,
+    enabledEvents: [...meetEventDefaults.outdoor_track],
+    meetEventDefaults,
+    hiddenRoutineIds: nextHidden,
+  };
+}
+
+/**
+ * Builds or updates deterministic calendar TeamEvents for key Season milestone dates
+ * (Call-Out Meeting, Banquet, and State / Championship Meets) while preserving
+ * any coach customizations (title, location, timeline, notes, etc.) if the event already exists.
+ */
+export function buildSeasonMilestoneEvents(
+  season: Season,
+  existingEvents: TeamEvent[],
+  options?: {
+    teamLevel?: TeamLevel;
+    meetEventDefaults?: Partial<MeetEventDefaults> | null;
+  }
+): TeamEvent[] {
+  const byId = new Map(existingEvents.map((e) => [e.id, e]));
+  const teamLevel = options?.teamLevel ?? 'high_school';
+  const isHighSchool = teamLevel === 'high_school';
+  const result: TeamEvent[] = [];
+
+  const upsertMilestone = (
+    id: string,
+    date: string | null | undefined,
+    buildFresh: (eventDate: string) => TeamEvent
+  ) => {
+    const cleanDate = cleanOptionalDate(date);
+    if (!cleanDate) return;
+    const existing = byId.get(id);
+    if (existing) {
+      result.push({
+        ...existing,
+        ...(season.programId ? { programId: season.programId } : {}),
+        seasonId: season.id,
+        eventDate: cleanDate,
+      });
+    } else {
+      result.push(buildFresh(cleanDate));
+    }
+  };
+
+  upsertMilestone(`EVT-${season.id}-callout`, season.callOutMeetingDate, (eventDate) => ({
+    id: `EVT-${season.id}-callout`,
+    ...(season.programId ? { programId: season.programId } : {}),
+    seasonId: season.id,
+    athleteId: null,
+    eventDate,
+    eventType: 'Team Event',
+    eventCategory: 'Call-Out Meeting',
+    title: `${season.name} ${isHighSchool ? 'Call-Out Meeting' : 'Preseason Team Meeting'}`,
+    startTime: '6:00 PM',
+    endTime: '7:00 PM',
+    includeParents: isHighSchool,
+    rsvpEnabled: true,
+    rsvpDeadline: null,
+    transportPolicy: 'self_transport',
+    transportDetails: 'Athletes and families self-transport.',
+    timeline: getEventTimelineTemplate('callout'),
+    additionalInfo: {
+      whatToBring: 'Running calendar questions & parent contact email for updates',
+    },
+    location: 'TBD',
+    busTime: '',
+    raceSchedule: '',
+    isIndoor: false,
+    eventsOffered: [],
+    relayRosters: {},
+    notes: 'Season overview, expectations, calendar walkthrough, and required gear.',
+  }));
+
+  upsertMilestone(`EVT-${season.id}-banquet`, season.banquetDate, (eventDate) => ({
+    id: `EVT-${season.id}-banquet`,
+    ...(season.programId ? { programId: season.programId } : {}),
+    seasonId: season.id,
+    athleteId: null,
+    eventDate,
+    eventType: 'Team Event',
+    eventCategory: 'Banquet',
+    title: `${season.name} End-of-Year Banquet`,
+    startTime: '6:00 PM',
+    endTime: '8:30 PM',
+    includeParents: isHighSchool,
+    rsvpEnabled: true,
+    rsvpDeadline: null,
+    transportPolicy: 'self_transport',
+    transportDetails: 'Families and athletes self-transport.',
+    timeline: getEventTimelineTemplate('banquet'),
+    additionalInfo: {
+      attire: 'Semi-formal / Business Casual',
+    },
+    location: 'TBD',
+    busTime: '',
+    raceSchedule: '',
+    isIndoor: false,
+    eventsOffered: [],
+    relayRosters: {},
+    notes: 'End-of-season dinner, senior recognition, team awards, and school records.',
+  }));
+
+  const meetType = season.sport === 'XC' ? 'xc' : 'outdoor_track';
+  const offered = getDefaultEventsForMeetType(meetType, options?.meetEventDefaults);
+  const boysDate = cleanOptionalDate(season.boysStateMeetDate || season.stateMeetDate);
+  const girlsDate = cleanOptionalDate(season.girlsStateMeetDate || season.stateMeetDate);
+  const champLabel = isHighSchool ? 'State Championship' : 'Championship Meet';
+
+  const makeStateMeet = (id: string, title: string, eventDate: string): TeamEvent => ({
+    id,
+    ...(season.programId ? { programId: season.programId } : {}),
+    seasonId: season.id,
+    athleteId: null,
+    eventDate,
+    eventType: 'Meet',
+    meetType,
+    title,
+    startTime: '',
+    endTime: '',
+    includeParents: false,
+    rsvpEnabled: true,
+    rsvpDeadline: null,
+    transportPolicy: 'bus_optional',
+    transportDetails: '',
+    timeline: [],
+    additionalInfo: {},
+    location: 'TBD',
+    busTime: '',
+    raceSchedule: '',
+    isIndoor: false,
+    eventsOffered: [...offered],
+    relayRosters: {},
+    notes: '',
+  });
+
+  if (boysDate && girlsDate && boysDate === girlsDate) {
+    upsertMilestone(`EVT-${season.id}-state`, boysDate, (d) =>
+      makeStateMeet(`EVT-${season.id}-state`, `${season.name} ${champLabel}`, d)
+    );
+  } else {
+    if (boysDate) {
+      upsertMilestone(`EVT-${season.id}-state-boys`, boysDate, (d) =>
+        makeStateMeet(
+          `EVT-${season.id}-state-boys`,
+          `${season.name} ${isHighSchool ? 'Boys State Championship' : "Men's Championship"}`,
+          d
+        )
+      );
+    }
+    if (girlsDate) {
+      upsertMilestone(`EVT-${season.id}-state-girls`, girlsDate, (d) =>
+        makeStateMeet(
+          `EVT-${season.id}-state-girls`,
+          `${season.name} ${isHighSchool ? 'Girls State Championship' : "Women's Championship"}`,
+          d
+        )
+      );
+    }
+  }
+
+  return result;
 }

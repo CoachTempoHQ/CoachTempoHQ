@@ -425,4 +425,47 @@ describe('meets engine', () => {
     expect(hs.xc).toEqual([...INDIANA_XC_DEFAULTS]);
     expect(hs.outdoor_track).toEqual([...INDIANA_OUTDOOR_TRACK_DEFAULTS]);
   });
+
+  it('includes timeline, parent invite status, transportation policy, and logistics in ICS export', () => {
+    const banquet: TeamEvent = {
+      id: 'EVT-BANQUET',
+      seasonId: 'SEA-1',
+      eventDate: '2027-11-12',
+      eventType: 'Team Event',
+      eventCategory: 'Banquet',
+      title: '2027 XC End-of-Year Banquet',
+      startTime: '6:00 PM',
+      endTime: '8:30 PM',
+      includeParents: true,
+      rsvpEnabled: true,
+      rsvpDeadline: '2027-11-05',
+      transportPolicy: 'self_transport',
+      transportDetails: 'Park in West Lot',
+      timeline: [
+        { id: 't1', time: '6:00 PM', title: 'Welcome & Prayer' },
+        { id: 't2', time: '6:15 PM', title: 'Dinner' },
+      ],
+      additionalInfo: {
+        attire: 'Semi-formal',
+        mealInfo: 'Pasta buffet',
+        externalUrl: 'https://example.com/banquet-rsvp',
+      },
+      location: 'Cathedral Cafeteria',
+      busTime: '',
+      raceSchedule: '',
+      isIndoor: false,
+      eventsOffered: [],
+      relayRosters: {},
+      notes: 'Bring family photos!',
+    };
+
+    const ics = generateEventIcs(banquet, 'Cathedral Distance');
+    expect(ics).toContain('Category: Banquet');
+    expect(ics).toContain('Time: 6:00 PM – 8:30 PM');
+    expect(ics).toContain('Audience: Athletes & Parents Invited');
+    expect(ics).toContain('Transportation: Self-Transport — Park in West Lot');
+    expect(ics).toContain('6:00 PM: Welcome & Prayer');
+    expect(ics).toContain('Attire: Semi-formal');
+    expect(ics).toContain('Link: https://example.com/banquet-rsvp');
+  });
 });

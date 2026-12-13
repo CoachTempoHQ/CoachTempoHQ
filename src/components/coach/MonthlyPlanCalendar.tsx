@@ -515,6 +515,7 @@ export function MonthlyPlanCalendar({
                   >
                     <Flag className="w-3 h-3" />
                     {evt.title}
+                    {evt.startTime ? ` • ${evt.startTime}` : ''}
                     {evt.location ? ` @ ${evt.location}` : ''}
                   </span>
                 ))}
