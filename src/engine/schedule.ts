@@ -18,7 +18,12 @@ import type {
   WorkoutCategory,
 } from '../types/domain';
 import { defaultPaceZoneForCategory } from './vdot';
-import { doesBandAutoCascade, getBandDiscipline } from '../lib/disciplines';
+import {
+  DISCIPLINE_DISPLAY_ORDER,
+  doesBandAutoCascade,
+  getBandDiscipline,
+  getDisciplineLeaderBandId,
+} from '../lib/disciplines';
 import {
   getDefaultEventsForMeetType,
   getEventTimelineTemplate,
@@ -37,16 +42,35 @@ export function extractBandIds(bands: BandOrderInput = TRAINING_GROUPS): Trainin
   return bands.map((b) => (typeof b === 'string' ? b : b.id));
 }
 
+function resolveBandDisciplineContext(
+  group: TrainingGroup,
+  bands: BandOrderInput
+): {
+  entry: TrainingGroup | TrainingBand | undefined;
+  disc: DisciplineId;
+  discCascading: Array<TrainingGroup | TrainingBand>;
+  discIndex: number;
+} {
+  const entry = bands.find((b) => (typeof b === 'string' ? b : b.id) === group);
+  const disc: DisciplineId =
+    entry && typeof entry !== 'string' ? getBandDiscipline(entry) : 'distance';
+  const discCascading = bands.filter((b) => {
+    const bDisc = typeof b === 'string' ? 'distance' : getBandDiscipline(b);
+    const bCascade = typeof b === 'string' || doesBandAutoCascade(b);
+    return bDisc === disc && bCascade;
+  });
+  const discIndex = discCascading.findIndex((b) => (typeof b === 'string' ? b : b.id) === group);
+  return { entry, disc, discCascading, discIndex };
+}
+
 export function getBandCutdownMinutes(
   group: TrainingGroup,
   isLongRun: boolean,
   bands: BandOrderInput = TRAINING_GROUPS
 ): number {
-  const ids = extractBandIds(bands);
-  const bandIndex = ids.indexOf(group);
-  if (bandIndex <= 0) return 0;
+  const { entry, discIndex } = resolveBandDisciplineContext(group, bands);
+  if (discIndex <= 0) return 0;
 
-  const entry = bands[bandIndex];
   if (entry && typeof entry !== 'string') {
     if (!doesBandAutoCascade(entry)) return 0;
     const custom = isLongRun ? entry.longCutdownMin : entry.easyCutdownMin;
@@ -55,14 +79,23 @@ export function getBandCutdownMinutes(
     }
   }
 
-  return bandIndex * (isLongRun ? DEFAULT_LONG_CUTDOWN_MIN : DEFAULT_EASY_CUTDOWN_MIN);
+  return discIndex * (isLongRun ? DEFAULT_LONG_CUTDOWN_MIN : DEFAULT_EASY_CUTDOWN_MIN);
 }
 
 export function getUniformBandStep(
   bands: ReadonlyArray<TrainingBand>,
   isLongRun: boolean
 ): number | null {
-  const cascadingBands = bands.filter((b, idx) => idx === 0 || doesBandAutoCascade(b));
+  let cascadingBands: TrainingBand[] = [];
+  for (const disc of DISCIPLINE_DISPLAY_ORDER) {
+    const candidate = bands.filter(
+      (b) => getBandDiscipline(b) === disc && doesBandAutoCascade(b)
+    );
+    if (candidate.length >= 2) {
+      cascadingBands = candidate;
+      break;
+    }
+  }
   if (cascadingBands.length < 2) {
     return isLongRun ? DEFAULT_LONG_CUTDOWN_MIN : DEFAULT_EASY_CUTDOWN_MIN;
   }
@@ -324,20 +357,18 @@ export function computeLeveledPrescription(
   category: WorkoutCategory,
   bands: BandOrderInput = TRAINING_GROUPS
 ): GroupPrescription {
-  const groupIds = extractBandIds(bands);
-  const bandIndex = groupIds.indexOf(group);
-  const bandObj = bands[bandIndex];
+  const { entry, discIndex } = resolveBandDisciplineContext(group, bands);
   if (
-    bandIndex <= 0 ||
+    discIndex <= 0 ||
     !isAutoLevelCategory(category) ||
-    (bandObj && typeof bandObj !== 'string' && !doesBandAutoCascade(bandObj))
+    (entry && typeof entry !== 'string' && !doesBandAutoCascade(entry))
   ) {
     return { title: leaderRx.title, details: leaderRx.details };
   }
   const isLongRun = category === 'Long Run';
   const cutdownMin = getBandCutdownMinutes(group, isLongRun, bands);
   return {
-    title: stepDownNumericPrescription(leaderRx.title, bandIndex, isLongRun, cutdownMin),
+    title: stepDownNumericPrescription(leaderRx.title, discIndex, isLongRun, cutdownMin),
     details: leaderRx.details,
   };
 }
@@ -354,27 +385,33 @@ export function resolveGroupPrescription(
     return direct;
   }
 
-  const leaderGroup = groupIds[0] ?? 'Blue';
-  const midGroup = groupIds[Math.min(2, Math.max(0, groupIds.length - 1))] ?? leaderGroup;
+  const distIds = extractBandIds(
+    bands.filter((b) => (typeof b === 'string' ? 'distance' : getBandDiscipline(b)) === 'distance')
+  );
+  const distLeader = getDisciplineLeaderBandId(bands, 'distance') ?? groupIds[0] ?? 'Blue';
+  const distMid =
+    distIds[Math.min(2, Math.max(0, distIds.length - 1))] ??
+    groupIds[Math.min(2, Math.max(0, groupIds.length - 1))] ??
+    distLeader;
 
   // In competition/postseason, fall back Varsity -> leader band, JV -> mid band if explicit postseason tier is unset
   if (isCompPhase || selectedGroup === 'Varsity' || selectedGroup === 'JV' || selectedGroup === 'Alt') {
     if (selectedGroup === 'Varsity') {
-      const varsityFallback = workout.groupPrescriptions[leaderGroup] ?? workout.groupPrescriptions.Blue;
+      const varsityFallback =
+        workout.groupPrescriptions[distLeader] ?? workout.groupPrescriptions.Blue;
       if (varsityFallback) return varsityFallback;
     }
     if (selectedGroup === 'JV') {
-      const jvFallback = workout.groupPrescriptions[midGroup] ?? workout.groupPrescriptions.Gold;
+      const jvFallback =
+        workout.groupPrescriptions[distMid] ?? workout.groupPrescriptions.Gold;
       if (jvFallback) return jvFallback;
     }
   }
 
-  const bandIndex = groupIds.indexOf(selectedGroup as TrainingGroup);
-  const selectedBandObj = bandIndex >= 0 ? bands[bandIndex] : undefined;
-  const selectedDisc =
-    selectedBandObj && typeof selectedBandObj !== 'string'
-      ? getBandDiscipline(selectedBandObj)
-      : 'distance';
+  const { entry: selectedBandObj, disc: selectedDisc, discIndex } = resolveBandDisciplineContext(
+    selectedGroup as TrainingGroup,
+    bands
+  );
   const isSelectedAutoCascade =
     selectedBandObj && typeof selectedBandObj !== 'string'
       ? doesBandAutoCascade(selectedBandObj)
@@ -394,9 +431,21 @@ export function resolveGroupPrescription(
     return { title: direct?.workoutCategory ?? workout.workoutCategory, details: '' };
   }
 
-  const leader = workout.groupPrescriptions[leaderGroup] ?? workout.groupPrescriptions.Blue;
+  const leaderGroup = getDisciplineLeaderBandId(bands, selectedDisc) ?? distLeader;
+  const leader =
+    workout.groupPrescriptions[leaderGroup] ??
+    (selectedDisc === 'distance' ? workout.groupPrescriptions.Blue : undefined);
   if (!leader) {
-    // Return first populated group if leader isn't defined
+    // Return first populated group in the same discipline, then any band
+    const sameDiscIds = extractBandIds(
+      bands.filter(
+        (b) => (typeof b === 'string' ? 'distance' : getBandDiscipline(b)) === selectedDisc
+      )
+    );
+    for (const g of sameDiscIds) {
+      const candidate = workout.groupPrescriptions[g];
+      if (candidate && (candidate.title || candidate.details)) return candidate;
+    }
     for (const g of groupIds) {
       const candidate = workout.groupPrescriptions[g];
       if (candidate && (candidate.title || candidate.details)) return candidate;
@@ -407,7 +456,7 @@ export function resolveGroupPrescription(
     return { title: workout.workoutCategory, details: '' };
   }
 
-  if (bandIndex <= 0) {
+  if (discIndex <= 0) {
     return leader;
   }
 
@@ -418,7 +467,7 @@ export function resolveGroupPrescription(
   const isLongRun = workout.workoutCategory === 'Long Run';
   const cutdownMin = getBandCutdownMinutes(selectedGroup as TrainingGroup, isLongRun, bands);
   return {
-    title: stepDownNumericPrescription(leader.title, bandIndex, isLongRun, cutdownMin),
+    title: stepDownNumericPrescription(leader.title, discIndex, isLongRun, cutdownMin),
     details: leader.details,
   };
 }

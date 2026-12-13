@@ -410,4 +410,34 @@ describe('Schedule engine', () => {
     expect(xcCreated[0].id).toBe('EVT-SEA-XC-2027-state');
     expect(xcCreated[0].meetType).toBe('xc');
   });
+
+  it('computes cutdowns, uniform step, and leveled prescriptions independently per discipline', () => {
+    const multiBands: TrainingBand[] = [
+      { id: 'ShortSprints', name: 'Short Sprints', color: '#DC2626', discipline: 'sprints', autoCascade: false },
+      { id: 'Blue', name: 'Blue', color: '#2563EB', discipline: 'distance', autoCascade: true },
+      { id: 'Red', name: 'Red', color: '#DC2626', discipline: 'distance', autoCascade: true },
+      { id: 'MidLead', name: 'Mid Lead', color: '#0891B2', discipline: 'mid_distance', autoCascade: true },
+      { id: 'MidB', name: 'Mid B', color: '#06B6D4', discipline: 'mid_distance', autoCascade: true, easyCutdownMin: 5, longCutdownMin: 10 },
+    ];
+
+    // Even when ShortSprints appears first globally, Blue is still Distance leader (0m cutdown) and Red is -3m
+    expect(getBandCutdownMinutes('Blue', false, multiBands)).toBe(0);
+    expect(getBandCutdownMinutes('Red', false, multiBands)).toBe(3);
+    expect(getBandCutdownMinutes('MidLead', false, multiBands)).toBe(0);
+    expect(getBandCutdownMinutes('MidB', false, multiBands)).toBe(5);
+    expect(getUniformBandStep(multiBands, false)).toBe(3);
+
+    const workout: Workout = {
+      ...SAMPLE_WORKOUT,
+      workoutCategory: 'Easy / Base Run',
+      groupPrescriptions: {
+        Blue: { title: '45 min Easy Run', details: '' },
+        MidLead: { title: '35 min Easy Run', details: '' },
+      },
+    };
+    expect(resolveGroupPrescription(workout, 'Blue', false, multiBands).title).toBe('45 min Easy Run');
+    expect(resolveGroupPrescription(workout, 'Red', false, multiBands).title).toBe('42 min Easy Run');
+    expect(resolveGroupPrescription(workout, 'MidLead', false, multiBands).title).toBe('35 min Easy Run');
+    expect(resolveGroupPrescription(workout, 'MidB', false, multiBands).title).toBe('30 min Easy Run');
+  });
 });

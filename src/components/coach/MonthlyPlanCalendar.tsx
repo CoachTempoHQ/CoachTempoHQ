@@ -27,6 +27,7 @@ import {
 } from '../../engine/monthlyPlan';
 import { getBandDisplayName, getBandPillProps } from '../../lib/groupColors';
 import { DEFAULT_TRAINING_BANDS } from '../../lib/teamSettings';
+import { TrainingBandOptions } from '../TrainingBandOptions';
 
 interface MonthlyPlanCalendarProps {
   season: Season | null;
@@ -265,11 +266,7 @@ export function MonthlyPlanCalendar({
                   onChange={(e) => setSelectedBandId(e.target.value as AnyTrainingGroup)}
                   className="px-2.5 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-bold"
                 >
-                  {trainingBands.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name}
-                    </option>
-                  ))}
+                  <TrainingBandOptions trainingBands={trainingBands} />
                 </select>
               </div>
             )}

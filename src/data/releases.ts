@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.35.0',
+    date: '2026-12-13',
+    title: 'Discipline Subgroups & Multi-Event Group Management',
+    highlights: [
+      'Training color bands (Blue, Red, Gold, Green, Orange) now live cleanly under Distance, and every enabled discipline (Distance, Mid-Distance, Sprints, Hurdles) can add, edit, color-code, reorder, configure step-downs for, and remove its own subgroups in Settings → Disciplines & Subgroups.',
+      'Step-down progression, Leader badges, and cascading Easy/Long cut-downs now scope independently to each discipline so Sprint, Hurdle, or Mid-Distance subgroups never interfere with Distance cut-downs.',
+      'Weekly Planner rows, Roster filter pills, and Training Group dropdowns across Roster, Monthly Calendar, and Messages now group cleanly by discipline whenever a program coaches multiple disciplines.',
+    ],
+  },
+  {
     version: '1.34.0',
     date: '2026-12-13',
     title: 'Multi-Child Parent View-Only Accounts & FERPA-Safe Messaging',
