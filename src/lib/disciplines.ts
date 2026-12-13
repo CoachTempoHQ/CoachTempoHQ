@@ -486,6 +486,61 @@ export function groupBandsByDiscipline(
   }));
 }
 
+export function moveBandToDiscipline(
+  bands: TrainingBand[],
+  draggedBandId: string,
+  targetDiscipline: DisciplineId,
+  targetBandId?: string | null,
+  position: 'before' | 'after' = 'before'
+): TrainingBand[] {
+  const dragged = bands.find((b) => b.id === draggedBandId);
+  if (!dragged || targetBandId === draggedBandId) return bands;
+
+  const prevDisc = getBandDiscipline(dragged);
+  const { easyCutdownMin: _e, longCutdownMin: _l, ...draggedRest } = dragged;
+  const updatedDragged: TrainingBand =
+    prevDisc === targetDiscipline
+      ? { ...dragged, discipline: targetDiscipline }
+      : {
+          ...draggedRest,
+          discipline: targetDiscipline,
+          autoCascade: targetDiscipline === 'distance' || targetDiscipline === 'mid_distance',
+        };
+
+  const without = bands.filter((b) => b.id !== draggedBandId);
+  let insertIndex = -1;
+
+  if (targetBandId) {
+    const targetIdx = without.findIndex(
+      (b) => b.id === targetBandId && getBandDiscipline(b) === targetDiscipline
+    );
+    if (targetIdx >= 0) {
+      insertIndex = position === 'after' ? targetIdx + 1 : targetIdx;
+    }
+  }
+
+  if (insertIndex < 0) {
+    let lastDiscIdx = -1;
+    without.forEach((b, idx) => {
+      if (getBandDiscipline(b) === targetDiscipline) lastDiscIdx = idx;
+    });
+    insertIndex = lastDiscIdx >= 0 ? lastDiscIdx + 1 : without.length;
+  }
+
+  const next = [...without];
+  next.splice(insertIndex, 0, updatedDragged);
+
+  const affected = new Set<DisciplineId>([prevDisc, targetDiscipline]);
+  const seenAffected = new Set<DisciplineId>();
+  return next.map((b) => {
+    const d = getBandDiscipline(b);
+    if (!affected.has(d) || seenAffected.has(d)) return b;
+    seenAffected.add(d);
+    const { easyCutdownMin: _pe, longCutdownMin: _pl, ...rest } = b;
+    return rest;
+  });
+}
+
 export function getEnabledDisciplines(
   settings?: Pick<TeamSettings, 'enabledDisciplines' | 'trainingBands'> | null
 ): DisciplineId[] {
