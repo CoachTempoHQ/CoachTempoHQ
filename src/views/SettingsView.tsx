@@ -1236,6 +1236,44 @@ export function SettingsView({
     </section>
   );
 
+  const calendarSyncCard = onOpenCalendarSubscribe ? (
+    <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 lg:p-6 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-start gap-2.5">
+          <CalendarPlus className="w-4 h-4 text-[var(--brand-accent)] shrink-0 mt-0.5" />
+          <div>
+            <h3 className="text-sm lg:text-base font-bold">
+              Apple Calendar &amp; Google Calendar Sync
+            </h3>
+            <p className="text-xs text-[var(--text-muted)]">
+              {canEditTeamSettings ? (
+                <>
+                  Subscribe once to your Coach Master Calendar, a training group feed, or meets &amp; events (
+                  <code className="font-mono">webcal://</code> for Apple Calendar or one-click Google
+                  Calendar sync), or download <code className="font-mono">.ics</code> files.
+                </>
+              ) : (
+                <>
+                  Subscribe once to your live training schedule and meets feed (
+                  <code className="font-mono">webcal://</code> for Apple Calendar or one-click Google
+                  Calendar sync), or download <code className="font-mono">.ics</code> files.
+                </>
+              )}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => onOpenCalendarSubscribe('all')}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold hover:opacity-95 transition shrink-0"
+        >
+          <CalendarPlus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+          Subscribe to Calendar
+        </button>
+      </div>
+    </section>
+  ) : null;
+
   return (
     <div className={`space-y-4 lg:space-y-6 ${canEditTeamSettings && isDirty ? 'pb-16' : ''}`}>
       {/* Page Title & Action Bar */}
@@ -1760,32 +1798,15 @@ export function SettingsView({
         </section>
       )}
 
-      {/* Apple & Google Calendar Live Sync */}
-      {onOpenCalendarSubscribe && (
-        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 lg:p-6 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-start gap-2.5">
-              <CalendarPlus className="w-4 h-4 text-[var(--brand-accent)] shrink-0 mt-0.5" />
-              <div>
-                <h3 className="text-sm lg:text-base font-bold">
-                  Apple Calendar &amp; Google Calendar Sync
-                </h3>
-                <p className="text-xs text-[var(--text-muted)]">
-                  Subscribe once to your live training schedule and meets feed (<code className="font-mono">webcal://</code> for Apple
-                  Calendar or one-click Google Calendar sync), or download <code className="font-mono">.ics</code> files.
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => onOpenCalendarSubscribe('all')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold hover:opacity-95 transition shrink-0"
-            >
-              <CalendarPlus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
-              Subscribe to Calendar
-            </button>
-          </div>
-        </section>
+      {/* Apple & Google Calendar Live Sync (shown in Account when not already visible in Integrations on desktop) */}
+      {calendarSyncCard && (!canEditTeamSettings || effectiveDesktopSection !== 'all') && (
+        <div
+          className={
+            !canEditTeamSettings || effectiveDesktopSection === 'account' ? 'block' : 'lg:hidden'
+          }
+        >
+          {calendarSyncCard}
+        </div>
       )}
 
       {/* Foundry Lift Interop + 50% Runner Discount (shown in Account when not already visible in Integrations on desktop) */}
@@ -2525,6 +2546,8 @@ export function SettingsView({
             </label>
           </div>
         </section>
+
+        {calendarSyncCard && <div className="hidden lg:block">{calendarSyncCard}</div>}
 
         <div className="hidden lg:block">{foundryConnectCard}</div>
         </div>

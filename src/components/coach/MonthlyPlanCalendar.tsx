@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   CalendarDays,
+  CalendarPlus,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -39,6 +40,7 @@ interface MonthlyPlanCalendarProps {
   todayIso: string;
   trainingBands?: TrainingBand[];
   coachingMode?: CoachingMode;
+  onOpenCalendarSubscribe?: (initialOnly?: 'all' | 'events') => void;
   onOpenWeekInPlanner: (weekNum: number, openDate?: string) => void;
 }
 
@@ -92,6 +94,7 @@ export function MonthlyPlanCalendar({
   todayIso,
   trainingBands = DEFAULT_TRAINING_BANDS,
   coachingMode = 'high_school',
+  onOpenCalendarSubscribe,
   onOpenWeekInPlanner,
 }: MonthlyPlanCalendarProps) {
   const isAdult = coachingMode === 'adult';
@@ -269,6 +272,18 @@ export function MonthlyPlanCalendar({
                   <TrainingBandOptions trainingBands={trainingBands} />
                 </select>
               </div>
+            )}
+
+            {onOpenCalendarSubscribe && (
+              <button
+                type="button"
+                onClick={() => onOpenCalendarSubscribe('all')}
+                title="Subscribe in Apple Calendar or Google Calendar"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-bold"
+              >
+                <CalendarPlus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                Subscribe
+              </button>
             )}
           </div>
         </div>

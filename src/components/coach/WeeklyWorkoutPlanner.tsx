@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowDownToLine,
   BookmarkPlus,
+  CalendarPlus,
   CalendarRange,
   Check,
   ChevronLeft,
@@ -101,6 +102,7 @@ interface WeeklyWorkoutPlannerProps {
   navNonce?: number;
   onSaveWeekBatch: (workouts: Workout[], label?: string) => void;
   onSaveTemplate: (tpl: PlanTemplate) => void;
+  onOpenCalendarSubscribe?: (initialOnly?: 'all' | 'events') => void;
 }
 
 function formatDayColumnHeader(isoDate: string): { weekday: string; md: string } {
@@ -110,6 +112,8 @@ function formatDayColumnHeader(isoDate: string): { weekday: string; md: string }
     md: `${dt.getUTCMonth() + 1}/${dt.getUTCDate()}`,
   };
 }
+
+let lastConsumedOpenDateNonce: number | null = null;
 
 export function WeeklyWorkoutPlanner({
   season,
@@ -134,6 +138,7 @@ export function WeeklyWorkoutPlanner({
   navNonce,
   onSaveWeekBatch,
   onSaveTemplate,
+  onOpenCalendarSubscribe,
 }: WeeklyWorkoutPlannerProps) {
   const bandIds = useMemo(() => trainingBands.map((b) => b.id), [trainingBands]);
   const leaderId = bandIds[0] ?? 'Blue';
@@ -193,24 +198,37 @@ export function WeeklyWorkoutPlanner({
   const [showTemplateInput, setShowTemplateInput] = useState(false);
   const [templateName, setTemplateName] = useState('');
   const [showSavedTemplates, setShowSavedTemplates] = useState(false);
-  const pendingOpenDateRef = useRef<string | null>(initialOpenDate ?? null);
+  const selectedWeekNumRef = useRef<number>(selectedWeekNum);
+  selectedWeekNumRef.current = selectedWeekNum;
+  const lastHandledNavNonceRef = useRef<number | null>(navNonce ?? null);
+  const pendingOpenDateRef = useRef<string | null>(
+    initialOpenDate && (navNonce == null || navNonce !== lastConsumedOpenDateNonce)
+      ? initialOpenDate
+      : null
+  );
 
-  // Sync week selection and optional target day drawer when jumping from ScheduleView
+  // Sync week selection and optional target day drawer ONCE per new navNonce jump
   useEffect(() => {
-    if (navNonce == null) return;
-    if (initialOpenDate) {
-      pendingOpenDateRef.current = initialOpenDate;
-    }
-    if (initialWeekNum != null && initialWeekNum !== selectedWeekNum) {
+    if (navNonce == null || navNonce === lastHandledNavNonceRef.current) return;
+    lastHandledNavNonceRef.current = navNonce;
+
+    if (initialWeekNum != null && initialWeekNum !== selectedWeekNumRef.current) {
+      pendingOpenDateRef.current = initialOpenDate ?? null;
       setSelectedWeekNum(initialWeekNum);
-    } else if (initialOpenDate) {
-      const idx = draftDays.findIndex((d) => d.date === initialOpenDate);
+      return;
+    }
+
+    if (initialOpenDate && navNonce !== lastConsumedOpenDateNonce) {
+      const idx = draftDaysRef.current.findIndex((d) => d.date === initialOpenDate);
       if (idx >= 0) {
         setDrawerDayIndex(idx);
         pendingOpenDateRef.current = null;
+        lastConsumedOpenDateNonce = navNonce;
+      } else {
+        pendingOpenDateRef.current = initialOpenDate;
       }
     }
-  }, [initialWeekNum, initialOpenDate, navNonce, selectedWeekNum, draftDays]);
+  }, [navNonce, initialWeekNum, initialOpenDate]);
 
   const activeWeekMeta = useMemo(
     () =>
@@ -249,6 +267,9 @@ export function WeeklyWorkoutPlanner({
       const matchIdx = nextDraft.findIndex((d) => d.date === pendingOpenDateRef.current);
       setDrawerDayIndex(matchIdx >= 0 ? matchIdx : null);
       pendingOpenDateRef.current = null;
+      if (lastHandledNavNonceRef.current != null) {
+        lastConsumedOpenDateNonce = lastHandledNavNonceRef.current;
+      }
     } else if (weekChanged) {
       setDrawerDayIndex(null);
     }
@@ -580,6 +601,18 @@ export function WeeklyWorkoutPlanner({
               <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
               Tools
             </button>
+
+            {onOpenCalendarSubscribe && (
+              <button
+                type="button"
+                onClick={() => onOpenCalendarSubscribe('all')}
+                title="Subscribe to Coach Master Calendar in Apple Calendar or Google Calendar"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-bold text-[var(--text-primary)] transition"
+              >
+                <CalendarPlus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                Subscribe
+              </button>
+            )}
 
             <button
               type="button"

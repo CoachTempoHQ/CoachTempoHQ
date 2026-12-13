@@ -4308,6 +4308,9 @@ export default function App() {
               onSaveRsvpsBatch={handleSaveEventRsvpsBatch}
               onOpenNewEvent={() => setEventModalState({ open: true, event: null })}
               onEditEvent={(evt) => setEventModalState({ open: true, event: evt })}
+              onOpenCalendarSubscribe={(initialOnly = 'all') =>
+                setCalendarModalState({ open: true, initialOnly })
+              }
               onUpdateAthlete={handleUpdateAthlete}
               onAddAthlete={handleAddAthlete}
               onImportAthletes={handleBulkImportAthletes}
@@ -4657,6 +4660,7 @@ export default function App() {
             coachingMode={teamSettings.coachingMode}
             trainingBands={teamSettings.trainingBands}
             athlete={currentAthlete}
+            athletes={programAthletes}
             workouts={isAdultMode ? programWorkouts : seasonWorkouts}
             events={programEvents}
             isCoach={isCoach}

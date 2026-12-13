@@ -34,6 +34,7 @@ interface CalendarSubscribeModalProps {
   coachingMode: CoachingMode;
   trainingBands: TrainingBand[];
   athlete: Athlete;
+  athletes?: Athlete[];
   workouts: Workout[];
   events: TeamEvent[];
   activeWeekNum?: number | null;
@@ -52,6 +53,7 @@ export function CalendarSubscribeModal({
   coachingMode,
   trainingBands,
   athlete,
+  athletes = [],
   workouts,
   events,
   activeWeekNum = null,
@@ -63,7 +65,22 @@ export function CalendarSubscribeModal({
   onClose,
 }: CalendarSubscribeModalProps) {
   const isAdult = coachingMode === 'adult';
-  const defaultChoice = isCoach && !isAdult ? 'coach' : 'athlete';
+  const activeAdultRunners = useMemo(() => {
+    const active = athletes
+      .filter((a) => a.isActive)
+      .sort((a, b) => a.displayName.localeCompare(b.displayName));
+    return active.length > 0 ? active : [athlete];
+  }, [athletes, athlete]);
+  const isCoachAdultPicker = isCoach && isAdult && activeAdultRunners.length > 0;
+  const defaultAdultRunner = activeAdultRunners.some((a) => a.id === athlete.id)
+    ? athlete
+    : activeAdultRunners[0];
+  const defaultChoice =
+    isCoach && !isAdult
+      ? 'coach'
+      : isCoachAdultPicker
+        ? `athlete:${defaultAdultRunner.id}`
+        : 'athlete';
 
   const [selectedChoice, setSelectedChoice] = useState<string>(defaultChoice);
   const [feedOnly, setFeedOnly] = useState<'all' | 'events'>(initialOnly);
@@ -75,11 +92,25 @@ export function CalendarSubscribeModal({
 
   useEffect(() => {
     if (!open) return;
-    setSelectedChoice(isCoach && !isAdult ? 'coach' : 'athlete');
+    setSelectedChoice(
+      isCoach && !isAdult
+        ? 'coach'
+        : isCoachAdultPicker
+          ? `athlete:${defaultAdultRunner.id}`
+          : 'athlete'
+    );
     setFeedOnly(initialOnly);
     setCopied(false);
     setErrorMsg(null);
-  }, [open, isCoach, isAdult, initialOnly, athlete.id]);
+  }, [open, isCoach, isAdult, isCoachAdultPicker, initialOnly, athlete.id, defaultAdultRunner.id]);
+
+  const targetAthlete = useMemo(() => {
+    if (selectedChoice.startsWith('athlete:')) {
+      const chosenId = selectedChoice.slice('athlete:'.length);
+      return activeAdultRunners.find((a) => a.id === chosenId) ?? athlete;
+    }
+    return athlete;
+  }, [selectedChoice, activeAdultRunners, athlete]);
 
   const resolvedTarget = useMemo<{
     scope: CalendarFeedScope;
@@ -95,10 +126,10 @@ export function CalendarSubscribeModal({
     }
     return {
       scope: 'athlete',
-      athleteId: athlete.id,
-      trainingGroup: athlete.trainingGroup,
+      athleteId: targetAthlete.id,
+      trainingGroup: targetAthlete.trainingGroup,
     };
-  }, [selectedChoice, isCoach, isAdult, isParent, athlete.id, athlete.trainingGroup]);
+  }, [selectedChoice, isCoach, isAdult, isParent, targetAthlete.id, targetAthlete.trainingGroup]);
 
   const loadToken = useCallback(
     async (rotate = false) => {
@@ -158,7 +189,7 @@ export function CalendarSubscribeModal({
   if (!open) return null;
 
   const groupLabel = getBandDisplayName(
-    resolvedTarget.trainingGroup ?? athlete.trainingGroup,
+    resolvedTarget.trainingGroup ?? targetAthlete.trainingGroup,
     trainingBands
   );
 
@@ -179,8 +210,8 @@ export function CalendarSubscribeModal({
       teamName,
       seasonName,
       scope: resolvedTarget.scope,
-      groupId: resolvedTarget.trainingGroup ?? athlete.trainingGroup,
-      athlete: resolvedTarget.scope === 'athlete' ? athlete : null,
+      groupId: resolvedTarget.trainingGroup ?? targetAthlete.trainingGroup,
+      athlete: resolvedTarget.scope === 'athlete' ? targetAthlete : null,
       workouts,
       events,
       trainingBands,
@@ -198,7 +229,7 @@ export function CalendarSubscribeModal({
         ? 'coach-master'
         : resolvedTarget.scope === 'group'
           ? (resolvedTarget.trainingGroup ?? 'group').toLowerCase().replace(/[^a-z0-9]+/g, '-')
-          : athlete.displayName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+          : targetAthlete.displayName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
     a.download =
       targetWeek != null
         ? `tempohq-week-${targetWeek}-${scopeSlug}.ics`
@@ -270,7 +301,7 @@ export function CalendarSubscribeModal({
                   {isCoach && <option value="coach">Coach Master Calendar (All Groups)</option>}
                   {!isCoach && (
                     <option value="athlete">
-                      My Dynamic Schedule ({athlete.displayName} — {groupLabel})
+                      My Dynamic Schedule ({targetAthlete.displayName} — {groupLabel})
                     </option>
                   )}
                   <TrainingBandOptions
@@ -282,11 +313,32 @@ export function CalendarSubscribeModal({
                   />
                 </select>
               </div>
+            ) : isCoachAdultPicker ? (
+              <div>
+                <label
+                  htmlFor="cal-runner-select"
+                  className="block text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1"
+                >
+                  Runner Schedule Feed
+                </label>
+                <select
+                  id="cal-runner-select"
+                  value={selectedChoice}
+                  onChange={(e) => setSelectedChoice(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs font-bold text-[var(--text-primary)]"
+                >
+                  {activeAdultRunners.map((runner) => (
+                    <option key={runner.id} value={`athlete:${runner.id}`}>
+                      {runner.displayName} ({getBandDisplayName(runner.trainingGroup, trainingBands)})
+                    </option>
+                  ))}
+                </select>
+              </div>
             ) : (
               <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="font-semibold text-[var(--text-secondary)]">Subscribed Feed:</span>
                 <span className="font-bold text-[var(--text-primary)]">
-                  {athlete.displayName}
+                  {targetAthlete.displayName}
                   {!isAdult ? ` (${groupLabel})` : ''}
                 </span>
               </div>
