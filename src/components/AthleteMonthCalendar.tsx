@@ -60,6 +60,7 @@ interface AthleteMonthCalendarProps {
   selectedGroup: AnyTrainingGroup;
   weatherLocationLabel?: string;
   isCoach?: boolean;
+  readOnly?: boolean;
   onOpenRoutine: (routineName: string, stridesOverride?: string) => void;
   onOpenLogModal: (workout: Workout, existingLog: WorkoutLog | null) => void;
   onOpenWatchExport: (workout: Workout, group: AnyTrainingGroup) => void;
@@ -123,6 +124,7 @@ export function AthleteMonthCalendar({
   selectedGroup,
   weatherLocationLabel = '',
   isCoach = false,
+  readOnly = false,
   onOpenRoutine,
   onOpenLogModal,
   onOpenWatchExport,
@@ -669,7 +671,7 @@ export function AthleteMonthCalendar({
             )}
 
             <div className="pt-2 border-t border-[var(--border-subtle)] flex flex-wrap gap-2">
-              {selectedCell.workout && (
+              {!readOnly && selectedCell.workout && (
                 <button
                   type="button"
                   onClick={() => onOpenLogModal(selectedCell.workout!, selectedLog)}
@@ -693,7 +695,8 @@ export function AthleteMonthCalendar({
                 </button>
               )}
 
-              {selectedCell.workout &&
+              {!readOnly &&
+                selectedCell.workout &&
                 selectedCell.effectiveCategory !== 'Off' &&
                 !isNonRunningCrossTraining(selectedRx, selectedCell.effectiveCategory) && (
                 <button

@@ -74,6 +74,7 @@ export interface TeamSettings {
   practiceTimes?: string[];
   allowedJoinDomains?: string[];
   showFoundryLink?: boolean;
+  messagingEnabled?: boolean;
   isSuspended?: boolean;
   suspendedAt?: string | null;
   suspendedReason?: string;
@@ -161,7 +162,7 @@ export interface AdminTenantDetail {
   }>;
   inviteCodes: Array<{
     code: string;
-    targetRole: 'athlete' | 'coach' | 'program_owner';
+    targetRole: 'athlete' | 'parent' | 'coach' | 'program_owner';
     usesCount: number;
     maxUses: number | null;
     isActive: boolean;
@@ -237,7 +238,7 @@ export type CompletionStatus =
 
 export type InjuryFlag = 'None' | 'Tightness' | 'Pain - Need Trainer';
 export type VdotPreferenceMode = 'recent' | 'season_best' | 'custom';
-export type UserRole = 'athlete' | 'coach' | 'admin';
+export type UserRole = 'athlete' | 'parent' | 'coach' | 'admin';
 export type ThemeMode = 'light' | 'dark';
 
 export interface Season {
@@ -631,13 +632,73 @@ export interface PlanTemplate {
 export interface TeamInviteCode {
   code: string;
   programId?: string;
-  targetRole: 'athlete' | 'coach' | 'program_owner';
+  targetRole: 'athlete' | 'parent' | 'coach' | 'program_owner';
   targetAthleteId?: string | null;
   seasonId: string | null;
   maxUses: number | null;
   usesCount: number;
   expiresAt: string | null;
   isActive: boolean;
+}
+
+export interface ParentAthleteLink {
+  id: string;
+  programId: string;
+  parentUserId: string;
+  parentName?: string;
+  parentEmail?: string;
+  athleteId: string;
+  athleteName?: string;
+  trainingGroup?: string;
+  gradYear?: number | null;
+  relationship: string;
+  createdAt: string;
+}
+
+export interface ParentInviteSummary {
+  code: string;
+  athleteId: string;
+  athleteName?: string;
+  expiresAt: string | null;
+}
+
+export type MessageThreadType = 'team' | 'group' | 'direct';
+
+export interface MessageThread {
+  id: string;
+  programId: string;
+  threadType: MessageThreadType;
+  title: string;
+  targetGroup: string | null;
+  athleteId: string | null;
+  allowAthleteReplies: boolean;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TeamMessage {
+  id: string;
+  programId: string;
+  threadId: string;
+  senderUserId: string;
+  senderRole: 'coach' | 'admin' | 'athlete';
+  senderName: string;
+  body: string;
+  retractedAt: string | null;
+  retractedBy: string | null;
+  flaggedAt: string | null;
+  flaggedBy: string | null;
+  flagReason: string;
+  flagResolvedAt: string | null;
+  flagResolvedBy: string | null;
+  createdAt: string;
+}
+
+export interface MessageRead {
+  threadId: string;
+  userId: string;
+  lastReadAt: string;
 }
 
 export interface WeatherForecastDay {

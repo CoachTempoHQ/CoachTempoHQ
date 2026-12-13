@@ -74,7 +74,7 @@ export function buildInviteEmailDraft(opts: {
   teamName: string;
   recipientEmail?: string;
   recipientName?: string;
-  targetRole: 'athlete' | 'coach' | 'program_owner';
+  targetRole: 'athlete' | 'coach' | 'parent' | 'program_owner';
   coachingMode?: CoachingMode;
 }): InviteEmailDraft {
   const cleanCode = normalizeInviteCode(opts.code);
@@ -86,18 +86,22 @@ export function buildInviteEmailDraft(opts: {
   const roleLine =
     opts.targetRole === 'coach'
       ? `You're invited to join the coaching staff for ${teamName}.`
-      : opts.targetRole === 'program_owner'
-        ? `You're invited to set up your own coaching workspace on ${PLATFORM_NAME}.`
-        : opts.coachingMode === 'adult'
-          ? `You're invited to join ${teamName} so you can view your workouts, training paces, and log runs.`
-          : `You're invited to join the ${teamName} roster to view your training schedule, paces, and log runs.`;
+      : opts.targetRole === 'parent'
+        ? `You're invited to link a Parent / Guardian view-only account for your student-athlete on ${teamName}.`
+        : opts.targetRole === 'program_owner'
+          ? `You're invited to set up your own coaching workspace on ${PLATFORM_NAME}.`
+          : opts.coachingMode === 'adult'
+            ? `You're invited to join ${teamName} so you can view your workouts, training paces, and log runs.`
+            : `You're invited to join the ${teamName} roster to view your training schedule, paces, and log runs.`;
 
   const subject =
     opts.targetRole === 'program_owner'
       ? `Set up your coaching workspace on ${PLATFORM_NAME}`
       : opts.targetRole === 'coach'
         ? `Coach invite for ${teamName}`
-        : `You're invited to join ${teamName}`;
+        : opts.targetRole === 'parent'
+          ? `Parent View-Only Invite for ${teamName}`
+          : `You're invited to join ${teamName}`;
 
   const body = [
     greeting,

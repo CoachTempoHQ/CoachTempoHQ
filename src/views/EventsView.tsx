@@ -33,6 +33,7 @@ import {
   resolveTransportPolicy,
   sanitizeExternalUrl,
 } from '../engine/meets';
+import { canParentRsvpForEvent } from '../lib/parentAccess';
 import { getBandDisplayName, getBandPillProps } from '../lib/groupColors';
 import { DEFAULT_TRAINING_BANDS } from '../lib/teamSettings';
 
@@ -42,6 +43,7 @@ interface EventsViewProps {
   events: TeamEvent[];
   eventRsvps: EventRsvp[];
   isCoach: boolean;
+  isParent?: boolean;
   todayIso?: string;
   coachingMode?: CoachingMode;
   trainingBands?: TrainingBand[];
@@ -59,6 +61,7 @@ export function EventsView({
   events,
   eventRsvps,
   isCoach,
+  isParent = false,
   todayIso = new Date().toISOString().slice(0, 10),
   coachingMode = 'high_school',
   trainingBands = DEFAULT_TRAINING_BANDS,
@@ -450,15 +453,33 @@ export function EventsView({
                   </div>
                 )}
 
-                {/* Athlete RSVP & Event Registration (HS/Team only) */}
+                {/* Athlete / Parent RSVP & Event Registration (HS/Team only) */}
                 {!isAdult && evt.rsvpEnabled !== false && (
+                  isParent && !canParentRsvpForEvent(evt) ? (
+                    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-bold text-[var(--text-secondary)]">
+                        {athlete.displayName}&apos;s Status:{' '}
+                        <span className="text-[var(--text-primary)]">
+                          {myRsvp?.rsvpStatus ?? 'Pending'}
+                        </span>
+                      </span>
+                      <span className="text-[11px] text-[var(--text-muted)]">
+                        Student-only event RSVP (Parent view-only)
+                      </span>
+                    </div>
+                  ) : (
                 <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-3.5 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-bold uppercase tracking-wide text-[var(--text-secondary)]">
-                      Your RSVP &amp; Entry ({myRsvp?.rsvpStatus ?? 'Pending'})
+                      {isParent
+                        ? `Parent / Family RSVP (${athlete.displayName}: ${myRsvp?.rsvpStatus ?? 'Pending'})`
+                        : `Your RSVP & Entry (${myRsvp?.rsvpStatus ?? 'Pending'})`}
                     </span>
                     <div className="flex flex-wrap gap-1.5">
-                      {['Attending', 'Not Attending', 'Injury Reserve'].map((st) => (
+                      {(isParent
+                        ? ['Attending', 'Not Attending']
+                        : ['Attending', 'Not Attending', 'Injury Reserve']
+                      ).map((st) => (
                         <button
                           key={st}
                           type="button"
@@ -505,7 +526,7 @@ export function EventsView({
                       </select>
                     )}
 
-                    {evt.eventType === 'Meet' && evt.eventsOffered.length > 0 && (
+                    {!isParent && evt.eventType === 'Meet' && evt.eventsOffered.length > 0 && (
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="text-[var(--text-muted)] font-semibold">Events:</span>
                         {evt.eventsOffered.map((evName) => {
@@ -555,6 +576,7 @@ export function EventsView({
                     )}
                   </div>
                 </div>
+                  )
                 )}
 
                 {/* Coach Registration Grid Toggle (HS only) */}

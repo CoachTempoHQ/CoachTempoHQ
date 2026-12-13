@@ -796,6 +796,7 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
       default_volume_unit: s.defaultVolumeUnit ?? null,
       show_foundry_link: s.showFoundryLink !== false,
       team_level: s.teamLevel ?? null,
+      messaging_enabled: Boolean(s.messagingEnabled),
     };
     const { error } = await sb
       .from('team_settings')
@@ -1535,6 +1536,7 @@ function hydrateDatasetFromCloudRows(bundle: CloudRowsBundle): AppDataset {
           ? teamSettingsRow.hidden_routine_ids
           : undefined,
         showFoundryLink: teamSettingsRow.show_foundry_link !== false,
+        messagingEnabled: Boolean(teamSettingsRow.messaging_enabled),
         isSuspended: Boolean(teamSettingsRow.is_suspended),
         suspendedReason:
           typeof teamSettingsRow.suspended_reason === 'string'
