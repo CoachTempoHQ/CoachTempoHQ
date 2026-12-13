@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarDays,
+  CalendarPlus,
   CalendarRange,
   CheckCircle2,
   ChevronLeft,
@@ -90,6 +91,7 @@ interface ScheduleViewProps {
   onOpenRoutine: (routineName: string, stridesOverride?: string) => void;
   onOpenLogModal: (workout: Workout, existingLog: WorkoutLog | null) => void;
   onOpenWatchExport: (workout: Workout, group: AnyTrainingGroup) => void;
+  onOpenCalendarSubscribe?: (initialOnly?: 'all' | 'events') => void;
 }
 
 function formatShortDateHeader(isoDate: string): { weekday: string; md: string } {
@@ -120,6 +122,7 @@ export function ScheduleView({
   onOpenRoutine,
   onOpenLogModal,
   onOpenWatchExport,
+  onOpenCalendarSubscribe,
 }: ScheduleViewProps) {
   const isAdultMode = coachingMode === 'adult';
   const bandIds = useMemo(() => trainingBands.map((b) => b.id), [trainingBands]);
@@ -668,7 +671,18 @@ export function ScheduleView({
           </span>
 
           <div className="flex items-center gap-2">
-            {isCoach && onOpenWeekPlanner && (
+            {onOpenCalendarSubscribe && (
+            <button
+              type="button"
+              onClick={() => onOpenCalendarSubscribe('all')}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[var(--brand-accent)] transition"
+            >
+              <CalendarPlus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+              Subscribe
+            </button>
+          )}
+
+          {isCoach && onOpenWeekPlanner && (
               <button
                 type="button"
                 onClick={() => onOpenWeekPlanner(w.weekNum, w.workoutDate)}
@@ -846,6 +860,17 @@ export function ScheduleView({
             Today (Wk {currentWeek})
           </button>
 
+          {onOpenCalendarSubscribe && (
+            <button
+              type="button"
+              onClick={() => onOpenCalendarSubscribe('all')}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[var(--brand-accent)] transition"
+            >
+              <CalendarPlus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+              Subscribe
+            </button>
+          )}
+
           {isCoach && onOpenWeekPlanner && (
             <button
               type="button"
@@ -894,6 +919,16 @@ export function ScheduleView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {onOpenCalendarSubscribe && (
+              <button
+                type="button"
+                onClick={() => onOpenCalendarSubscribe('all')}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-bold"
+              >
+                <CalendarPlus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                Calendar
+              </button>
+            )}
             <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] p-0.5 gap-0.5">
               <button
                 type="button"
@@ -919,7 +954,18 @@ export function ScheduleView({
               </button>
             </div>
 
-            {isCoach && onOpenWeekPlanner && (
+            {onOpenCalendarSubscribe && (
+            <button
+              type="button"
+              onClick={() => onOpenCalendarSubscribe('all')}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[var(--brand-accent)] transition"
+            >
+              <CalendarPlus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+              Subscribe
+            </button>
+          )}
+
+          {isCoach && onOpenWeekPlanner && (
               <button
                 type="button"
                 onClick={() => onOpenWeekPlanner(activeWeekNum)}

@@ -53,6 +53,7 @@ interface EventsViewProps {
   onOpenNewEvent: () => void;
   onEditEvent: (evt: TeamEvent) => void;
   onOpenRegistration?: (meetId: string) => void;
+  onOpenCalendarSubscribe?: (initialOnly?: 'all' | 'events') => void;
 }
 
 export function EventsView({
@@ -71,6 +72,7 @@ export function EventsView({
   onOpenNewEvent,
   onEditEvent,
   onOpenRegistration,
+  onOpenCalendarSubscribe,
 }: EventsViewProps) {
   const isAdult = coachingMode === 'adult';
   const [expandedGridId, setExpandedGridId] = useState<string | null>(null);
@@ -148,16 +150,28 @@ export function EventsView({
                 : `${sortedEvents.length} scheduled team meets, meetings, banquets, travel itineraries, and calendar exports.`}
             </p>
           </div>
-          {(isCoach || isAdult) && (
-            <button
-              type="button"
-              onClick={onOpenNewEvent}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold shrink-0"
-            >
-              <CalendarPlus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
-              {isAdult ? 'Add Goal Race' : 'New Meet / Event'}
-            </button>
-          )}
+          <div className="flex items-center gap-2 shrink-0">
+            {onOpenCalendarSubscribe && (
+              <button
+                type="button"
+                onClick={() => onOpenCalendarSubscribe('events')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[var(--brand-accent)] text-xs font-bold"
+              >
+                <CalendarPlus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                Subscribe
+              </button>
+            )}
+            {(isCoach || isAdult) && (
+              <button
+                type="button"
+                onClick={onOpenNewEvent}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold shrink-0"
+              >
+                <CalendarPlus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                {isAdult ? 'Add Goal Race' : 'New Meet / Event'}
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -175,6 +189,16 @@ export function EventsView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {onOpenCalendarSubscribe && (
+            <button
+              type="button"
+              onClick={() => onOpenCalendarSubscribe('events')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[var(--brand-accent)] text-xs font-bold"
+            >
+              <CalendarPlus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+              Subscribe
+            </button>
+          )}
           {isAdult && isCoach && (
             <select
               value={runnerFilter}
