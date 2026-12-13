@@ -347,6 +347,7 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
       external_activity_id: l.externalActivityId,
       check_in_pending: l.checkInPending,
       updated_at: l.updatedAt,
+      ...(l.programId ? { program_id: l.programId } : {}),
     };
     const fullLog = {
       ...baseLog,
@@ -354,7 +355,6 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
       high_intensity_meters: l.highIntensityMeters ?? null,
       ...(l.coachFeedback !== undefined ? { coach_feedback: l.coachFeedback } : {}),
       ...(l.coachFeedbackAt !== undefined ? { coach_feedback_at: l.coachFeedbackAt } : {}),
-      ...(l.programId ? { program_id: l.programId } : {}),
     };
     const { error } = await sb
       .from('workout_logs')
@@ -450,24 +450,22 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
       routines: w.routines,
       custom_athlete_paces: w.customAthletePaces,
       coach_notes: w.coachNotes,
+      athlete_id: w.athleteId ?? null,
+      ...(w.programId ? { program_id: w.programId } : {}),
     };
     const extendedRow = {
       ...baseRow,
-      athlete_id: w.athleteId ?? null,
       practice_flow: w.practiceFlow ?? null,
       discipline_details: w.disciplineDetails ?? {},
-      ...(w.programId ? { program_id: w.programId } : {}),
     };
 
     const { error } = await sb.from('workouts').upsert(extendedRow, { onConflict: 'id' });
     if (error) {
       if (isMissingColumnError(error)) {
-        if (!w.athleteId) {
-          const { error: retryErr } = await sb
-            .from('workouts')
-            .upsert(baseRow, { onConflict: 'id' });
-          if (retryErr) throw retryErr;
-        }
+        const { error: retryErr } = await sb
+          .from('workouts')
+          .upsert(baseRow, { onConflict: 'id' });
+        if (retryErr) throw retryErr;
         return;
       }
       throw error;
@@ -490,14 +488,14 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
       events_offered: e.eventsOffered,
       relay_rosters: e.relayRosters,
       notes: e.notes,
-    };
-    const fullEventRow = {
-      ...baseEventRow,
       athlete_id: e.athleteId ?? null,
       race_distance: e.raceDistance ?? '',
       goal_time: e.goalTime ?? '',
-      meet_type: e.meetType ?? null,
       ...(e.programId ? { program_id: e.programId } : {}),
+    };
+    const fullEventRow = {
+      ...baseEventRow,
+      meet_type: e.meetType ?? null,
     };
     const { error } = await sb.from('events').upsert(fullEventRow, { onConflict: 'id' });
     if (error) {
@@ -550,10 +548,9 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
       is_sb: r.isSb,
       count_for_vdot: r.countForVdot,
       notes: r.notes,
+      ...(r.programId ? { program_id: r.programId } : {}),
     }));
-    const fullRows = op.payload.map((r, i) =>
-      r.programId ? { ...baseRows[i], program_id: r.programId } : baseRows[i]
-    );
+    const fullRows = baseRows;
     const { error } = await sb.from('results').upsert(fullRows, { onConflict: 'id' });
     if (error) {
       if (isMissingColumnError(error)) {
@@ -609,10 +606,10 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
       postseason_group: a.postseasonGroup,
       manual_vdot: a.manualVdot,
       is_active: a.isActive,
+      ...(a.programId ? { program_id: a.programId } : {}),
     };
     const fullAth = {
       ...baseAth,
-      ...(a.programId ? { program_id: a.programId } : {}),
       ...(a.disciplines !== undefined ? { disciplines: a.disciplines } : {}),
       ...(a.customPaceOverrides !== undefined
         ? { custom_pace_overrides: a.customPaceOverrides }
@@ -658,8 +655,9 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
       sport: t.sport,
       duration_weeks: t.durationWeeks,
       days: t.days,
+      ...(t.programId ? { program_id: t.programId } : {}),
     };
-    const fullTpl = t.programId ? { ...baseTpl, program_id: t.programId } : baseTpl;
+    const fullTpl = baseTpl;
     const { error } = await sb.from('plan_templates').upsert(fullTpl, { onConflict: 'id' });
     if (error) {
       if (isMissingColumnError(error)) {
@@ -684,11 +682,11 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
       uses_count: c.usesCount,
       expires_at: c.expiresAt,
       is_active: c.isActive,
+      ...(c.programId ? { program_id: c.programId } : {}),
     };
     const fullCode = {
       ...baseCode,
       ...(c.targetAthleteId !== undefined ? { target_athlete_id: c.targetAthleteId } : {}),
-      ...(c.programId ? { program_id: c.programId } : {}),
     };
     const { error } = await sb.from('team_invite_codes').upsert(fullCode, { onConflict: 'code' });
     if (error) {
