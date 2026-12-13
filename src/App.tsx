@@ -14,6 +14,7 @@ import {
   Gauge,
   LayoutDashboard,
   Lock,
+  MessageSquare,
   Moon,
   Plus,
   RefreshCw,
@@ -103,6 +104,17 @@ import {
   reconcilePlanTemplateRoutines,
   reconcileWorkoutRoutines,
 } from './lib/practiceFlow';
+import {
+  canParentRsvpForEvent,
+  listParentLinksInCloud,
+} from './lib/parentAccess';
+import {
+  countUnreadThreads,
+  fetchMessagingBundle,
+  isHeadCoachOrOwner,
+  mapMessageRow,
+  markThreadReadInCloud,
+} from './lib/messaging';
 import { getSupabaseClient } from './lib/supabase';
 import { isSupabaseConfigured } from './lib/supabaseConfig';
 import {
@@ -140,6 +152,10 @@ import type {
   CoachingMode,
   DisciplineId,
   EventRsvp,
+  MessageRead,
+  MessageThread,
+  ParentAthleteLink,
+  ParentInviteSummary,
   PlanTemplate,
   RaceResult,
   RosterJoinRequest,
@@ -148,6 +164,7 @@ import type {
   TeamAnnouncement,
   TeamEvent,
   TeamInviteCode,
+  TeamMessage,
   TeamSettings,
   ThemeMode,
   UserProfile,
@@ -178,6 +195,9 @@ const CoachView = lazy(() =>
 const SettingsView = lazy(() =>
   import('./views/SettingsView').then((m) => ({ default: m.SettingsView }))
 );
+const MessagesView = lazy(() =>
+  import('./views/MessagesView').then((m) => ({ default: m.MessagesView }))
+);
 const WatchExportModal = lazy(() =>
   import('./components/WatchExportModal').then((m) => ({ default: m.WatchExportModal }))
 );
@@ -185,7 +205,15 @@ const EventModal = lazy(() =>
   import('./components/EventModal').then((m) => ({ default: m.EventModal }))
 );
 
-type TabId = 'schedule' | 'paces' | 'progress' | 'meets' | 'log' | 'coach' | 'settings';
+type TabId =
+  | 'schedule'
+  | 'paces'
+  | 'progress'
+  | 'meets'
+  | 'log'
+  | 'messages'
+  | 'coach'
+  | 'settings';
 
 function normalizeAthleteForState(a: Athlete): Athlete {
   const validVdot =
@@ -382,6 +410,16 @@ export default function App() {
   const [notificationStatus, setNotificationStatus] = useState<NotificationPermissionState>(() =>
     getNotificationPermissionStatus()
   );
+  const [parentLinks, setParentLinks] = useState<ParentAthleteLink[]>([]);
+  const [parentInvites, setParentInvites] = useState<ParentInviteSummary[]>([]);
+  const [parentLinksLoaded, setParentLinksLoaded] = useState<boolean>(false);
+  const [selectedParentAthleteId, setSelectedParentAthleteId] = useState<string | null>(null);
+  const [messageThreads, setMessageThreads] = useState<MessageThread[]>([]);
+  const [teamMessages, setTeamMessages] = useState<TeamMessage[]>([]);
+  const [messageReads, setMessageReads] = useState<MessageRead[]>([]);
+  const [demoMessagingByProgram, setDemoMessagingByProgram] = useState<
+    Record<string, { threads: MessageThread[]; messages: TeamMessage[]; reads: MessageRead[] }>
+  >({});
 
   const todayIso = useMemo(() => getTodayIsoIndianapolis(), []);
 
@@ -603,6 +641,7 @@ export default function App() {
   const isCoach = isCloudSession
     ? userProfile?.role === 'coach' || userProfile?.role === 'admin'
     : demoRole === 'coach';
+  const isParent = isCloudSession ? userProfile?.role === 'parent' : false;
 
   const isPlatformShell =
     isCloudSession &&
@@ -610,7 +649,8 @@ export default function App() {
       !session ||
       !profileLoaded ||
       !userProfile ||
-      (!userProfile.athleteId && !isCoach));
+      (!userProfile.athleteId && !isCoach && !isParent) ||
+      (isParent && parentLinksLoaded && parentLinks.length === 0));
 
   useEffect(() => {
     if (isPlatformShell) {
@@ -621,11 +661,16 @@ export default function App() {
   }, [isPlatformShell, teamSettings]);
 
   useEffect(() => {
-    if (isCloudSession && userProfile && (userProfile.athleteId || isCoach) && pendingInviteCode) {
+    if (
+      isCloudSession &&
+      userProfile &&
+      (userProfile.athleteId || isCoach || (isParent && parentLinks.length > 0)) &&
+      pendingInviteCode
+    ) {
       clearPendingInviteCode();
       setPendingInviteCode(null);
     }
-  }, [userProfile, isCoach, pendingInviteCode]);
+  }, [userProfile, isCoach, isParent, parentLinks.length, pendingInviteCode]);
 
   useEffect(() => {
     if (isCoach && !appliedCoachDefaultRef.current) {
@@ -867,17 +912,33 @@ export default function App() {
     [isCoach, scopedCoachAthletes, programAthletes]
   );
 
+  const linkedParentAthletes = useMemo(() => {
+    if (!isParent) return [];
+    const ids = new Set(parentLinks.map((l) => l.athleteId));
+    return programAthletes.filter((a) => ids.has(a.id));
+  }, [isParent, parentLinks, programAthletes]);
+
   const currentAthlete: Athlete = useMemo(() => {
-    const candidatePool = isCoach ? scopedCoachAthletes : programAthletes;
+    const candidatePool = isCoach
+      ? scopedCoachAthletes
+      : isParent
+        ? linkedParentAthletes
+        : programAthletes;
     const targetId = isCoach
       ? coachViewAsAthleteId
-      : isCloudSession
-        ? userProfile?.athleteId
-        : demoAthleteId;
+      : isParent
+        ? (selectedParentAthleteId ?? parentLinks[0]?.athleteId ?? null)
+        : isCloudSession
+          ? userProfile?.athleteId
+          : demoAthleteId;
     const matched = targetId ? candidatePool.find((a) => a.id === targetId) : null;
     if (matched) return matched;
-    if (viewAsCandidates[0]) return viewAsCandidates[0];
-    if (programAthletes[0]) return programAthletes[0];
+    if (isParent) {
+      if (linkedParentAthletes[0]) return linkedParentAthletes[0];
+    } else {
+      if (viewAsCandidates[0]) return viewAsCandidates[0];
+      if (programAthletes[0]) return programAthletes[0];
+    }
     return {
       id: 'ATH-FALLBACK',
       programId: activeProgramId,
@@ -894,6 +955,10 @@ export default function App() {
     };
   }, [
     isCoach,
+    isParent,
+    linkedParentAthletes,
+    selectedParentAthleteId,
+    parentLinks,
     coachViewAsAthleteId,
     userProfile,
     demoAthleteId,
@@ -1026,6 +1091,129 @@ export default function App() {
       void sb.removeChannel(channel);
     };
   }, [session?.user, activeProgramId, userProfile?.userId, teamSettings.teamName]);
+
+  const loadParentLinks = useCallback(async () => {
+    if (!isCloudSession || !session?.user) {
+      setParentLinks([]);
+      setParentInvites([]);
+      setParentLinksLoaded(true);
+      return;
+    }
+    try {
+      const res = await listParentLinksInCloud();
+      setParentLinks(res.links);
+      setParentInvites(res.invites);
+      setSelectedParentAthleteId((prev) =>
+        prev && res.links.some((l) => l.athleteId === prev)
+          ? prev
+          : (res.links[0]?.athleteId ?? null)
+      );
+    } catch {
+      // Keep prior state on transient error
+    } finally {
+      setParentLinksLoaded(true);
+    }
+  }, [isCloudSession, session?.user]);
+
+  const loadMessagingBundle = useCallback(async () => {
+    if (!isCloudSession || !session?.user || !activeProgramId) return;
+    try {
+      const bundle = await fetchMessagingBundle(activeProgramId);
+      setMessageThreads(bundle.threads);
+      setTeamMessages(bundle.messages);
+      setMessageReads(bundle.reads);
+    } catch {
+      // Ignore transient messaging fetch errors
+    }
+  }, [isCloudSession, session?.user, activeProgramId]);
+
+  useEffect(() => {
+    if (!isCloudSession || !session?.user) {
+      setParentLinks([]);
+      setParentInvites([]);
+      setParentLinksLoaded(true);
+      setMessageThreads([]);
+      setTeamMessages([]);
+      setMessageReads([]);
+      return;
+    }
+    setParentLinksLoaded(false);
+    void loadParentLinks();
+    void loadMessagingBundle();
+  }, [
+    isCloudSession,
+    session?.user,
+    activeProgramId,
+    userProfile?.role,
+    userProfile?.athleteId,
+    loadParentLinks,
+    loadMessagingBundle,
+  ]);
+
+  useEffect(() => {
+    if (!isCloudSession || !session?.user || !activeProgramId) return;
+    const sb = getSupabaseClient();
+    if (!sb) return;
+
+    const channel = sb
+      .channel(`messaging:${activeProgramId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'messages',
+          filter: `program_id=eq.${activeProgramId}`,
+        },
+        (payload) => {
+          const row = payload.new as Record<string, unknown> | null;
+          if (!row || typeof row.id !== 'string') return;
+          const incoming = mapMessageRow(row);
+          setTeamMessages((prev) => {
+            const exists = prev.some((m) => m.id === incoming.id);
+            return exists
+              ? prev.map((m) => (m.id === incoming.id ? incoming : m))
+              : [...prev, incoming];
+          });
+          setMessageThreads((prev) =>
+            prev.map((t) =>
+              t.id === incoming.threadId && incoming.createdAt > t.updatedAt
+                ? { ...t, updatedAt: incoming.createdAt }
+                : t
+            )
+          );
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'message_threads',
+          filter: `program_id=eq.${activeProgramId}`,
+        },
+        () => {
+          void loadMessagingBundle();
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'parent_athlete_links',
+          filter: `program_id=eq.${activeProgramId}`,
+        },
+        () => {
+          void loadParentLinks();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      void sb.removeChannel(channel);
+    };
+  }, [isCloudSession, session?.user, activeProgramId, loadMessagingBundle, loadParentLinks]);
 
   useEffect(() => {
     if (notificationStatus !== 'granted') return;
@@ -1270,6 +1458,10 @@ export default function App() {
   }, []);
 
   const guardBillingWritable = (): boolean => {
+    if (isParent) {
+      showToast('Parent accounts are view-only for training logs and schedules.');
+      return false;
+    }
     if (!isBillingReadOnly) return true;
     showToast(
       isCoach
@@ -1456,7 +1648,20 @@ export default function App() {
   };
 
   const handleSaveEventRsvp = (rsvp: EventRsvp) => {
-    if (!guardBillingWritable()) return;
+    if (isParent) {
+      if (isBillingReadOnly) {
+        showToast('Team workspace is in off-season Read-Only mode. Edits are disabled.');
+        return;
+      }
+      const targetEvt = dataset.events.find((e) => e.id === rsvp.eventId);
+      const isLinkedChild = parentLinks.some((l) => l.athleteId === rsvp.athleteId);
+      if (!canParentRsvpForEvent(targetEvt) || !isLinkedChild) {
+        showToast('Parent RSVPs are only enabled on parent-included events for linked athletes.');
+        return;
+      }
+    } else if (!guardBillingWritable()) {
+      return;
+    }
     const exists = dataset.eventRsvps.some(
       (r) => r.eventId === rsvp.eventId && r.athleteId === rsvp.athleteId
     );
@@ -2367,6 +2572,13 @@ export default function App() {
     setUserWeatherOverride(null);
     setApproxLocation(null);
     setCoachViewAsAthleteId(null);
+    setParentLinks([]);
+    setParentInvites([]);
+    setParentLinksLoaded(false);
+    setSelectedParentAthleteId(null);
+    setMessageThreads([]);
+    setTeamMessages([]);
+    setMessageReads([]);
     setDataset(buildDemoDataset());
     setTeamSettings(sanitizeTeamSettings({ ...DEFAULT_TEAM_SETTINGS }));
     setHasEnteredDemo(false);
@@ -2420,7 +2632,78 @@ export default function App() {
     (l) => l.injuryFlag !== 'None' && !l.injuryAcknowledgedAt
   ).length;
   const coachAlertCount = unackedCount + pendingJoinRequests.length;
-  const isCoachWorkspaceView = isCoach && (activeTab === 'coach' || activeTab === 'settings');
+  const isCoachWorkspaceView =
+    isCoach && (activeTab === 'coach' || activeTab === 'settings' || activeTab === 'messages');
+  const isHeadCoachOwner = useMemo(
+    () =>
+      isHeadCoachOrOwner({
+        isAdmin,
+        currentUserId: userProfile?.userId ?? null,
+        currentCoach: currentCoachRecord,
+        coaches: programCoaches,
+        subscription: programSubscription,
+      }),
+    [isAdmin, userProfile?.userId, currentCoachRecord, programCoaches, programSubscription]
+  );
+
+  const defaultDemoMessaging = useMemo(() => {
+    const sampleThreadId = `demo-team-${activeProgramId}`;
+    const sampleMsgAt = `${todayIso}T14:00:00.000Z`;
+    const sampleThread: MessageThread = {
+      id: sampleThreadId,
+      programId: activeProgramId,
+      threadType: 'team',
+      targetGroup: null,
+      athleteId: null,
+      title: `${teamSettings.teamName} Channel`,
+      allowAthleteReplies: true,
+      createdBy: 'demo-coach',
+      createdAt: sampleMsgAt,
+      updatedAt: sampleMsgAt,
+    };
+    const sampleMessage: TeamMessage = {
+      id: `demo-msg-${activeProgramId}`,
+      threadId: sampleThreadId,
+      programId: activeProgramId,
+      senderUserId: 'demo-coach',
+      senderRole: 'coach',
+      senderName: 'Coach Demo',
+      body: 'Welcome to FERPA-safe Team Messaging. Parents automatically have read-only visibility on all team, group, and coach threads.',
+      flaggedBy: null,
+      flagReason: '',
+      flaggedAt: null,
+      flagResolvedAt: null,
+      flagResolvedBy: null,
+      retractedAt: null,
+      retractedBy: null,
+      createdAt: sampleMsgAt,
+    };
+    return { threads: [sampleThread], messages: [sampleMessage], reads: [] as MessageRead[] };
+  }, [activeProgramId, teamSettings.teamName, todayIso]);
+
+  const demoMessaging = demoMessagingByProgram[activeProgramId] ?? defaultDemoMessaging;
+  const effectiveThreads = isCloudSession ? messageThreads : demoMessaging.threads;
+  const effectiveMessages = isCloudSession ? teamMessages : demoMessaging.messages;
+  const effectiveReads = isCloudSession ? messageReads : demoMessaging.reads;
+  const effectiveMessagingEnabled = Boolean(teamSettings.messagingEnabled);
+  const showMessagesTab = isCoach || effectiveMessagingEnabled || effectiveThreads.length > 0;
+  const unreadMessagesCount = useMemo(
+    () =>
+      countUnreadThreads(
+        effectiveThreads,
+        effectiveMessages,
+        effectiveReads,
+        userProfile?.userId ?? (isCoach ? 'demo-coach' : currentAthlete.id)
+      ),
+    [
+      effectiveThreads,
+      effectiveMessages,
+      effectiveReads,
+      userProfile?.userId,
+      isCoach,
+      currentAthlete.id,
+    ]
+  );
   const athleteGoalRaceCountdown = useMemo(
     () =>
       isAdultMode
@@ -2561,11 +2844,20 @@ export default function App() {
     );
   }
 
+  if (isCloudSession && session && profileLoaded && isParent && !parentLinksLoaded) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[var(--bg-canvas)] text-sm font-semibold text-[var(--text-secondary)]">
+        Loading Parent Access...
+      </div>
+    );
+  }
+
   if (
     isCloudSession &&
     session &&
     profileLoaded &&
-    (!userProfile || (!userProfile.athleteId && !isCoach))
+    (!userProfile ||
+      (!userProfile.athleteId && !isCoach && !(isParent && parentLinks.length > 0)))
   ) {
     return (
       <AuthView
@@ -2749,6 +3041,26 @@ export default function App() {
                 >
                   <Trophy className="w-4 h-4 shrink-0" />
                   <span className="truncate">Compete</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('messages')}
+                  className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition ${
+                    activeTab === 'messages'
+                      ? 'bg-[var(--gold-soft)] text-[var(--brand-primary)] dark:text-[var(--brand-accent)] font-bold'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)] font-semibold'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <MessageSquare className="w-4 h-4 shrink-0" />
+                    <span className="truncate">Messages</span>
+                  </span>
+                  {unreadMessagesCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[var(--rose)] text-white tabular-nums shrink-0">
+                      {unreadMessagesCount}
+                    </span>
+                  )}
                 </button>
               </nav>
 
@@ -3040,15 +3352,26 @@ export default function App() {
                 </div>
                 {(
                   [
-                    { id: 'schedule' as const, label: 'Schedule', icon: Calendar },
-                    { id: 'paces' as const, label: 'Paces', icon: Gauge },
-                    { id: 'progress' as const, label: 'Progress', icon: TrendingUp },
+                    { id: 'schedule' as const, label: 'Schedule', icon: Calendar, badge: 0 },
+                    { id: 'paces' as const, label: 'Paces', icon: Gauge, badge: 0 },
+                    { id: 'progress' as const, label: 'Progress', icon: TrendingUp, badge: 0 },
                     {
                       id: 'meets' as const,
                       label: isAdultMode ? 'Goal Races' : 'Meets & Relays',
                       icon: Flag,
+                      badge: 0,
                     },
-                    { id: 'log' as const, label: 'Training Log', icon: ClipboardList },
+                    { id: 'log' as const, label: 'Training Log', icon: ClipboardList, badge: 0 },
+                    ...(showMessagesTab
+                      ? [
+                          {
+                            id: 'messages' as const,
+                            label: 'Messages',
+                            icon: MessageSquare,
+                            badge: unreadMessagesCount,
+                          },
+                        ]
+                      : []),
                   ] as const
                 ).map((item) => {
                   const Icon = item.icon;
@@ -3058,14 +3381,21 @@ export default function App() {
                       key={item.id}
                       type="button"
                       onClick={() => setActiveTab(item.id)}
-                      className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition ${
+                      className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition ${
                         active
                           ? 'bg-[var(--gold-soft)] text-[var(--brand-primary)] dark:text-[var(--brand-accent)] font-bold'
                           : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)] font-semibold'
                       }`}
                     >
-                      <Icon className="w-4 h-4 shrink-0" />
-                      <span className="truncate">{item.label}</span>
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <Icon className="w-4 h-4 shrink-0" />
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      {item.badge > 0 && (
+                        <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[var(--rose)] text-white tabular-nums shrink-0">
+                          {item.badge}
+                        </span>
+                      )}
                     </button>
                   );
                 })}
@@ -3097,16 +3427,18 @@ export default function App() {
 
           {/* Bottom Utility Rail */}
           <div className="border-t border-[var(--border-subtle)] p-3 space-y-2">
-            <button
-              type="button"
-              onClick={() =>
-                setLogModalState({ open: true, workout: null, existingLog: null })
-              }
-              className="w-full h-9 px-3 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs hover:opacity-95 transition"
-            >
-              <Plus className="w-3.5 h-3.5 text-[var(--brand-accent)] shrink-0" />
-              <span>{isAdultMode ? 'Log Run' : 'Log Workout'}</span>
-            </button>
+            {!isParent && (
+              <button
+                type="button"
+                onClick={() =>
+                  setLogModalState({ open: true, workout: null, existingLog: null })
+                }
+                className="w-full h-9 px-3 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs hover:opacity-95 transition"
+              >
+                <Plus className="w-3.5 h-3.5 text-[var(--brand-accent)] shrink-0" />
+                <span>{isAdultMode ? 'Log Run' : 'Log Workout'}</span>
+              </button>
+            )}
 
             {isCoach && (
               <button
@@ -3642,6 +3974,41 @@ export default function App() {
           />
         )}
 
+        {isParent && activeTab !== 'coach' && (
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 shadow-xs">
+            <div className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)]">
+              <Eye className="w-4 h-4 text-[var(--brand-accent)] shrink-0" />
+              <span>Parent View-Only Mode</span>
+              <span className="text-[11px] font-medium text-[var(--text-muted)]">
+                &bull; Viewing {currentAthlete.displayName}
+              </span>
+            </div>
+            {linkedParentAthletes.length > 1 && (
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="parent-child-switcher"
+                  className="text-[11px] font-semibold text-[var(--text-muted)]"
+                >
+                  Student:
+                </label>
+                <select
+                  id="parent-child-switcher"
+                  value={currentAthlete.id}
+                  onChange={(e) => setSelectedParentAthleteId(e.target.value)}
+                  className="px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-bold text-[var(--text-primary)]"
+                >
+                  {linkedParentAthletes.map((child) => (
+                    <option key={child.id} value={child.id}>
+                      {child.displayName} (
+                      {getBandDisplayName(child.trainingGroup, teamSettings.trainingBands)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+        )}
+
         {isCoach &&
           activeTab !== 'coach' &&
           activeTab !== 'settings' &&
@@ -3676,6 +4043,7 @@ export default function App() {
             coachingMode={teamSettings.coachingMode}
             weatherLocationLabel={resolvedWeather.location?.label ?? ''}
             isCoach={isCoach}
+            readOnly={isParent}
             onOpenWeekPlanner={(weekNum, openDate) => {
               setActiveCoachSubtab('plan');
               setCoachNavIntent({ subtab: 'plan', weekNum, openDate, nonce: Date.now() });
@@ -3703,6 +4071,7 @@ export default function App() {
             trainingBands={teamSettings.trainingBands}
             focusMode={athleteDisciplineFocus}
             isCoach={isCoach}
+            readOnly={isParent}
             onUpdateAthlete={isCoach ? handleUpdateAthlete : undefined}
             onChangeFocusMode={setAthleteDisciplineFocus}
             onChangeVdotMode={handleChangeVdotMode}
@@ -3731,6 +4100,7 @@ export default function App() {
             events={programEvents}
             eventRsvps={dataset.eventRsvps}
             isCoach={isCoach}
+            isParent={isParent}
             todayIso={todayIso}
             trainingBands={teamSettings.trainingBands}
             coachingMode={teamSettings.coachingMode}
@@ -3749,6 +4119,7 @@ export default function App() {
             todayIso={todayIso}
             coachingMode={teamSettings.coachingMode}
             trainingBands={teamSettings.trainingBands}
+            readOnly={isParent}
             onLogAdHoc={() =>
               setLogModalState({ open: true, workout: null, existingLog: null })
             }
@@ -3756,6 +4127,99 @@ export default function App() {
               setLogModalState({ open: true, workout: null, existingLog })
             }
           />
+        )}
+
+        {activeTab === 'messages' && (
+          <Suspense
+            fallback={
+              <div className="p-8 text-center text-xs text-[var(--text-muted)]">
+                Loading Messages...
+              </div>
+            }
+          >
+            <MessagesView
+              programId={activeProgramId}
+              currentUserId={userProfile?.userId ?? null}
+              userRole={
+                isCloudSession
+                  ? (userProfile?.role ?? (isCoach ? 'coach' : 'athlete'))
+                  : isCoach
+                    ? 'coach'
+                    : 'athlete'
+              }
+              isCoach={isCoach}
+              isParent={isParent}
+              isHeadCoachOrOwner={isHeadCoachOwner}
+              messagingEnabled={effectiveMessagingEnabled}
+              currentAthlete={isCoach ? null : currentAthlete}
+              athletes={programAthletes}
+              trainingBands={teamSettings.trainingBands}
+              threads={effectiveThreads}
+              messages={effectiveMessages}
+              reads={effectiveReads}
+              isCloudSession={isCloudSession}
+              onRefreshMessages={loadMessagingBundle}
+              onToggleMessagingEnabled={(enabled) =>
+                handleSaveTeamSettings({ ...teamSettings, messagingEnabled: enabled }, {})
+              }
+              onMarkThreadRead={(threadId) => {
+                const readerId =
+                  userProfile?.userId ?? (isCoach ? 'demo-coach' : currentAthlete.id);
+                const nowIso = new Date().toISOString();
+                if (isCloudSession && session?.user) {
+                  setMessageReads((prev) => {
+                    const idx = prev.findIndex(
+                      (r) => r.threadId === threadId && r.userId === session.user.id
+                    );
+                    const nextRead: MessageRead = {
+                      threadId,
+                      userId: session.user.id,
+                      lastReadAt: nowIso,
+                    };
+                    return idx >= 0
+                      ? prev.map((r, i) => (i === idx ? nextRead : r))
+                      : [...prev, nextRead];
+                  });
+                  void markThreadReadInCloud(threadId, activeProgramId, session.user.id);
+                } else {
+                  setDemoMessagingByProgram((prev) => {
+                    const base = prev[activeProgramId] ?? demoMessaging;
+                    const nextReads = base.reads.some(
+                      (r) => r.threadId === threadId && r.userId === readerId
+                    )
+                      ? base.reads.map((r) =>
+                          r.threadId === threadId && r.userId === readerId
+                            ? { ...r, lastReadAt: nowIso }
+                            : r
+                        )
+                      : [
+                          ...base.reads,
+                          {
+                            threadId,
+                            userId: readerId,
+                            lastReadAt: nowIso,
+                          },
+                        ];
+                    return { ...prev, [activeProgramId]: { ...base, reads: nextReads } };
+                  });
+                }
+              }}
+              onNotify={showToast}
+              onDemoUpdate={(patch) => {
+                setDemoMessagingByProgram((prev) => {
+                  const base = prev[activeProgramId] ?? demoMessaging;
+                  return {
+                    ...prev,
+                    [activeProgramId]: {
+                      threads: patch.threads ?? base.threads,
+                      messages: patch.messages ?? base.messages,
+                      reads: base.reads,
+                    },
+                  };
+                });
+              }}
+            />
+          </Suspense>
         )}
 
         {activeTab === 'coach' && isCoach && (
@@ -3862,6 +4326,18 @@ export default function App() {
               baseRoutines={dataset.routines}
               canEditTeamSettings={!isCloudSession || isCoach}
               isAdmin={isAdmin}
+              userRole={
+                isCloudSession
+                  ? (userProfile?.role ?? (isCoach ? 'coach' : 'athlete'))
+                  : isCoach
+                    ? 'coach'
+                    : 'athlete'
+              }
+              isParent={isParent}
+              parentLinks={parentLinks}
+              parentInvites={parentInvites}
+              onRefreshParentLinks={loadParentLinks}
+              onParentLinkNotice={showToast}
               currentUserId={userProfile?.userId ?? null}
               coachName={currentCoachRecord?.displayName || userProfile?.displayName || 'Head Coach'}
               subscription={programSubscription}
@@ -3917,7 +4393,7 @@ export default function App() {
       {/* Bottom Tab Navigation (Role-Aware: Coach Workspace vs Athlete View) */}
       <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[var(--bg-card)]/95 backdrop-blur-md border-t border-[var(--border-subtle)] safe-bottom">
         {isCoachWorkspaceView ? (
-          <div className="max-w-5xl mx-auto px-1 sm:px-2 py-1.5 grid grid-cols-5 sm:flex sm:justify-center sm:gap-4">
+          <div className="max-w-5xl mx-auto px-1 sm:px-2 py-1.5 grid grid-cols-6 sm:flex sm:justify-center sm:gap-4">
             <button
               type="button"
               onClick={() => {
@@ -3994,6 +4470,24 @@ export default function App() {
 
             <button
               type="button"
+              onClick={() => setActiveTab('messages')}
+              className={`relative flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 py-1.5 px-2 sm:px-4 rounded-xl text-[11px] sm:text-xs font-bold transition ${
+                activeTab === 'messages'
+                  ? 'text-[var(--brand-primary)] dark:text-[var(--brand-accent)] bg-[var(--gold-soft)]'
+                  : 'text-[var(--text-muted)]'
+              }`}
+            >
+              <MessageSquare className="w-4 h-4" />
+              <span>Messages</span>
+              {unreadMessagesCount > 0 && (
+                <span className="px-1.5 rounded-full text-[9px] font-bold bg-[var(--rose)] text-white tabular-nums">
+                  {unreadMessagesCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setActiveTab('settings')}
               className={`flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 py-1.5 px-2 sm:px-4 rounded-xl text-[11px] sm:text-xs font-bold transition ${
                 activeTab === 'settings'
@@ -4006,7 +4500,11 @@ export default function App() {
             </button>
           </div>
         ) : (
-        <div className="max-w-5xl mx-auto px-1 sm:px-2 py-1.5 grid grid-cols-5 sm:flex sm:justify-center sm:gap-4">
+        <div
+          className={`max-w-5xl mx-auto px-1 sm:px-2 py-1.5 grid ${
+            showMessagesTab ? 'grid-cols-6' : 'grid-cols-5'
+          } sm:flex sm:justify-center sm:gap-4`}
+        >
           <button
             type="button"
             onClick={() => setActiveTab('schedule')}
@@ -4071,6 +4569,26 @@ export default function App() {
             <ClipboardList className="w-4 h-4" />
             <span>Log</span>
           </button>
+
+          {showMessagesTab && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('messages')}
+              className={`relative flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 py-1.5 px-2 sm:px-4 rounded-xl text-[11px] sm:text-xs font-bold transition ${
+                activeTab === 'messages'
+                  ? 'text-[var(--brand-primary)] dark:text-[var(--brand-accent)] bg-[var(--gold-soft)]'
+                  : 'text-[var(--text-muted)]'
+              }`}
+            >
+              <MessageSquare className="w-4 h-4" />
+              <span>Messages</span>
+              {unreadMessagesCount > 0 && (
+                <span className="px-1.5 rounded-full text-[9px] font-bold bg-[var(--rose)] text-white tabular-nums">
+                  {unreadMessagesCount}
+                </span>
+              )}
+            </button>
+          )}
         </div>
         )}
       </nav>

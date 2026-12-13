@@ -51,7 +51,7 @@ import { TeamLogo } from './TeamLogo';
 
 interface InvitePreview {
   valid: boolean;
-  targetRole: 'athlete' | 'coach' | 'program_owner';
+  targetRole: 'athlete' | 'parent' | 'coach' | 'program_owner';
   programId: string | null;
   teamName: string | null;
   teamSubtitle: string | null;
@@ -139,6 +139,7 @@ export function AuthView({
   const [programName, setProgramName] = useState('');
   const [newCoachingMode, setNewCoachingMode] = useState<CoachingMode>('high_school');
   const [coachName, setCoachName] = useState(userProfile?.displayName ?? '');
+  const [parentName, setParentName] = useState(userProfile?.displayName ?? '');
   const [showCoachCheckout, setShowCoachCheckout] = useState(initialStartCoach);
   const [billingMode, setBillingMode] = useState<CoachingMode>('high_school');
   const [billingTier, setBillingTier] = useState<'hs_standard' | 'hs_program' | 'adult_starter' | 'adult_pro'>('hs_standard');
@@ -391,6 +392,13 @@ export function AuthView({
           p_program_name: programName.trim() || 'My Distance Coaching',
           p_coaching_mode: newCoachingMode,
           p_coach_name: coachName.trim() || userProfile?.displayName || 'Coach',
+        });
+        if (error) throw error;
+      } else if (invitePreview?.targetRole === 'parent') {
+        const { error } = await sb.rpc('claim_athlete_profile', {
+          p_invite_code: inviteCode.trim(),
+          p_athlete_id: invitePreview.autoLinkAthleteId || null,
+          p_coach_name: parentName.trim() || userProfile?.displayName || null,
         });
         if (error) throw error;
       } else {
@@ -1334,6 +1342,33 @@ export function AuthView({
                       Staff invite verified for <strong>{invitePreview.teamName}</strong>. Click
                       below to join as a coach in this workspace.
                     </div>
+                  ) : invitePreview?.targetRole === 'parent' ? (
+                    <div className="space-y-3 rounded-xl border border-[var(--emerald)]/35 bg-[var(--emerald-soft)] p-3.5 text-xs text-[var(--text-primary)]">
+                      <p>
+                        <strong>Parent / Guardian View-Only Invite</strong> for{' '}
+                        <strong>
+                          {previewAthletes.find((a) => a.id === invitePreview.autoLinkAthleteId)
+                            ?.displayName ?? 'your student-athlete'}
+                        </strong>{' '}
+                        in <strong>{invitePreview.teamName}</strong>.
+                      </p>
+                      <p className="text-[11px] text-[var(--text-secondary)]">
+                        You will see your student&apos;s schedule, training paces, meets, messages,
+                        and logs in view-only mode, and can RSVP to events marked to include parents.
+                      </p>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">
+                          Your Name (Parent / Guardian)
+                        </label>
+                        <input
+                          type="text"
+                          value={parentName}
+                          onChange={(e) => setParentName(e.target.value)}
+                          placeholder="e.g. Jordan Smith"
+                          className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-sm"
+                        />
+                      </div>
+                    </div>
                   ) : invitePreview?.autoLinkAthleteId ? (
                     <div className="rounded-xl bg-[var(--emerald-soft)] p-3 text-xs text-[var(--text-primary)]">
                       Personal invite verified for{' '}
@@ -1413,7 +1448,9 @@ export function AuthView({
                       ? 'Saving...'
                       : invitePreview?.targetRole === 'program_owner'
                         ? 'Create Program Workspace'
-                        : 'Finish Setup'}
+                        : invitePreview?.targetRole === 'parent'
+                          ? 'Join as Parent / Guardian (View-Only)'
+                          : 'Finish Setup'}
                   </button>
                 </form>
 

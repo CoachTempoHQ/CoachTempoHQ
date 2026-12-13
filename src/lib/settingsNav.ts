@@ -106,6 +106,7 @@ export function computeDirtySettingsSections(
       !stableEqual(cleanDraft.customRoutines, cleanSaved.customRoutines) ||
       !stableEqual(cleanDraft.hiddenRoutineIds, cleanSaved.hiddenRoutineIds),
     integrations:
-      (cleanDraft.showFoundryLink !== false) !== (cleanSaved.showFoundryLink !== false),
+      (cleanDraft.showFoundryLink !== false) !== (cleanSaved.showFoundryLink !== false) ||
+      Boolean(cleanDraft.messagingEnabled) !== Boolean(cleanSaved.messagingEnabled),
   };
 }

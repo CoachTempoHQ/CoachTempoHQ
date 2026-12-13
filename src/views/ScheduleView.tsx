@@ -85,6 +85,7 @@ interface ScheduleViewProps {
   coachingMode?: CoachingMode;
   weatherLocationLabel?: string;
   isCoach?: boolean;
+  readOnly?: boolean;
   onOpenWeekPlanner?: (weekNum: number, openDate?: string) => void;
   onOpenRoutine: (routineName: string, stridesOverride?: string) => void;
   onOpenLogModal: (workout: Workout, existingLog: WorkoutLog | null) => void;
@@ -114,6 +115,7 @@ export function ScheduleView({
   coachingMode = 'high_school',
   weatherLocationLabel = '',
   isCoach = false,
+  readOnly = false,
   onOpenWeekPlanner,
   onOpenRoutine,
   onOpenLogModal,
@@ -678,7 +680,7 @@ export function ScheduleView({
               </button>
             )}
 
-            {!effective.isOff && !effective.isNonRunningXt && (
+            {!readOnly && !effective.isOff && !effective.isNonRunningXt && (
               <button
                 type="button"
                 onClick={() => onOpenWatchExport(w, effectiveGroup)}
@@ -690,33 +692,51 @@ export function ScheduleView({
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={() => onOpenLogModal(w, existingLog)}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition ${
-                existingLog
-                  ? 'bg-[var(--emerald-soft)] text-[var(--emerald)] border border-[var(--emerald)]/40'
-                  : 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] hover:opacity-95'
-              }`}
-            >
-              {existingLog ? (
-                <>
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  Logged ({existingLog.actualMiles ?? existingLog.actualMinutes ?? '✓'}
-                  {existingLog.actualMiles != null
-                    ? ' mi'
-                    : existingLog.actualMinutes != null
-                      ? ' min'
-                      : ''}
-                  ) • Edit
-                </>
-              ) : (
-                <>
-                  <Plus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
-                  Log Workout
-                </>
-              )}
-            </button>
+            {!readOnly ? (
+              <button
+                type="button"
+                onClick={() => onOpenLogModal(w, existingLog)}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition ${
+                  existingLog
+                    ? 'bg-[var(--emerald-soft)] text-[var(--emerald)] border border-[var(--emerald)]/40'
+                    : 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] hover:opacity-95'
+                }`}
+              >
+                {existingLog ? (
+                  <>
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    Logged ({existingLog.actualMiles ?? existingLog.actualMinutes ?? '✓'}
+                    {existingLog.actualMiles != null
+                      ? ' mi'
+                      : existingLog.actualMinutes != null
+                        ? ' min'
+                        : ''}
+                    ) • Edit
+                  </>
+                ) : (
+                  <>
+                    <Plus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                    Log Workout
+                  </>
+                )}
+              </button>
+            ) : existingLog ? (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--emerald-soft)] text-[var(--emerald)] border border-[var(--emerald)]/40 text-xs font-bold">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                {existingLog.completionStatus} (
+                {existingLog.actualMiles ?? existingLog.actualMinutes ?? '✓'}
+                {existingLog.actualMiles != null
+                  ? ' mi'
+                  : existingLog.actualMinutes != null
+                    ? ' min'
+                    : ''}
+                )
+              </span>
+            ) : (
+              <span className="px-2.5 py-1 rounded-xl bg-[var(--bg-input)] text-[var(--text-muted)] text-xs font-semibold">
+                View-Only
+              </span>
+            )}
           </div>
         </div>
 
@@ -1019,6 +1039,7 @@ export function ScheduleView({
           selectedGroup={resolvedSelectedGroup}
           weatherLocationLabel={weatherLocationLabel}
           isCoach={isCoach}
+          readOnly={readOnly}
           onOpenRoutine={onOpenRoutine}
           onOpenLogModal={onOpenLogModal}
           onOpenWatchExport={onOpenWatchExport}

@@ -39,6 +39,7 @@ interface PacesViewProps {
   trainingBands?: TrainingBand[];
   focusMode?: 'auto' | 'sprint' | 'distance';
   isCoach?: boolean;
+  readOnly?: boolean;
   onUpdateAthlete?: (athlete: Athlete) => void;
   onChangeFocusMode?: (mode: 'auto' | 'sprint' | 'distance') => void;
   onChangeVdotMode: (mode: VdotPreferenceMode, customVdot: number | null) => void;
@@ -100,6 +101,7 @@ export function PacesView({
   trainingBands = DEFAULT_TRAINING_BANDS,
   focusMode,
   isCoach = false,
+  readOnly = false,
   onUpdateAthlete,
   onChangeFocusMode,
   onChangeVdotMode,
@@ -281,7 +283,7 @@ export function PacesView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {isCoach && athlete && onUpdateAthlete && (
+            {isCoach && !readOnly && athlete && onUpdateAthlete && (
               <button
                 type="button"
                 onClick={() => setShowOverrideModal(true)}
@@ -294,29 +296,36 @@ export function PacesView({
               </button>
             )}
 
-            <div className="flex items-center gap-1.5 bg-white/10 rounded-xl p-1">
-            <button
-              type="button"
-              onClick={() => stepCustomVdot(-1)}
-              aria-label="Decrease preview VDOT"
-              className="p-2 rounded-lg hover:bg-white/15"
-            >
-              <Minus className="w-4 h-4" />
-            </button>
-            <span className="px-2 text-xs font-bold tabular-nums">Goal VDOT</span>
-            <button
-              type="button"
-              onClick={() => stepCustomVdot(1)}
-              aria-label="Increase preview VDOT"
-              className="p-2 rounded-lg hover:bg-white/15"
-            >
-              <Plus className="w-4 h-4" />
-            </button>
-          </div>
+            {!readOnly ? (
+              <div className="flex items-center gap-1.5 bg-white/10 rounded-xl p-1">
+                <button
+                  type="button"
+                  onClick={() => stepCustomVdot(-1)}
+                  aria-label="Decrease preview VDOT"
+                  className="p-2 rounded-lg hover:bg-white/15"
+                >
+                  <Minus className="w-4 h-4" />
+                </button>
+                <span className="px-2 text-xs font-bold tabular-nums">Goal VDOT</span>
+                <button
+                  type="button"
+                  onClick={() => stepCustomVdot(1)}
+                  aria-label="Increase preview VDOT"
+                  className="p-2 rounded-lg hover:bg-white/15"
+                >
+                  <Plus className="w-4 h-4" />
+                </button>
+              </div>
+            ) : (
+              <span className="px-2.5 py-1 rounded-full bg-white/15 text-xs font-semibold">
+                Parent View-Only
+              </span>
+            )}
           </div>
         </div>
 
         {/* Mode Switcher */}
+        {!readOnly && (
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <button
             type="button"
@@ -338,7 +347,7 @@ export function PacesView({
                 vdotMode === 'season_best'
                   ? 'bg-[var(--brand-accent)] text-[var(--brand-on-accent)]'
                   : 'bg-white/10 text-slate-200 hover:bg-white/15'
-              }`}
+            }`}
             >
               Season Best ({resolvedVdot.seasonBestVdot})
             </button>
@@ -355,6 +364,7 @@ export function PacesView({
             </button>
           )}
         </div>
+        )}
       </div>
 
       {/* 2-Column Desktop Workspace: Zones + Equivalencies | Split Calculator */}
