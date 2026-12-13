@@ -2,6 +2,15 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.32.1',
+    date: '2026-12-13',
+    title: 'Multi-Tenant Sync & Goal Race RLS Reliability Fix',
+    highlights: [
+      'Applied missing Supabase schema updates (`events.meet_type`, `team_settings.meet_event_defaults`, `team_settings.default_volume_unit`, and season milestone date columns) and reloaded the API schema cache.',
+      'Fixed cloud sync fallback retries so `program_id`, `athlete_id`, and goal-race fields are always preserved when retrying an upsert, preventing accidental `42501` Row-Level Security errors for non-primary coaching workspaces.',
+    ],
+  },
+  {
     version: '1.32.0',
     date: '2026-12-12',
     title: 'Broadened Team Mode (HS, College & Club) + Admin Live Tenant Preview',
