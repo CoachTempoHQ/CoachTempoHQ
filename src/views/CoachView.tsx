@@ -117,6 +117,7 @@ interface CoachViewProps {
   onSaveRsvpsBatch?: (rsvps: EventRsvp[], message?: string) => void;
   onOpenNewEvent?: () => void;
   onEditEvent?: (evt: TeamEvent) => void;
+  onOpenCalendarSubscribe?: (initialOnly?: 'all' | 'events') => void;
   onUpdateAthlete: (athlete: Athlete) => void;
   onAddAthlete?: (athlete: Athlete) => void;
   onImportAthletes?: (payload: { created: Athlete[]; updated: Athlete[] }) => void;
@@ -202,6 +203,7 @@ export function CoachView({
   onSaveRsvpsBatch,
   onOpenNewEvent,
   onEditEvent,
+  onOpenCalendarSubscribe,
   onUpdateAthlete,
   onAddAthlete,
   onImportAthletes,
@@ -587,6 +589,7 @@ export function CoachView({
               onApproveJoinRequest={onApproveJoinRequest}
               onRejectJoinRequest={onRejectJoinRequest}
               onOpenNewEvent={onOpenNewEvent}
+              onOpenCalendarSubscribe={onOpenCalendarSubscribe}
             />
           )}
         </div>
@@ -618,6 +621,7 @@ export function CoachView({
                 onSaveWeekBatch={onSaveWeekBatch}
                 onSaveTemplate={onSaveTemplate}
                 onUpdateAthlete={onUpdateAthlete}
+                onOpenCalendarSubscribe={onOpenCalendarSubscribe}
               />
             ) : (
               <WeeklyWorkoutPlanner
@@ -643,6 +647,7 @@ export function CoachView({
                 navNonce={effectivePlannerNonce}
                 onSaveWeekBatch={onSaveWeekBatch}
                 onSaveTemplate={onSaveTemplate}
+                onOpenCalendarSubscribe={onOpenCalendarSubscribe}
               />
             )
           ) : planSection === 'monthly' ? (
@@ -656,6 +661,7 @@ export function CoachView({
               todayIso={todayIso}
               trainingBands={trainingBands}
               coachingMode={coachingMode}
+              onOpenCalendarSubscribe={onOpenCalendarSubscribe}
               onOpenWeekInPlanner={(weekNum, openDate) => {
                 setMonthlyJump({ weekNum, openDate, nonce: Date.now() });
                 setPlanSection('planner');
@@ -763,6 +769,11 @@ export function CoachView({
               onSaveRsvp={onSaveRsvp}
               onOpenNewEvent={onOpenNewEvent}
               onEditEvent={onEditEvent}
+              onOpenCalendarSubscribe={
+                onOpenCalendarSubscribe
+                  ? (initialOnly = 'events') => onOpenCalendarSubscribe(initialOnly)
+                  : undefined
+              }
               onOpenRegistration={(meetId) => {
                 setSelectedRegistrationMeetId(meetId);
                 setCompeteSection('registration');

@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowDownToLine,
   BookmarkPlus,
+  CalendarPlus,
   CalendarRange,
   Check,
   ChevronLeft,
@@ -101,6 +102,7 @@ interface WeeklyWorkoutPlannerProps {
   navNonce?: number;
   onSaveWeekBatch: (workouts: Workout[], label?: string) => void;
   onSaveTemplate: (tpl: PlanTemplate) => void;
+  onOpenCalendarSubscribe?: (initialOnly?: 'all' | 'events') => void;
 }
 
 function formatDayColumnHeader(isoDate: string): { weekday: string; md: string } {
@@ -134,6 +136,7 @@ export function WeeklyWorkoutPlanner({
   navNonce,
   onSaveWeekBatch,
   onSaveTemplate,
+  onOpenCalendarSubscribe,
 }: WeeklyWorkoutPlannerProps) {
   const bandIds = useMemo(() => trainingBands.map((b) => b.id), [trainingBands]);
   const leaderId = bandIds[0] ?? 'Blue';
@@ -580,6 +583,18 @@ export function WeeklyWorkoutPlanner({
               <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
               Tools
             </button>
+
+            {onOpenCalendarSubscribe && (
+              <button
+                type="button"
+                onClick={() => onOpenCalendarSubscribe('all')}
+                title="Subscribe to Coach Master Calendar in Apple Calendar or Google Calendar"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-bold text-[var(--text-primary)] transition"
+              >
+                <CalendarPlus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                Subscribe
+              </button>
+            )}
 
             <button
               type="button"

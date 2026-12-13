@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.36.1',
+    date: '2026-12-13',
+    title: 'Coach Studio & Integrations Calendar Sync',
+    highlights: [
+      'Added direct `Subscribe` / `Subscribe Calendar` buttons across Coach Studio (Coach Home, Weekly Planner, Adult Weekly Planner, Monthly Calendar, and Coach Meets & Events) for one-click Coach Master Calendar or subgroup feeds.',
+      'Surfaced Apple Calendar & Google Calendar Sync inside Settings → Integrations for coaches alongside Account settings.',
+      'Added a runner feed selector inside the Calendar Sync dialog when coaching in Adult 1-on-1 Mode so coaches can subscribe to or export any runner’s schedule.',
+    ],
+  },
+  {
     version: '1.36.0',
     date: '2026-12-13',
     title: 'Apple Calendar & Google Calendar Live Subscriptions',

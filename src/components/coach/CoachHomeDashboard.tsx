@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowUpRight,
   CalendarDays,
+  CalendarPlus,
   CalendarRange,
   Check,
   CheckCheck,
@@ -80,6 +81,7 @@ interface CoachHomeDashboardProps {
   onOpenAccountability?: () => void;
   onOpenNewEvent?: () => void;
   onOpenRoster?: () => void;
+  onOpenCalendarSubscribe?: (initialOnly?: 'all' | 'events') => void;
   joinRequests?: RosterJoinRequest[];
   onApproveJoinRequest?: (
     req: RosterJoinRequest,
@@ -155,6 +157,7 @@ export function CoachHomeDashboard({
   onOpenAccountability,
   onOpenNewEvent,
   onOpenRoster,
+  onOpenCalendarSubscribe,
   joinRequests = [],
   onApproveJoinRequest,
   onRejectJoinRequest,
@@ -425,6 +428,18 @@ export function CoachHomeDashboard({
               <CalendarRange className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
               Open Planner
             </button>
+
+            {onOpenCalendarSubscribe && (
+              <button
+                type="button"
+                onClick={() => onOpenCalendarSubscribe('all')}
+                title="Subscribe in Apple Calendar or Google Calendar"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-semibold"
+              >
+                <CalendarPlus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                Subscribe Calendar
+              </button>
+            )}
 
             {onOpenAnnouncements && (
               <button
