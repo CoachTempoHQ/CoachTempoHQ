@@ -19,6 +19,11 @@ import {
   type RunWorkoutNode,
 } from '../../types/running';
 import { PracticeFlowEditor } from './PracticeFlowEditor';
+import {
+  isStridesRoutineName,
+  stripStridesRoutineName,
+  syncPracticeFlowWithRoutines,
+} from '../../lib/practiceFlow';
 import { getAutoStridesForWeek } from '../../engine/schedule';
 import { defaultPaceZoneForCategory } from '../../engine/vdot';
 import {
@@ -141,9 +146,32 @@ export function DaySettingsDrawer({
     w.workoutCategory === 'Intervals' || w.workoutCategory === 'Race / Meet';
   const suggestedStrides =
     getAutoStridesForWeek(w.weekNum, 'Easy / Base Run') || '4 x 20 seconds at 5k effort';
-  const hasStrides = Boolean(w.stridesRx.trim());
+  const hasLegacyStridesRoutine = w.routines.some(isStridesRoutineName);
+  const hasStrides = Boolean(w.stridesRx.trim()) || hasLegacyStridesRoutine;
   const showStridesSection = w.workoutCategory !== 'Off' || hasStrides;
   const strideParsed = parseStrideSpec(w.stridesRx || suggestedStrides);
+  const activeStridesRx =
+    w.stridesRx.trim() ||
+    (hasLegacyStridesRoutine
+      ? `${strideParsed.reps} x ${strideParsed.seconds} seconds at ${strideParsed.effort}`
+      : '');
+
+  const updateStrides = (nextStridesRx: string) => {
+    const cleanRoutines = stripStridesRoutineName(w.routines);
+    const nextHasStrides = Boolean(nextStridesRx.trim());
+    const nextFlow = syncPracticeFlowWithRoutines(
+      w.practiceFlow,
+      cleanRoutines,
+      w.workoutCategory !== 'Off',
+      nextHasStrides,
+      routines
+    );
+    patchWorkout({
+      stridesRx: nextStridesRx,
+      routines: cleanRoutines,
+      practiceFlow: nextFlow,
+    });
+  };
 
   const getStepTimeUnit = (stepId: string, durationSec: number): 'min' | 'sec' => {
     const overridden = stepTimeUnitOverride[stepId];
@@ -551,7 +579,7 @@ export function DaySettingsDrawer({
                 <div className="flex rounded-lg border border-[var(--border-subtle)] overflow-hidden text-[11px] font-bold">
                   <button
                     type="button"
-                    onClick={() => patchWorkout({ stridesRx: '' })}
+                    onClick={() => updateStrides('')}
                     className={`px-2.5 py-1 ${
                       !hasStrides
                         ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)]'
@@ -563,10 +591,10 @@ export function DaySettingsDrawer({
                   <button
                     type="button"
                     onClick={() => {
-                      if (!hasStrides) {
-                        patchWorkout({
-                          stridesRx: `${strideParsed.reps} x ${strideParsed.seconds} seconds at ${strideParsed.effort}`,
-                        });
+                      if (!hasStrides || hasLegacyStridesRoutine) {
+                        updateStrides(
+                          `${strideParsed.reps} x ${strideParsed.seconds} seconds at ${strideParsed.effort}`
+                        );
                       }
                     }}
                     className={`px-2.5 py-1 ${
@@ -593,9 +621,9 @@ export function DaySettingsDrawer({
                     value={strideParsed.reps}
                     onChange={(e) => {
                       const reps = Math.max(1, Number(e.target.value) || 1);
-                      patchWorkout({
-                        stridesRx: `${reps} x ${strideParsed.seconds} seconds at ${strideParsed.effort}`,
-                      });
+                      updateStrides(
+                        `${reps} x ${strideParsed.seconds} seconds at ${strideParsed.effort}`
+                      );
                     }}
                     className="w-12 px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-center font-bold tabular-nums"
                   />
@@ -608,9 +636,9 @@ export function DaySettingsDrawer({
                     value={strideParsed.seconds}
                     onChange={(e) => {
                       const secs = Math.max(5, Number(e.target.value) || 15);
-                      patchWorkout({
-                        stridesRx: `${strideParsed.reps} x ${secs} seconds at ${strideParsed.effort}`,
-                      });
+                      updateStrides(
+                        `${strideParsed.reps} x ${secs} seconds at ${strideParsed.effort}`
+                      );
                     }}
                     className="w-14 px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-center font-bold tabular-nums"
                   />
@@ -618,9 +646,9 @@ export function DaySettingsDrawer({
                   <select
                     value={strideParsed.effort}
                     onChange={(e) =>
-                      patchWorkout({
-                        stridesRx: `${strideParsed.reps} x ${strideParsed.seconds} seconds at ${e.target.value}`,
-                      })
+                      updateStrides(
+                        `${strideParsed.reps} x ${strideParsed.seconds} seconds at ${e.target.value}`
+                      )
                     }
                     className="flex-1 min-w-[130px] px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] font-semibold"
                   >
@@ -641,6 +669,7 @@ export function DaySettingsDrawer({
             practiceFlow={w.practiceFlow}
             hasWorkout={w.workoutCategory !== 'Off'}
             hasStrides={hasStrides}
+            stridesRx={activeStridesRx}
             availableRoutines={routines}
             scopedDisciplines={scopedDisciplines}
             onChange={({ routines: nextRoutines, practiceFlow: nextFlow }) =>

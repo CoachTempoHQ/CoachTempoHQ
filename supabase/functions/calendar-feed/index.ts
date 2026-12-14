@@ -657,12 +657,16 @@ Deno.serve(async (req: Request) => {
           }
           return `${bandLabel}: ${rxText}`;
         });
+        const nonStridesRoutines = dayRoutines.filter((r) => r.trim().toLowerCase() !== "strides");
+        const effectiveStrides =
+          dayStrides.trim() ||
+          (dayRoutines.some((r) => r.trim().toLowerCase() === "strides") ? "Scheduled" : "");
         const desc = [
           `Workout Category: ${dayCat}`,
           ...rxLines,
           dayPaceZone ? `Primary Pace Zone: ${dayPaceZone}` : "",
-          dayStrides ? `Strides: ${dayStrides}` : "",
-          dayRoutines.length ? `Routines: ${dayRoutines.join(", ")}` : "",
+          effectiveStrides ? `Strides: ${effectiveStrides}` : "",
+          nonStridesRoutines.length ? `Routines: ${nonStridesRoutines.join(", ")}` : "",
           dayNotes ? `Notes: ${dayNotes}` : "",
         ]
           .filter(Boolean)
@@ -698,12 +702,16 @@ Deno.serve(async (req: Request) => {
       const summary = isAdultMode
         ? `${shortPrefix}: ${resolved.title || resolved.category}`
         : `${shortPrefix} Practice (${resolved.category})`;
+      const nonStridesRoutines = resolved.routines.filter((r) => r.trim().toLowerCase() !== "strides");
+      const effectiveStrides =
+        resolved.stridesRx.trim() ||
+        (resolved.routines.some((r) => r.trim().toLowerCase() === "strides") ? "Scheduled" : "");
       const desc = [
         `${isAdultMode ? "Workout" : `${targetBandName} Group`} — ${resolved.title || resolved.category}`,
         resolved.details && resolved.details !== resolved.title ? resolved.details : "",
         resolved.paceZone ? `Pace Zone: ${resolved.paceZone}` : "",
-        resolved.stridesRx ? `Strides: ${resolved.stridesRx}` : "",
-        resolved.routines.length > 0 ? `Routines: ${resolved.routines.join(", ")}` : "",
+        effectiveStrides ? `Strides: ${effectiveStrides}` : "",
+        nonStridesRoutines.length > 0 ? `Routines: ${nonStridesRoutines.join(", ")}` : "",
         resolved.coachNotes ? `Coach Notes: ${resolved.coachNotes}` : "",
       ]
         .filter(Boolean)

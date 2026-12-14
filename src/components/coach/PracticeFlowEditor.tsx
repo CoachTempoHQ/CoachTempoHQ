@@ -16,8 +16,10 @@ import type {
 import {
   getRoutineDefaultSlot,
   hasCustomPracticeFlowOrder,
+  isStridesRoutine,
   movePracticeFlowBlock,
   resolvePracticeFlow,
+  stripStridesRoutineName,
   syncPracticeFlowWithRoutines,
 } from '../../lib/practiceFlow';
 
@@ -26,6 +28,7 @@ interface PracticeFlowEditorProps {
   practiceFlow?: PracticeFlowBlock[];
   hasWorkout: boolean;
   hasStrides: boolean;
+  stridesRx?: string;
   availableRoutines: Routine[];
   scopedDisciplines?: DisciplineId[];
   onChange: (next: { routines: string[]; practiceFlow: PracticeFlowBlock[] }) => void;
@@ -36,6 +39,7 @@ export function PracticeFlowEditor({
   practiceFlow,
   hasWorkout,
   hasStrides,
+  stridesRx,
   availableRoutines,
   scopedDisciplines,
   onChange,
@@ -44,9 +48,10 @@ export function PracticeFlowEditor({
   const [dropTargetIndex, setDropTargetIndex] = useState<number | null>(null);
 
   const sortedRoutines = (() => {
-    if (!scopedDisciplines || scopedDisciplines.length === 0) return availableRoutines;
+    const nonStrides = availableRoutines.filter((r) => !isStridesRoutine(r));
+    if (!scopedDisciplines || scopedDisciplines.length === 0) return nonStrides;
     const scopeSet = new Set(scopedDisciplines);
-    return [...availableRoutines].sort((a, b) => {
+    return [...nonStrides].sort((a, b) => {
       const aMatch = !a.disciplines?.length || a.disciplines.some((d) => scopeSet.has(d)) ? 0 : 1;
       const bMatch = !b.disciplines?.length || b.disciplines.some((d) => scopeSet.has(d)) ? 0 : 1;
       if (aMatch !== bMatch) return aMatch - bMatch;
@@ -66,11 +71,13 @@ export function PracticeFlowEditor({
   const isCustomOrdered =
     Boolean(practiceFlow && practiceFlow.length > 0) && hasCustomPracticeFlowOrder(resolvedFlow);
 
+  const cleanRoutines = stripStridesRoutineName(routines);
+
   const handleToggleRoutine = (routineName: string) => {
-    const exists = routines.includes(routineName);
+    const exists = cleanRoutines.includes(routineName);
     const nextRoutines = exists
-      ? routines.filter((r) => r !== routineName)
-      : [...routines, routineName];
+      ? cleanRoutines.filter((r) => r !== routineName)
+      : [...cleanRoutines, routineName];
     const nextFlow = syncPracticeFlowWithRoutines(
       practiceFlow,
       nextRoutines,
@@ -83,18 +90,18 @@ export function PracticeFlowEditor({
 
   const handleMove = (fromIdx: number, toIdx: number) => {
     const moved = movePracticeFlowBlock(resolvedFlow, fromIdx, toIdx);
-    onChange({ routines, practiceFlow: moved });
+    onChange({ routines: cleanRoutines, practiceFlow: moved });
   };
 
   const handleResetOrder = () => {
     const reset = resolvePracticeFlow({
-      routines,
+      routines: cleanRoutines,
       practiceFlow: undefined,
       hasWorkout,
       hasStrides,
       allRoutines: availableRoutines,
     });
-    onChange({ routines, practiceFlow: reset });
+    onChange({ routines: cleanRoutines, practiceFlow: reset });
   };
 
   return (
@@ -223,6 +230,11 @@ export function PracticeFlowEditor({
                       <Dumbbell className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" />
                     )}
                     <span className="text-xs font-semibold truncate">{label}</span>
+                    {block.kind === 'strides' && stridesRx?.trim() && (
+                      <span className="text-[11px] text-[var(--text-muted)] truncate">
+                        • {stridesRx.trim()}
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">

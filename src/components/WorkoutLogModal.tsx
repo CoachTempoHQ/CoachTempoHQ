@@ -9,6 +9,7 @@ import type {
   WorkoutLog,
 } from '../types/domain';
 import { makeDailyLogId } from '../lib/sync';
+import { isStridesRoutineName } from '../lib/practiceFlow';
 import { formatSeconds } from '../engine/vdot';
 import { BODY_PART_ZONES } from '../engine/progress';
 import { RunnerBodyMapSvg } from './RunnerBodyMapSvg';
@@ -123,7 +124,14 @@ export function WorkoutLogModal({
     setRpe(5);
     setFeelRating(4);
     setSplitsHit('');
-    setRoutinesDone(workout?.routines ?? []);
+    const baseRoutines = workout?.routines ?? [];
+    const hasScheduledStrides =
+      Boolean(workout) &&
+      workout!.workoutCategory !== 'Off' &&
+      (Boolean(workout!.stridesRx?.trim()) || baseRoutines.some(isStridesRoutineName));
+    setRoutinesDone(
+      Array.from(new Set(hasScheduledStrides ? [...baseRoutines, 'Strides'] : baseRoutines))
+    );
     setInjuryFlag('None');
     setBodyParts([]);
     setNotes('');

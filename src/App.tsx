@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import { DEMO_PROGRAM_SETTINGS, buildDemoDataset } from './data/demoSeed';
 import { LATEST_RELEASE } from './data/releases';
+import { ALL_BUILT_IN_ROUTINES } from './data/routines';
 import { resolveAdultWorkoutPrescription } from './engine/adultPlanner';
 import {
   buildSeasonMilestoneEvents,
@@ -2438,8 +2439,10 @@ export default function App() {
   };
 
   const handleOpenRoutine = (routineName: string, stridesOverride?: string) => {
+    const lower = routineName.toLowerCase();
     const match =
-      effectiveRoutines.find((r) => r.name.toLowerCase() === routineName.toLowerCase()) ??
+      effectiveRoutines.find((r) => r.name.toLowerCase() === lower) ??
+      ALL_BUILT_IN_ROUTINES.find((r) => r.name.toLowerCase() === lower) ??
       effectiveRoutines[0];
     if (!match) return;
     setDrawerRoutine({ routine: match, stridesOverride });

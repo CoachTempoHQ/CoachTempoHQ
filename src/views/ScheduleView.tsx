@@ -72,6 +72,7 @@ import {
 } from '../lib/disciplines';
 import {
   hasCustomPracticeFlowOrder,
+  isStridesRoutineName,
   resolvePracticeFlow,
 } from '../lib/practiceFlow';
 
@@ -501,7 +502,7 @@ export function ScheduleView({
                   onClick={() => onOpenRoutine(item.routineName!, item.stridesOverride)}
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--brand-accent)] text-[var(--text-primary)] shrink-0 transition"
                 >
-                  Checklist
+                  {isStridesRoutineName(item.routineName) ? 'Guide' : 'Checklist'}
                 </button>
               )}
             </div>

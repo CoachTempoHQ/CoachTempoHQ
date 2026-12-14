@@ -10,7 +10,11 @@ import type {
 } from '../types/domain';
 import { resolveAdultWorkoutPrescription } from './adultPlanner';
 import type { MonthlyPlanModel } from './monthlyPlan';
-import { getRoutineDefaultSlot } from '../lib/practiceFlow';
+import {
+  getRoutineDefaultSlot,
+  isStridesRoutine,
+  isStridesRoutineName,
+} from '../lib/practiceFlow';
 import { estimatePrescribedMinutesAndMiles, resolveGroupPrescription } from './schedule';
 import { addDaysIso, getMondayOfIsoDate } from './weeklyPlanner';
 
@@ -275,37 +279,40 @@ export function buildUnifiedScheduleFlow(params: {
 }): { preItems: ScheduleFlowStepItem[]; postItems: ScheduleFlowStepItem[] } {
   const { flowBlocks, routines, strides, showChronologicalFlow, allRoutines } = params;
   const cleanStrides = strides.trim();
+  const stridesRoutine = allRoutines.find(isStridesRoutine);
+  const stridesRoutineName = allRoutines.length === 0 ? 'Strides' : stridesRoutine?.name;
   const preItems: ScheduleFlowStepItem[] = [];
   const postItems: ScheduleFlowStepItem[] = [];
 
   if (showChronologicalFlow) {
     const workoutIdx = flowBlocks.findIndex((b) => b.kind === 'workout');
-    const hasStridesRoutine = flowBlocks.some(
-      (b) => b.kind === 'routine' && b.routineName?.trim().toLowerCase() === 'strides'
-    );
+    let seenStrides = false;
 
     flowBlocks.forEach((block, idx) => {
       if (block.kind === 'workout') return;
       const slot: 'pre' | 'post' = workoutIdx >= 0 && idx < workoutIdx ? 'pre' : 'post';
       const target = slot === 'pre' ? preItems : postItems;
 
+      if (block.kind === 'strides' || (block.kind === 'routine' && isStridesRoutineName(block.routineName))) {
+        if (seenStrides) return;
+        if (!cleanStrides && block.kind !== 'routine') return;
+        seenStrides = true;
+        target.push({
+          key: `flow-${idx}-Strides`,
+          slot,
+          label: 'Strides',
+          ...(cleanStrides ? { detail: cleanStrides, stridesOverride: cleanStrides } : {}),
+          ...(stridesRoutineName ? { routineName: stridesRoutineName } : {}),
+        });
+        return;
+      }
+
       if (block.kind === 'routine' && block.routineName) {
-        const isStrides = block.routineName.trim().toLowerCase() === 'strides';
         target.push({
           key: `flow-${idx}-${block.routineName}`,
           slot,
           label: block.routineName,
-          ...(isStrides && cleanStrides
-            ? { detail: cleanStrides, stridesOverride: cleanStrides }
-            : {}),
           routineName: block.routineName,
-        });
-      } else if (block.kind === 'strides' && cleanStrides && !hasStridesRoutine) {
-        target.push({
-          key: `flow-strides-${idx}`,
-          slot,
-          label: 'Strides',
-          detail: cleanStrides,
         });
       }
     });
@@ -313,18 +320,18 @@ export function buildUnifiedScheduleFlow(params: {
     return { preItems, postItems };
   }
 
-  const hasStridesRoutine = routines.some((r) => r.trim().toLowerCase() === 'strides');
+  let legacyStridesSlot: 'pre' | 'post' | null = null;
   for (const rName of routines) {
     const slot: 'pre' | 'post' =
       getRoutineDefaultSlot(rName, allRoutines) === 'before' ? 'pre' : 'post';
-    const isStrides = rName.trim().toLowerCase() === 'strides';
+    if (isStridesRoutineName(rName)) {
+      if (!legacyStridesSlot) legacyStridesSlot = slot;
+      continue;
+    }
     const item: ScheduleFlowStepItem = {
       key: `routine-${slot}-${rName}`,
       slot,
       label: rName,
-      ...(isStrides && cleanStrides
-        ? { detail: cleanStrides, stridesOverride: cleanStrides }
-        : {}),
       routineName: rName,
     };
     if (slot === 'pre') {
@@ -334,13 +341,20 @@ export function buildUnifiedScheduleFlow(params: {
     }
   }
 
-  if (cleanStrides && !hasStridesRoutine) {
-    postItems.unshift({
+  if (cleanStrides || legacyStridesSlot) {
+    const slot = legacyStridesSlot ?? 'post';
+    const item: ScheduleFlowStepItem = {
       key: 'strides-rx',
-      slot: 'post',
+      slot,
       label: 'Strides',
-      detail: cleanStrides,
-    });
+      ...(cleanStrides ? { detail: cleanStrides, stridesOverride: cleanStrides } : {}),
+      ...(stridesRoutineName ? { routineName: stridesRoutineName } : {}),
+    };
+    if (slot === 'pre') {
+      preItems.push(item);
+    } else {
+      postItems.unshift(item);
+    }
   }
 
   return { preItems, postItems };
