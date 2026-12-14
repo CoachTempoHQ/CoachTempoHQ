@@ -1,5 +1,7 @@
 import type {
   AnyTrainingGroup,
+  PracticeFlowBlock,
+  Routine,
   TrainingBand,
   VdotEntry,
   Workout,
@@ -8,6 +10,7 @@ import type {
 } from '../types/domain';
 import { resolveAdultWorkoutPrescription } from './adultPlanner';
 import type { MonthlyPlanModel } from './monthlyPlan';
+import { getRoutineDefaultSlot } from '../lib/practiceFlow';
 import { estimatePrescribedMinutesAndMiles, resolveGroupPrescription } from './schedule';
 import { addDaysIso, getMondayOfIsoDate } from './weeklyPlanner';
 
@@ -206,4 +209,139 @@ export function buildAthleteMonthSummary(
     plannedMilesInMonth: model.totalMonthMiles,
     plannedSessionsInMonth: model.plannedSessionsInMonth,
   };
+}
+
+export function shouldAutoCollapseWorkoutCard(params: {
+  workoutDate: string;
+  todayIso: string;
+  existingLog: WorkoutLog | null;
+  isOff: boolean;
+}): boolean {
+  const { workoutDate, todayIso, existingLog, isOff } = params;
+  if (existingLog != null && isCompletedLogStatus(existingLog.completionStatus)) {
+    return true;
+  }
+  if (workoutDate < todayIso) {
+    return true;
+  }
+  if (isOff && workoutDate !== todayIso) {
+    return true;
+  }
+  return false;
+}
+
+export function isCategoryRedundantWithTitle(category: string, title: string): boolean {
+  const cleanTitle = title.trim();
+  if (!cleanTitle) return false;
+  if (cleanTitle.toLowerCase().includes(category.toLowerCase())) return true;
+  if (category === 'Easy / Base Run' && /\b(easy|base)\b/i.test(cleanTitle)) return true;
+  if (category === 'Long Run' && /\blong\s+run\b/i.test(cleanTitle)) return true;
+  if (category === 'Recovery / XT' && /\b(recovery|cross[- ]?train(?:ing)?|xt)\b/i.test(cleanTitle)) {
+    return true;
+  }
+  if (category === 'Off' && /\boff\b/i.test(cleanTitle)) return true;
+  return false;
+}
+
+export function formatCompactPaceLabel(
+  zoneLabel: string,
+  category: string,
+  vdot: number
+): string {
+  if (
+    (category === 'Easy / Base Run' || category === 'Long Run') &&
+    /^easy\s*\/\s*long/i.test(zoneLabel.trim())
+  ) {
+    return `Target Pace (VDOT ${vdot})`;
+  }
+  return zoneLabel;
+}
+
+export interface ScheduleFlowStepItem {
+  key: string;
+  slot: 'pre' | 'post';
+  label: string;
+  detail?: string;
+  routineName?: string;
+  stridesOverride?: string;
+}
+
+export function buildUnifiedScheduleFlow(params: {
+  flowBlocks: PracticeFlowBlock[];
+  routines: string[];
+  strides: string;
+  showChronologicalFlow: boolean;
+  allRoutines: Routine[];
+}): { preItems: ScheduleFlowStepItem[]; postItems: ScheduleFlowStepItem[] } {
+  const { flowBlocks, routines, strides, showChronologicalFlow, allRoutines } = params;
+  const cleanStrides = strides.trim();
+  const preItems: ScheduleFlowStepItem[] = [];
+  const postItems: ScheduleFlowStepItem[] = [];
+
+  if (showChronologicalFlow) {
+    const workoutIdx = flowBlocks.findIndex((b) => b.kind === 'workout');
+    const hasStridesRoutine = flowBlocks.some(
+      (b) => b.kind === 'routine' && b.routineName?.trim().toLowerCase() === 'strides'
+    );
+
+    flowBlocks.forEach((block, idx) => {
+      if (block.kind === 'workout') return;
+      const slot: 'pre' | 'post' = workoutIdx >= 0 && idx < workoutIdx ? 'pre' : 'post';
+      const target = slot === 'pre' ? preItems : postItems;
+
+      if (block.kind === 'routine' && block.routineName) {
+        const isStrides = block.routineName.trim().toLowerCase() === 'strides';
+        target.push({
+          key: `flow-${idx}-${block.routineName}`,
+          slot,
+          label: block.routineName,
+          ...(isStrides && cleanStrides
+            ? { detail: cleanStrides, stridesOverride: cleanStrides }
+            : {}),
+          routineName: block.routineName,
+        });
+      } else if (block.kind === 'strides' && cleanStrides && !hasStridesRoutine) {
+        target.push({
+          key: `flow-strides-${idx}`,
+          slot,
+          label: 'Strides',
+          detail: cleanStrides,
+        });
+      }
+    });
+
+    return { preItems, postItems };
+  }
+
+  const hasStridesRoutine = routines.some((r) => r.trim().toLowerCase() === 'strides');
+  for (const rName of routines) {
+    const slot: 'pre' | 'post' =
+      getRoutineDefaultSlot(rName, allRoutines) === 'before' ? 'pre' : 'post';
+    const isStrides = rName.trim().toLowerCase() === 'strides';
+    const item: ScheduleFlowStepItem = {
+      key: `routine-${slot}-${rName}`,
+      slot,
+      label: rName,
+      ...(isStrides && cleanStrides
+        ? { detail: cleanStrides, stridesOverride: cleanStrides }
+        : {}),
+      routineName: rName,
+    };
+    if (slot === 'pre') {
+      preItems.push(item);
+    } else {
+      postItems.push(item);
+    }
+  }
+
+  if (cleanStrides && !hasStridesRoutine) {
+    postItems.unshift({
+      key: 'strides-rx',
+      slot: 'post',
+      label: 'Strides',
+      detail: cleanStrides,
+    });
+  }
+
+  return { preItems, postItems };
 }

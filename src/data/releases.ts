@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.39.0',
+    date: '2026-12-14',
+    title: 'Streamlined Mobile Athlete Schedule & Auto-Collapse',
+    highlights: [
+      'Redesigned mobile athlete workout cards into one cohesive layout—merging target pace directly into the workout block, deduplicating repeated workout titles and Strides rows, and removing duplicate Subscribe and group badges from every card.',
+      'Workouts now automatically collapse into a compact one-line summary once marked completed (including today’s run) or once in the past, with one-tap expand and quick Log buttons for unlogged past days.',
+      'Replaced the cluttered mobile group pill strip with a compact group dropdown in the week header and trimmed redundant mobile labels in Coach View-As mode.',
+    ],
+  },
+  {
     version: '1.38.0',
     date: '2026-12-13',
     title: 'Abbreviated Team Names & Logical Calendar Titles',

@@ -4,10 +4,11 @@ import {
   CalendarPlus,
   CalendarRange,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   CloudSun,
-  Dumbbell,
   Edit3,
   Flag,
   LayoutGrid,
@@ -43,9 +44,14 @@ import { INDIVIDUAL_RX_KEY, resolveAdultWorkoutPrescription } from '../engine/ad
 import { addDaysIso, getMondayOfIsoDate } from '../engine/weeklyPlanner';
 import { computeWorkoutSplitText, deriveRoadRaceTimesAndPaces, formatSeconds } from '../engine/vdot';
 import {
+  buildUnifiedScheduleFlow,
   computeWeekSummaryStats,
+  formatCompactPaceLabel,
+  isCategoryRedundantWithTitle,
   isCompletedLogStatus,
   pickInitialSelectedDate,
+  shouldAutoCollapseWorkoutCard,
+  type ScheduleFlowStepItem,
 } from '../engine/athleteSchedule';
 import { AthleteMonthCalendar } from '../components/AthleteMonthCalendar';
 import {
@@ -54,10 +60,9 @@ import {
 } from '../engine/sprintPaces';
 import {
   getBandDisplayName,
-  getBandPillProps,
   getBandToggleProps,
 } from '../lib/groupColors';
-import { DEFAULT_TRAINING_BANDS } from '../lib/teamSettings';
+import { DEFAULT_TRAINING_BANDS, normalizeHexColor } from '../lib/teamSettings';
 import {
   getAthleteDisciplines,
   getBandDiscipline,
@@ -161,6 +166,7 @@ export function ScheduleView({
   const [viewMode, setViewMode] = useState<'week' | 'month'>('week');
   const [desktopWeekLayout, setDesktopWeekLayout] = useState<'calendar' | 'list'>('calendar');
   const [selectedDateIso, setSelectedDateIso] = useState<string | null>(todayIso);
+  const [expandedOverrides, setExpandedOverrides] = useState<Record<string, boolean>>({});
   const pendingJumpDateRef = useRef<string | null>(null);
 
   const resolvedSelectedGroup = useMemo(() => {
@@ -234,6 +240,10 @@ export function ScheduleView({
   }, [workoutLogs, athlete.id]);
 
   useEffect(() => {
+    setExpandedOverrides({});
+  }, [activeWeekNum, athlete.id]);
+
+  useEffect(() => {
     if (pendingJumpDateRef.current) {
       const target = pendingJumpDateRef.current;
       pendingJumpDateRef.current = null;
@@ -292,8 +302,10 @@ export function ScheduleView({
     [weekWorkouts, selectedDateIso]
   );
 
-  const renderWorkoutDetailCard = (w: Workout) => {
+  const renderWorkoutDetailCard = (w: Workout, opts?: { allowCollapse?: boolean }) => {
+    const allowCollapse = opts?.allowCollapse ?? false;
     const { weekday, md } = formatShortDateHeader(w.workoutDate);
+    const displayMd = md.replace('-', '/');
     const isToday = w.workoutDate === todayIso;
     const effectiveGroup = isAdultMode ? INDIVIDUAL_RX_KEY : resolvedSelectedGroup;
     const selectedBandObj = trainingBands.find((b) => b.id === resolvedSelectedGroup);
@@ -332,6 +344,13 @@ export function ScheduleView({
       !isAdultMode &&
       (hasCustomPracticeFlowOrder(flowBlocks) ||
         (Boolean(dayDetails.practiceFlow?.length) && flowBlocks.length > 1));
+    const { preItems, postItems } = buildUnifiedScheduleFlow({
+      flowBlocks,
+      routines: effectiveRoutines,
+      strides,
+      showChronologicalFlow,
+      allRoutines: routines,
+    });
     const rxTemplate = resolveWorkoutTemplate(effectiveCategory);
     const showDistancePaceBanner =
       !effective.isOff &&
@@ -351,10 +370,145 @@ export function ScheduleView({
     ].filter(Boolean);
     const weather = weatherByDate[w.workoutDate];
     const existingLog = logsByDate.get(w.workoutDate) ?? null;
-    const badgePill = getBandPillProps(
-      isAdultMode ? athlete.trainingGroup : resolvedSelectedGroup,
-      trainingBands
-    );
+    const isCompleted = existingLog != null && isCompletedLogStatus(existingLog.completionStatus);
+    const defaultCollapsed = shouldAutoCollapseWorkoutCard({
+      workoutDate: w.workoutDate,
+      todayIso,
+      existingLog,
+      isOff: effective.isOff,
+    });
+    const isCollapsed =
+      allowCollapse &&
+      (expandedOverrides[w.id] !== undefined ? !expandedOverrides[w.id] : defaultCollapsed);
+
+    const workoutTitle = effective.isOff ? 'Off Day' : rx.title || effectiveCategory;
+    const showCategoryPill = !isCategoryRedundantWithTitle(effectiveCategory, workoutTitle);
+    const isViewingAlternateGroup =
+      !isAdultMode && resolvedSelectedGroup !== athlete.trainingGroup;
+
+    if (isCollapsed) {
+      const logSummary = isCompleted && existingLog
+        ? `Logged · ${
+            existingLog.actualMiles != null
+              ? `${existingLog.actualMiles} mi`
+              : existingLog.actualMinutes != null
+                ? `${existingLog.actualMinutes} min`
+                : existingLog.completionStatus
+          }${existingLog.coachFeedback ? ' · Coach note' : ''}`
+        : effective.isOff
+          ? 'Rest / Off Day'
+          : 'Past · Not logged';
+
+      return (
+        <article
+          key={w.id}
+          className={`rounded-2xl border px-3.5 py-2.5 flex items-center justify-between gap-2.5 shadow-xs transition ${
+            isCompleted
+              ? 'border-[var(--emerald)]/35 bg-[var(--emerald-soft)]/25'
+              : isToday
+                ? 'border-[var(--brand-accent)]/60 bg-[var(--bg-card)]'
+                : 'border-[var(--border-subtle)] bg-[var(--bg-card)]'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => setExpandedOverrides((prev) => ({ ...prev, [w.id]: true }))}
+            className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
+          >
+            {isCompleted ? (
+              <CheckCircle2 className="w-4 h-4 text-[var(--emerald)] shrink-0" />
+            ) : (
+              <span className="w-2 h-2 rounded-full bg-[var(--text-muted)]/45 shrink-0 mx-1" />
+            )}
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 min-w-0 text-xs">
+                <span className="font-bold text-[var(--text-primary)] shrink-0 tabular-nums">
+                  {weekday.slice(0, 3)} {displayMd}
+                </span>
+                {isToday && (
+                  <span className="text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.2 rounded-full bg-[var(--brand-accent)] text-[var(--brand-on-accent)] shrink-0">
+                    Today
+                  </span>
+                )}
+                <span className="text-[var(--text-muted)] shrink-0">&middot;</span>
+                <span className="font-semibold text-[var(--text-primary)] truncate">
+                  {workoutTitle}
+                </span>
+              </div>
+              <p className="text-[11px] text-[var(--text-muted)] truncate mt-0.5 tabular-nums">
+                {logSummary}
+              </p>
+            </div>
+          </button>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {!isCompleted && !readOnly && !effective.isOff && (
+              <button
+                type="button"
+                onClick={() => onOpenLogModal(w, existingLog)}
+                className="px-2.5 py-1 rounded-lg bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-[11px] font-bold hover:opacity-95"
+              >
+                Log
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setExpandedOverrides((prev) => ({ ...prev, [w.id]: true }))}
+              aria-label={`Expand ${weekday} workout`}
+              className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)]"
+            >
+              <ChevronDown className="w-4 h-4" />
+            </button>
+          </div>
+        </article>
+      );
+    }
+
+    const renderFlowSection = (items: ScheduleFlowStepItem[], sectionKey: string) => {
+      if (items.length === 0) return null;
+      return (
+        <div
+          key={sectionKey}
+          className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] divide-y divide-[var(--border-subtle)] overflow-hidden"
+        >
+          {items.map((item) => (
+            <div
+              key={item.key}
+              className="px-3 py-2 flex items-center justify-between gap-2.5"
+            >
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <span
+                  className={`text-[10px] font-bold uppercase tracking-wider w-8 shrink-0 ${
+                    item.slot === 'pre' ? 'text-[var(--brand-accent)]' : 'text-[var(--text-muted)]'
+                  }`}
+                >
+                  {item.slot === 'pre' ? 'Pre' : 'Post'}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                    {item.label}
+                  </p>
+                  {item.detail && (
+                    <p className="text-[11px] text-[var(--text-secondary)] truncate">
+                      {item.detail}
+                    </p>
+                  )}
+                </div>
+              </div>
+              {item.routineName && (
+                <button
+                  type="button"
+                  onClick={() => onOpenRoutine(item.routineName!, item.stridesOverride)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--brand-accent)] text-[var(--text-primary)] shrink-0 transition"
+                >
+                  Checklist
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      );
+    };
 
     return (
       <article
@@ -371,44 +525,54 @@ export function ScheduleView({
           isToday ? '' : 'border-[var(--border-subtle)]'
         }`}
       >
-        {/* Top row: Date + Category */}
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <div className="flex items-center gap-2">
-              <h3 className="text-base font-bold">
-                {weekday} <span className="font-normal text-[var(--text-muted)]">{md}</span>
+        {/* Top row: Date + Quiet Meta + Non-Redundant Category / Collapse */}
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-[15px] sm:text-base font-bold text-[var(--text-primary)]">
+                {weekday}{' '}
+                <span className="font-medium text-[var(--text-muted)] tabular-nums">
+                  {displayMd}
+                </span>
               </h3>
               {isToday && (
                 <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[var(--brand-accent)] text-[var(--brand-on-accent)]">
                   Today
                 </span>
               )}
+              {isCompleted && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--emerald-soft)] text-[var(--emerald)]">
+                  <CheckCircle2 className="w-3 h-3" />
+                  Logged
+                </span>
+              )}
             </div>
+
             {(!isAdultMode || weather) && (
-              <div className="flex flex-wrap items-center gap-2 mt-1.5 text-xs">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 text-xs text-[var(--text-secondary)]">
                 {!isAdultMode && (
                   <span
-                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-semibold ${
-                      dayDetails.isOyo
-                        ? 'bg-[var(--amber-soft)] text-[var(--amber)]'
-                        : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                    className={`inline-flex items-center gap-1 ${
+                      dayDetails.isOyo ? 'font-semibold text-[var(--amber)]' : ''
                     }`}
                   >
-                    <MapPin className="w-3 h-3" />
+                    <MapPin className="w-3 h-3 text-[var(--text-muted)] shrink-0" />
                     {dayDetails.isOyo
                       ? 'On Your Own'
-                      : `${dayDetails.practiceTime || 'TBD'} • ${dayDetails.location || 'Track'}`}
+                      : `${dayDetails.practiceTime || 'TBD'} · ${dayDetails.location || 'Track'}`}
                   </span>
                 )}
-
+                {!isAdultMode && weather && (
+                  <span className="text-[var(--text-muted)]">&middot;</span>
+                )}
                 {weather && (
                   <span
                     title={
                       weatherLocationLabel ? `Forecast for ${weatherLocationLabel}` : undefined
                     }
-                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] font-medium"
+                    className="inline-flex items-center gap-1 text-[var(--text-secondary)]"
                   >
-                    <CloudSun className="w-3 h-3" />
+                    <CloudSun className="w-3 h-3 text-[var(--text-muted)] shrink-0" />
                     {weather.tempF}° {weather.summary}
                   </span>
                 )}
@@ -416,155 +580,39 @@ export function ScheduleView({
             )}
           </div>
 
-          <span className="px-3 py-1 rounded-full text-xs font-semibold bg-[var(--navy-soft)] text-[var(--text-primary)]">
-            {effectiveCategory}
-          </span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {showCategoryPill && (
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--bg-surface)] text-[var(--text-secondary)] border border-[var(--border-subtle)]">
+                {effectiveCategory}
+              </span>
+            )}
+            {allowCollapse && defaultCollapsed && (
+              <button
+                type="button"
+                onClick={() => setExpandedOverrides((prev) => ({ ...prev, [w.id]: false }))}
+                aria-label={`Collapse ${weekday} workout`}
+                className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)]"
+              >
+                <ChevronUp className="w-4 h-4" />
+              </button>
+            )}
+          </div>
         </div>
 
-        {showChronologicalFlow ? (
-          <div className="space-y-2.5">
-            {flowBlocks.map((block, blockIdx) => {
-              if (block.kind === 'routine' && block.routineName) {
-                const rName = block.routineName;
-                const workoutPos = flowBlocks.findIndex((b) => b.kind === 'workout');
-                const isBefore = workoutPos >= 0 && blockIdx < workoutPos;
-                return (
-                  <div
-                    key={`flow-${blockIdx}-${rName}`}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2"
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="w-5 h-5 rounded-full bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[10px] font-bold flex items-center justify-center shrink-0 tabular-nums">
-                        {blockIdx + 1}
-                      </span>
-                      <span
-                        className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded shrink-0 ${
-                          isBefore
-                            ? 'bg-[var(--gold-soft)] text-[var(--brand-accent)]'
-                            : 'bg-[var(--bg-card)] text-[var(--text-muted)]'
-                        }`}
-                      >
-                        {isBefore ? 'Pre' : 'Post'}
-                      </span>
-                      <span className="text-xs font-semibold truncate">{rName}</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onOpenRoutine(rName, rName === 'Strides' ? strides : undefined)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[var(--brand-accent)] shrink-0"
-                    >
-                      <Dumbbell className="w-3 h-3 text-[var(--brand-accent)]" />
-                      Checklist
-                    </button>
-                  </div>
-                );
-              }
+        {/* Practice Flow: Pre -> Unified Workout + Target Pace -> Post & Strides */}
+        <div className="space-y-2.5">
+          {renderFlowSection(preItems, `pre-${w.id}`)}
 
-              if (block.kind === 'strides' && strides) {
-                return (
-                  <div
-                    key={`flow-strides-${blockIdx}`}
-                    className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)] px-1"
-                  >
-                    <span className="w-5 h-5 rounded-full bg-[var(--bg-surface)] text-[10px] font-bold flex items-center justify-center shrink-0 tabular-nums">
-                      {blockIdx + 1}
-                    </span>
-                    <Zap className="w-3.5 h-3.5 text-[var(--brand-accent)] shrink-0" />
-                    <span>
-                      <strong className="uppercase tracking-wide text-[11px] text-[var(--text-primary)]">
-                        Strides:
-                      </strong>{' '}
-                      {strides}
-                    </span>
-                  </div>
-                );
-              }
-
-              if (block.kind === 'workout' && effectiveCategory !== 'Off') {
-                return (
-                  <div key={`flow-workout-${blockIdx}`} className="space-y-2.5">
-                    <div className="rounded-xl bg-[var(--bg-input)] border-l-4 border-[var(--brand-primary)] dark:border-[var(--brand-accent)] px-4 py-3 space-y-1.5">
-                      <div className="flex items-center gap-1.5">
-                        <span className="w-5 h-5 rounded-full bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-[10px] font-bold flex items-center justify-center shrink-0 tabular-nums">
-                          {blockIdx + 1}
-                        </span>
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--brand-accent)]">
-                          Main Session
-                        </span>
-                      </div>
-                      <p className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
-                        {rx.title || effectiveCategory}
-                      </p>
-                      {rx.details && (
-                        <p className="text-xs sm:text-sm text-[var(--text-secondary)]">{rx.details}</p>
-                      )}
-                      {hurdleChips.length > 0 && (
-                        <div className="flex flex-wrap gap-1 pt-0.5">
-                          {hurdleChips.map((chip) => (
-                            <span
-                              key={chip}
-                              className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--gold-soft)] border border-[var(--brand-accent)]/40 text-[var(--text-primary)]"
-                            >
-                              {chip}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                      {dayDetails.coachNotes && (
-                        <p className="text-xs text-[var(--text-muted)] italic">
-                          {dayDetails.coachNotes}
-                        </p>
-                      )}
-                    </div>
-
-                    {showDistancePaceBanner && (
-                      <div className="rounded-xl bg-[var(--gold-soft)] border border-[var(--brand-accent)]/35 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[var(--text-primary)]">
-                          <Target className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
-                          {split.zoneLabel}
-                        </span>
-                        <div className="text-right">
-                          <span className="text-sm font-bold tabular-nums text-[var(--text-primary)]">
-                            {split.paceDisplay}
-                          </span>
-                          {split.repSplitDisplay && (
-                            <p className="text-[11px] font-semibold tabular-nums text-[var(--text-secondary)]">
-                              {split.repSplitDisplay}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    )}
-
-                    {sprintTargetBanner && (
-                      <div className="rounded-xl bg-[var(--gold-soft)] border border-[var(--brand-accent)]/35 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[var(--text-primary)]">
-                          <Zap className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
-                          {sprintTargetBanner.label}
-                        </span>
-                        <div className="text-right">
-                          <span className="text-sm font-bold tabular-nums text-[var(--text-primary)]">
-                            {sprintTargetBanner.targetDisplay}
-                          </span>
-                          <p className="text-[11px] font-semibold tabular-nums text-[var(--text-secondary)]">
-                            {sprintTargetBanner.detailDisplay}
-                          </p>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                );
-              }
-
-              return null;
-            })}
-          </div>
-        ) : (
-          <>
-            {effectiveCategory !== 'Off' && (
-              <div className="rounded-xl bg-[var(--bg-input)] border-l-4 border-[var(--brand-primary)] dark:border-[var(--brand-accent)] px-4 py-3 space-y-1">
-                <p className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
-                  {rx.title || effectiveCategory}
+          {effectiveCategory !== 'Off' && (
+            <div className="rounded-xl border border-[var(--border-subtle)] border-l-[3px] border-l-[var(--brand-primary)] dark:border-l-[var(--brand-accent)] bg-[var(--bg-surface)]/65 overflow-hidden">
+              <div className="px-3.5 py-3 space-y-1">
+                {preItems.length > 0 && (
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    Main Session
+                  </p>
+                )}
+                <p className="text-[15px] sm:text-base font-bold tracking-tight text-[var(--text-primary)]">
+                  {workoutTitle}
                 </p>
                 {rx.details && (
                   <p className="text-xs sm:text-sm text-[var(--text-secondary)]">{rx.details}</p>
@@ -587,130 +635,86 @@ export function ScheduleView({
                   </p>
                 )}
               </div>
-            )}
 
-            {showDistancePaceBanner && (
-              <div className="rounded-xl bg-[var(--gold-soft)] border border-[var(--brand-accent)]/35 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[var(--text-primary)]">
-                  <Target className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
-                  {split.zoneLabel}
-                </span>
-                <div className="text-right">
-                  <span className="text-sm font-bold tabular-nums text-[var(--text-primary)]">
-                    {split.paceDisplay}
+              {showDistancePaceBanner && (
+                <div className="border-t border-[var(--border-subtle)]/80 bg-[var(--gold-soft)]/35 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-wide text-[var(--text-secondary)]">
+                    <Target className="w-3.5 h-3.5 text-[var(--brand-accent)] shrink-0" />
+                    {formatCompactPaceLabel(split.zoneLabel, effectiveCategory, vdotEntry.vdot)}
                   </span>
-                  {split.repSplitDisplay && (
-                    <p className="text-[11px] font-semibold tabular-nums text-[var(--text-secondary)]">
-                      {split.repSplitDisplay}
-                    </p>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {sprintTargetBanner && (
-              <div className="rounded-xl bg-[var(--gold-soft)] border border-[var(--brand-accent)]/35 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[var(--text-primary)]">
-                  <Zap className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
-                  {sprintTargetBanner.label}
-                </span>
-                <div className="text-right">
-                  <span className="text-sm font-bold tabular-nums text-[var(--text-primary)]">
-                    {sprintTargetBanner.targetDisplay}
-                  </span>
-                  <p className="text-[11px] font-semibold tabular-nums text-[var(--text-secondary)]">
-                    {sprintTargetBanner.detailDisplay}
-                  </p>
-                </div>
-              </div>
-            )}
-
-            {(strides || effectiveRoutines.length > 0) && (
-              <div className="space-y-2">
-                {strides && (
-                  <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
-                    <Zap className="w-3.5 h-3.5 text-[var(--brand-accent)] shrink-0" />
-                    <span>
-                      <strong className="uppercase tracking-wide text-[11px] text-[var(--text-primary)]">
-                        Strides:
-                      </strong>{' '}
-                      {strides}
+                  <div className="text-right">
+                    <span className="text-sm font-bold tabular-nums text-[var(--text-primary)]">
+                      {split.paceDisplay}
                     </span>
+                    {split.repSplitDisplay && (
+                      <p className="text-[11px] font-semibold tabular-nums text-[var(--text-secondary)]">
+                        {split.repSplitDisplay}
+                      </p>
+                    )}
                   </div>
-                )}
+                </div>
+              )}
 
-                {effectiveRoutines.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {effectiveRoutines.map((rName) => (
-                      <button
-                        key={rName}
-                        type="button"
-                        onClick={() => onOpenRoutine(rName, rName === 'Strides' ? strides : undefined)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--brand-accent)] transition"
-                      >
-                        <Dumbbell className="w-3 h-3 text-[var(--brand-accent)]" />
-                        {rName} Checklist
-                      </button>
-                    ))}
+              {sprintTargetBanner && (
+                <div className="border-t border-[var(--border-subtle)]/80 bg-[var(--gold-soft)]/35 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-wide text-[var(--text-secondary)]">
+                    <Zap className="w-3.5 h-3.5 text-[var(--brand-accent)] shrink-0" />
+                    {sprintTargetBanner.label}
+                  </span>
+                  <div className="text-right">
+                    <span className="text-sm font-bold tabular-nums text-[var(--text-primary)]">
+                      {sprintTargetBanner.targetDisplay}
+                    </span>
+                    <p className="text-[11px] font-semibold tabular-nums text-[var(--text-secondary)]">
+                      {sprintTargetBanner.detailDisplay}
+                    </p>
                   </div>
-                )}
-              </div>
-            )}
-          </>
-        )}
-
-        {/* Card Footer: Group/Cohort Badge + Watch + Log CTA */}
-        <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
-          <span
-            style={badgePill.style}
-            className={`text-xs font-bold px-2.5 py-1 rounded-full border ${badgePill.className}`}
-          >
-            {isAdultMode
-              ? `${getBandDisplayName(athlete.trainingGroup, trainingBands)} Cohort`
-              : `${getBandDisplayName(resolvedSelectedGroup, trainingBands)} Group`}
-          </span>
-
-          <div className="flex items-center gap-2">
-            {onOpenCalendarSubscribe && (
-            <button
-              type="button"
-              onClick={() => onOpenCalendarSubscribe('all')}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[var(--brand-accent)] transition"
-            >
-              <CalendarPlus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
-              Subscribe
-            </button>
+                </div>
+              )}
+            </div>
           )}
 
-          {isCoach && onOpenWeekPlanner && (
-              <button
-                type="button"
-                onClick={() => onOpenWeekPlanner(w.weekNum, w.workoutDate)}
-                aria-label={`Edit ${w.workoutDate} workout in Planner`}
-                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-semibold"
-              >
-                <Edit3 className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
-                <span className="hidden sm:inline">Edit</span>
-              </button>
-            )}
+          {renderFlowSection(postItems, `post-${w.id}`)}
+        </div>
 
+        {/* Clean Single-Line Card Footer */}
+        <div className="pt-2.5 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            {isViewingAlternateGroup && (
+              <span className="text-[11px] font-semibold px-2 py-1 rounded-lg bg-[var(--bg-surface)] text-[var(--text-secondary)] border border-[var(--border-subtle)] truncate">
+                {getBandDisplayName(resolvedSelectedGroup, trainingBands)}
+              </span>
+            )}
             {!readOnly && !effective.isOff && !effective.isNonRunningXt && (
               <button
                 type="button"
                 onClick={() => onOpenWatchExport(w, effectiveGroup)}
                 aria-label={`Export ${w.workoutDate} workout to watch`}
-                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-semibold"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-semibold"
               >
                 <Watch className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
                 <span className="hidden sm:inline">Watch</span>
               </button>
             )}
+            {isCoach && onOpenWeekPlanner && (
+              <button
+                type="button"
+                onClick={() => onOpenWeekPlanner(w.weekNum, w.workoutDate)}
+                aria-label={`Edit ${w.workoutDate} workout in Planner`}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-semibold"
+              >
+                <Edit3 className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                <span className="hidden sm:inline">Edit</span>
+              </button>
+            )}
+          </div>
 
+          <div className="shrink-0">
             {!readOnly ? (
               <button
                 type="button"
                 onClick={() => onOpenLogModal(w, existingLog)}
-                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition ${
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap px-3.5 py-2 rounded-xl text-xs font-bold transition ${
                   existingLog
                     ? 'bg-[var(--emerald-soft)] text-[var(--emerald)] border border-[var(--emerald)]/40'
                     : 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] hover:opacity-95'
@@ -718,25 +722,25 @@ export function ScheduleView({
               >
                 {existingLog ? (
                   <>
-                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                     Logged ({existingLog.actualMiles ?? existingLog.actualMinutes ?? '✓'}
                     {existingLog.actualMiles != null
                       ? ' mi'
                       : existingLog.actualMinutes != null
                         ? ' min'
                         : ''}
-                    ) • Edit
+                    ) &middot; Edit
                   </>
                 ) : (
                   <>
-                    <Plus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                    <Plus className="w-3.5 h-3.5 text-[var(--brand-accent)] shrink-0" />
                     Log Workout
                   </>
                 )}
               </button>
             ) : existingLog ? (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--emerald-soft)] text-[var(--emerald)] border border-[var(--emerald)]/40 text-xs font-bold">
-                <CheckCircle2 className="w-3.5 h-3.5" />
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 rounded-xl bg-[var(--emerald-soft)] text-[var(--emerald)] border border-[var(--emerald)]/40 text-xs font-bold">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                 {existingLog.completionStatus} (
                 {existingLog.actualMiles ?? existingLog.actualMinutes ?? '✓'}
                 {existingLog.actualMiles != null
@@ -885,50 +889,25 @@ export function ScheduleView({
       </div>
 
       {/* Mobile Header Card */}
-      <div className="lg:hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[var(--brand-primary)] text-[var(--brand-accent)]">
-                {isAdultMode
-                  ? goalRaceCountdown
-                    ? `Goal Race • ${goalRaceCountdown.event.title}`
-                    : season?.name ?? 'Training Plan'
-                  : season?.name ?? 'Season Schedule'}
-              </span>
-              <span className="text-xs font-semibold text-[var(--text-secondary)]">
-                {isAdultMode ? (
-                  goalRaceCountdown ? (
-                    <>
-                      {goalRaceCountdown.weeksUntil === 0
+      <div className="lg:hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3 sm:p-4 space-y-2.5 shadow-xs">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-xs font-bold text-[var(--text-primary)] truncate">
+              {isAdultMode
+                ? goalRaceCountdown
+                  ? `${goalRaceCountdown.event.title} · ${
+                      goalRaceCountdown.weeksUntil === 0
                         ? 'Race Week!'
-                        : `${goalRaceCountdown.weeksUntil} wk${goalRaceCountdown.weeksUntil === 1 ? '' : 's'} to ${goalRaceCountdown.event.title}`}
-                      {goalRaceCountdown.event.goalTime ? ` • Goal ${goalRaceCountdown.event.goalTime}` : ''}
-                    </>
-                  ) : (
-                    '1-on-1 Training Plan'
-                  )
-                ) : (
-                  <>
-                    {phase}
-                    {weeksToState != null ? ` • ${weeksToState} wks to State` : ''}
-                  </>
-                )}
-              </span>
-            </div>
+                        : `${goalRaceCountdown.weeksUntil} wk${goalRaceCountdown.weeksUntil === 1 ? '' : 's'} out`
+                    }`
+                  : season?.name ?? 'Training Plan'
+                : `${season?.name ?? 'Season Schedule'} · ${phase}${
+                    weeksToState != null ? ` · ${weeksToState} wks to State` : ''
+                  }`}
+            </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {onOpenCalendarSubscribe && (
-              <button
-                type="button"
-                onClick={() => onOpenCalendarSubscribe('all')}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-bold"
-              >
-                <CalendarPlus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
-                Calendar
-              </button>
-            )}
+          <div className="flex items-center gap-1.5 shrink-0">
             <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] p-0.5 gap-0.5">
               <button
                 type="button"
@@ -955,115 +934,127 @@ export function ScheduleView({
             </div>
 
             {onOpenCalendarSubscribe && (
-            <button
-              type="button"
-              onClick={() => onOpenCalendarSubscribe('all')}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[var(--brand-accent)] transition"
-            >
-              <CalendarPlus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
-              Subscribe
-            </button>
-          )}
-
-          {isCoach && onOpenWeekPlanner && (
               <button
                 type="button"
-                onClick={() => onOpenWeekPlanner(activeWeekNum)}
-                className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg bg-[var(--brand-accent)] text-[var(--brand-on-accent)]"
+                onClick={() => onOpenCalendarSubscribe('all')}
+                title="Subscribe to Apple or Google Calendar"
+                aria-label="Subscribe to calendar"
+                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-semibold"
               >
-                <CalendarRange className="w-3.5 h-3.5" />
-                Plan Week
+                <CalendarPlus className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                <span>Sync</span>
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={() => {
-                setViewMode('week');
-                setSelectedWeek(currentWeek);
-              }}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)]"
-            >
-              <CalendarDays className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
-              Jump to Today (Wk {currentWeek})
-            </button>
+            {isCoach && onOpenWeekPlanner && (
+              <button
+                type="button"
+                onClick={() => onOpenWeekPlanner(activeWeekNum)}
+                className="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1.5 rounded-lg bg-[var(--brand-accent)] text-[var(--brand-on-accent)]"
+              >
+                <CalendarRange className="w-3.5 h-3.5" />
+                <span>Plan</span>
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Mobile Week selector dropdown with prev/next buttons */}
-        {viewMode === 'week' && weeks.length > 0 && (
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                if (activeWeekIndex > 0) {
-                  setSelectedWeek(weeks[activeWeekIndex - 1]);
-                }
-              }}
-              disabled={activeWeekIndex <= 0}
-              aria-label="Previous training week"
-              className="p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-[var(--text-primary)] hover:border-[var(--brand-accent)] disabled:opacity-40 disabled:cursor-not-allowed transition"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
+        {/* Mobile Week + Group Compact Control Row */}
+        {viewMode === 'week' && (weeks.length > 0 || !isAdultMode) && (
+          <div className="space-y-1">
+            <div className="flex items-center gap-1.5">
+              {weeks.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (activeWeekIndex > 0) {
+                        setSelectedWeek(weeks[activeWeekIndex - 1]);
+                      }
+                    }}
+                    disabled={activeWeekIndex <= 0}
+                    aria-label="Previous training week"
+                    className="p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-[var(--text-primary)] hover:border-[var(--brand-accent)] disabled:opacity-40 disabled:cursor-not-allowed transition shrink-0"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
 
-            <select
-              aria-label="Select training week"
-              value={activeWeekNum}
-              onChange={(e) => setSelectedWeek(Number(e.target.value))}
-              className="flex-1 sm:flex-none sm:min-w-[260px] px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-bold text-[var(--text-primary)] tabular-nums"
-            >
-              {weekOptions.map((opt) => (
-                <option key={opt.weekNum} value={opt.weekNum}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+                  <select
+                    aria-label="Select training week"
+                    value={activeWeekNum}
+                    onChange={(e) => setSelectedWeek(Number(e.target.value))}
+                    className="flex-1 min-w-0 px-2.5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-bold text-[var(--text-primary)] tabular-nums"
+                  >
+                    {weekOptions.map((opt) => (
+                      <option key={opt.weekNum} value={opt.weekNum}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
 
-            <button
-              type="button"
-              onClick={() => {
-                if (activeWeekIndex >= 0 && activeWeekIndex < weeks.length - 1) {
-                  setSelectedWeek(weeks[activeWeekIndex + 1]);
-                }
-              }}
-              disabled={activeWeekIndex < 0 || activeWeekIndex >= weeks.length - 1}
-              aria-label="Next training week"
-              className="p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-[var(--text-primary)] hover:border-[var(--brand-accent)] disabled:opacity-40 disabled:cursor-not-allowed transition"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-        )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (activeWeekIndex >= 0 && activeWeekIndex < weeks.length - 1) {
+                        setSelectedWeek(weeks[activeWeekIndex + 1]);
+                      }
+                    }}
+                    disabled={activeWeekIndex < 0 || activeWeekIndex >= weeks.length - 1}
+                    aria-label="Next training week"
+                    className="p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-[var(--text-primary)] hover:border-[var(--brand-accent)] disabled:opacity-40 disabled:cursor-not-allowed transition shrink-0"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </>
+              )}
 
-        {/* Group selector bar (HS only; Adult mode is strictly 1-on-1) */}
-        {!isAdultMode && (
-          <div className="space-y-1.5 pt-1 border-t border-[var(--border-subtle)]">
-            {athleteDisciplines.length > 1 && (
-              <p className="text-[11px] font-semibold text-[var(--text-secondary)]">
-                Multi-discipline ({athleteDisciplines.map((d) => getDisciplineMeta(d).shortLabel).join(' + ')}) &mdash; tap any group pill to view that discipline&apos;s session:
+              {!isAdultMode && (
+                <div className="relative flex items-center shrink-0">
+                  <span
+                    className="w-2 h-2 rounded-full absolute left-2.5 pointer-events-none"
+                    style={{
+                      backgroundColor: normalizeHexColor(
+                        trainingBands.find((b) => b.id === resolvedSelectedGroup)?.color,
+                        '#C8A951'
+                      ),
+                    }}
+                  />
+                  <select
+                    aria-label="Select training group"
+                    value={resolvedSelectedGroup}
+                    onChange={(e) => setSelectedGroup(e.target.value as AnyTrainingGroup)}
+                    className="pl-6 pr-2.5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-bold text-[var(--text-primary)] max-w-[128px] truncate"
+                  >
+                    {groupChoices.map((g) => (
+                      <option key={g} value={g}>
+                        {getBandDisplayName(g, trainingBands)}
+                        {g === athlete.trainingGroup ? ' ★' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {activeWeekNum !== currentWeek && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setViewMode('week');
+                    setSelectedWeek(currentWeek);
+                  }}
+                  title={`Jump to Today (Wk ${currentWeek})`}
+                  className="px-2.5 py-2 rounded-xl border border-[var(--brand-accent)]/50 bg-[var(--gold-soft)] text-xs font-bold text-[var(--text-primary)] shrink-0"
+                >
+                  Today
+                </button>
+              )}
+            </div>
+
+            {!isAdultMode && athleteDisciplines.length > 1 && (
+              <p className="text-[11px] text-[var(--text-muted)]">
+                Multi-discipline ({athleteDisciplines.map((d) => getDisciplineMeta(d).shortLabel).join(' + ')}) &mdash; switch group above to view another discipline.
               </p>
             )}
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-              <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)] mr-1 shrink-0">
-                Group:
-              </span>
-              {groupChoices.map((g) => {
-                const toggle = getBandToggleProps(g, resolvedSelectedGroup === g, trainingBands);
-                return (
-                  <button
-                    key={g}
-                    type="button"
-                    onClick={() => setSelectedGroup(g)}
-                    style={toggle.style}
-                    className={`shrink-0 px-2.5 py-1 rounded-full text-xs font-semibold border transition ${toggle.className}`}
-                  >
-                    {getBandDisplayName(g, trainingBands)}
-                    {g === athlete.trainingGroup ? ' ★' : ''}
-                  </button>
-                );
-              })}
-            </div>
           </div>
         )}
       </div>
@@ -1350,7 +1341,7 @@ export function ScheduleView({
                 <div className="grid grid-cols-[minmax(0,1fr)_320px] gap-5 items-start">
                   <div className="min-w-0">
                     {selectedWorkout ? (
-                      renderWorkoutDetailCard(selectedWorkout)
+                      renderWorkoutDetailCard(selectedWorkout, { allowCollapse: false })
                     ) : (
                       <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-8 text-center text-sm text-[var(--text-muted)]">
                         Select a day above to view full workout instructions and pace splits.
@@ -1455,10 +1446,10 @@ export function ScheduleView({
                 className={
                   desktopWeekLayout === 'list'
                     ? 'space-y-3 lg:grid lg:grid-cols-2 lg:gap-4 lg:space-y-0'
-                    : 'space-y-3'
+                    : 'space-y-2.5'
                 }
               >
-                {weekWorkouts.map((w) => renderWorkoutDetailCard(w))}
+                {weekWorkouts.map((w) => renderWorkoutDetailCard(w, { allowCollapse: true }))}
               </div>
             )}
           </div>

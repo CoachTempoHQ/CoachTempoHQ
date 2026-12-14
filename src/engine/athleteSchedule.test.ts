@@ -4,8 +4,12 @@ import { DEFAULT_TRAINING_BANDS } from '../lib/teamSettings';
 import type { Athlete, Season, Workout, WorkoutLog } from '../types/domain';
 import {
   buildAthleteMonthSummary,
+  buildUnifiedScheduleFlow,
   computeWeekSummaryStats,
+  formatCompactPaceLabel,
+  isCategoryRedundantWithTitle,
   pickInitialSelectedDate,
+  shouldAutoCollapseWorkoutCard,
 } from './athleteSchedule';
 import { buildMonthlyPlanModel } from './monthlyPlan';
 
@@ -238,5 +242,117 @@ describe('athleteSchedule helpers', () => {
       minutes: 164,
       completedCount: 3,
     });
+  });
+
+  it('auto-collapses completed workouts (including today), past dates, and non-today off days', () => {
+    const completedLog = makeLog({ completionStatus: 'Completed' });
+    const missedLog = makeLog({ completionStatus: 'Missed' });
+
+    expect(
+      shouldAutoCollapseWorkoutCard({
+        workoutDate: '2026-12-14',
+        todayIso: '2026-12-14',
+        existingLog: completedLog,
+        isOff: false,
+      })
+    ).toBe(true);
+    expect(
+      shouldAutoCollapseWorkoutCard({
+        workoutDate: '2026-12-14',
+        todayIso: '2026-12-14',
+        existingLog: null,
+        isOff: false,
+      })
+    ).toBe(false);
+    expect(
+      shouldAutoCollapseWorkoutCard({
+        workoutDate: '2026-12-13',
+        todayIso: '2026-12-14',
+        existingLog: null,
+        isOff: false,
+      })
+    ).toBe(true);
+    expect(
+      shouldAutoCollapseWorkoutCard({
+        workoutDate: '2026-12-15',
+        todayIso: '2026-12-14',
+        existingLog: missedLog,
+        isOff: false,
+      })
+    ).toBe(false);
+    expect(
+      shouldAutoCollapseWorkoutCard({
+        workoutDate: '2026-12-16',
+        todayIso: '2026-12-14',
+        existingLog: null,
+        isOff: true,
+      })
+    ).toBe(true);
+    expect(
+      shouldAutoCollapseWorkoutCard({
+        workoutDate: '2026-12-14',
+        todayIso: '2026-12-14',
+        existingLog: null,
+        isOff: true,
+      })
+    ).toBe(false);
+  });
+
+  it('detects redundant categories and condenses repetitive Easy/Long pace labels', () => {
+    expect(isCategoryRedundantWithTitle('Long Run', '45 min Long Run')).toBe(true);
+    expect(isCategoryRedundantWithTitle('Easy / Base Run', '29 min Easy Run')).toBe(true);
+    expect(isCategoryRedundantWithTitle('Recovery / XT', '30 min Cross-Training')).toBe(true);
+    expect(isCategoryRedundantWithTitle('Intervals', '5 x 1000m @ 5K')).toBe(false);
+
+    expect(formatCompactPaceLabel('Easy / Long Pace (VDOT 46)', 'Long Run', 46)).toBe(
+      'Target Pace (VDOT 46)'
+    );
+    expect(formatCompactPaceLabel('Easy / Long Pace (VDOT 46)', 'Easy / Base Run', 46)).toBe(
+      'Target Pace (VDOT 46)'
+    );
+    expect(formatCompactPaceLabel('Tempo Pace (VDOT 46)', 'Tempo', 46)).toBe(
+      'Tempo Pace (VDOT 46)'
+    );
+  });
+
+  it('merges Strides prescription with Strides checklist routine and splits pre vs post items', () => {
+    const merged = buildUnifiedScheduleFlow({
+      flowBlocks: [
+        { kind: 'routine', routineName: 'Dynamic Warmup' },
+        { kind: 'workout' },
+        { kind: 'strides' },
+        { kind: 'routine', routineName: 'Strides' },
+        { kind: 'routine', routineName: 'Alpha Easy' },
+      ],
+      routines: ['Dynamic Warmup', 'Strides', 'Alpha Easy'],
+      strides: '4 x 20 seconds at 5k effort',
+      showChronologicalFlow: true,
+      allRoutines: [],
+    });
+
+    expect(merged.preItems).toEqual([
+      {
+        key: 'flow-0-Dynamic Warmup',
+        slot: 'pre',
+        label: 'Dynamic Warmup',
+        routineName: 'Dynamic Warmup',
+      },
+    ]);
+    expect(merged.postItems).toEqual([
+      {
+        key: 'flow-3-Strides',
+        slot: 'post',
+        label: 'Strides',
+        detail: '4 x 20 seconds at 5k effort',
+        stridesOverride: '4 x 20 seconds at 5k effort',
+        routineName: 'Strides',
+      },
+      {
+        key: 'flow-4-Alpha Easy',
+        slot: 'post',
+        label: 'Alpha Easy',
+        routineName: 'Alpha Easy',
+      },
+    ]);
   });
 });
