@@ -384,7 +384,8 @@ export default function App() {
   const [calendarModalState, setCalendarModalState] = useState<{
     open: boolean;
     initialOnly: 'all' | 'events';
-  }>({ open: false, initialOnly: 'all' });
+    initialChoice?: string | null;
+  }>({ open: false, initialOnly: 'all', initialChoice: null });
   const [coachNavIntent, setCoachNavIntent] = useState<{
     subtab: CoachSubtab;
     weekNum?: number | null;
@@ -4308,8 +4309,8 @@ export default function App() {
               onSaveRsvpsBatch={handleSaveEventRsvpsBatch}
               onOpenNewEvent={() => setEventModalState({ open: true, event: null })}
               onEditEvent={(evt) => setEventModalState({ open: true, event: evt })}
-              onOpenCalendarSubscribe={(initialOnly = 'all') =>
-                setCalendarModalState({ open: true, initialOnly })
+              onOpenCalendarSubscribe={(initialOnly = 'all', initialChoice?: string) =>
+                setCalendarModalState({ open: true, initialOnly, initialChoice: initialChoice ?? null })
               }
               onUpdateAthlete={handleUpdateAthlete}
               onAddAthlete={handleAddAthlete}
@@ -4388,7 +4389,7 @@ export default function App() {
               onSaveSeason={handleSaveSeason}
               onOpenWhatsNew={() => setShowWhatsNew(true)}
               onOpenCalendarSubscribe={(initialOnly = 'all') =>
-                setCalendarModalState({ open: true, initialOnly })
+                setCalendarModalState({ open: true, initialOnly, initialChoice: null })
               }
               onSignOut={isCloudSession ? () => void handleSignOut() : undefined}
               isSignedIn={Boolean(isCloudSession && session?.user)}
@@ -4667,6 +4668,7 @@ export default function App() {
             isParent={isParent}
             isCloudSession={isCloudSession}
             initialOnly={calendarModalState.initialOnly}
+            initialChoice={calendarModalState.initialChoice}
             onNotify={showToast}
             onClose={() => setCalendarModalState((prev) => ({ ...prev, open: false }))}
           />

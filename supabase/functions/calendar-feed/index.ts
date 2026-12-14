@@ -203,6 +203,21 @@ function getBandDiscipline(band: TrainingBandRow | undefined): string {
   return band?.discipline || "distance";
 }
 
+function getDisciplineLabel(disciplineId: string): string {
+  switch (disciplineId) {
+    case "distance":
+      return "Distance";
+    case "mid_distance":
+      return "Mid-Distance";
+    case "sprints":
+      return "Sprints";
+    case "hurdles":
+      return "Hurdles";
+    default:
+      return disciplineId;
+  }
+}
+
 function doesBandAutoCascade(band: TrainingBandRow | undefined): boolean {
   if (!band) return true;
   if (typeof band.autoCascade === "boolean") return band.autoCascade;
@@ -437,11 +452,21 @@ Deno.serve(async (req: Request) => {
         : tokenRow.training_group || bands[0]?.id || "Blue";
 
     const targetBandName = bands.find((b) => b.id === targetGroup)?.name || targetGroup;
+    const coachDisciplineFilter =
+      tokenRow.scope === "coach" &&
+      !isAdultMode &&
+      typeof tokenRow.training_group === "string" &&
+      tokenRow.training_group.startsWith("discipline:")
+        ? tokenRow.training_group.slice("discipline:".length)
+        : null;
+
     const scopeLabel =
       only === "events"
         ? "Meets & Events"
         : tokenRow.scope === "coach"
-          ? "Coach Master Schedule"
+          ? coachDisciplineFilter
+            ? `All ${getDisciplineLabel(coachDisciplineFilter)} Groups`
+            : "Coach Master Schedule"
           : tokenRow.scope === "athlete" && athleteRow?.display_name
             ? `${athleteRow.display_name} (${targetBandName})`
             : `${targetBandName} Group`;
@@ -491,7 +516,9 @@ Deno.serve(async (req: Request) => {
 
     const scopeUidKey =
       tokenRow.scope === "coach"
-        ? "coach"
+        ? coachDisciplineFilter
+          ? `coach-${coachDisciplineFilter}`
+          : "coach"
         : tokenRow.scope === "athlete"
           ? `ath-${tokenRow.athlete_id ?? targetGroup}`
           : `grp-${targetGroup}`;
@@ -500,21 +527,47 @@ Deno.serve(async (req: Request) => {
       if (!w.workout_date) continue;
 
       if (tokenRow.scope === "coach" && !isAdultMode) {
-        const cat = w.workout_category || "Easy / Base Run";
-        if (cat.toLowerCase() === "off") continue;
-        const win = parseTimeWindow(w.practice_time, Boolean(w.is_oyo));
-        const rxLines = (bands.length > 0 ? bands : [{ id: "Blue", name: "Blue" }]).map((b) => {
-          const res = resolveWorkoutForGroup(w, b.id, bands);
+        const allSummaryBands = bands.length > 0 ? bands : [{ id: "Blue", name: "Blue" }];
+        const filteredSummaryBands = coachDisciplineFilter
+          ? allSummaryBands.filter((b) => getBandDiscipline(b) === coachDisciplineFilter)
+          : allSummaryBands;
+        const summaryBands = filteredSummaryBands.length > 0 ? filteredSummaryBands : allSummaryBands;
+
+        const discOverride = coachDisciplineFilter ? w.discipline_details?.[coachDisciplineFilter] : undefined;
+        const dayCat = discOverride?.workoutCategory || w.workout_category || "Easy / Base Run";
+        const dayPracticeTime = discOverride?.practiceTime ?? w.practice_time;
+        const dayLocation = discOverride?.location ?? w.location ?? "Track";
+        const dayIsOyo = discOverride?.isOyo ?? Boolean(w.is_oyo);
+        const dayPaceZone = discOverride?.primaryPaceZone ?? w.primary_pace_zone ?? "";
+        const dayStrides = discOverride?.stridesRx ?? w.strides_rx ?? "";
+        const dayRoutines = discOverride?.routines ?? w.routines ?? [];
+        const dayNotes = discOverride?.coachNotes ?? w.coach_notes ?? "";
+
+        const resolvedPerBand = summaryBands.map((b) => ({
+          band: b,
+          res: resolveWorkoutForGroup(w, b.id, bands),
+        }));
+        if (resolvedPerBand.every((entry) => entry.res.category.toLowerCase() === "off")) continue;
+
+        const win = parseTimeWindow(dayPracticeTime, Boolean(dayIsOyo));
+        const rxLines = resolvedPerBand.map(({ band: b, res }) => {
+          const bandLabel = b.name || b.id;
+          if (res.category.toLowerCase() === "off") {
+            return `${bandLabel}: Off`;
+          }
           const rxText = res.details && res.details !== res.title ? `${res.title} (${res.details})` : res.title;
-          return `${b.name || b.id}: ${rxText}`;
+          if (res.category !== dayCat) {
+            return `${bandLabel}: [${res.category}] ${rxText}`;
+          }
+          return `${bandLabel}: ${rxText}`;
         });
         const desc = [
-          `Workout Category: ${cat}`,
+          `Workout Category: ${dayCat}`,
           ...rxLines,
-          w.primary_pace_zone ? `Primary Pace Zone: ${w.primary_pace_zone}` : "",
-          w.strides_rx ? `Strides: ${w.strides_rx}` : "",
-          w.routines?.length ? `Routines: ${w.routines.join(", ")}` : "",
-          w.coach_notes ? `Notes: ${w.coach_notes}` : "",
+          dayPaceZone ? `Primary Pace Zone: ${dayPaceZone}` : "",
+          dayStrides ? `Strides: ${dayStrides}` : "",
+          dayRoutines.length ? `Routines: ${dayRoutines.join(", ")}` : "",
+          dayNotes ? `Notes: ${dayNotes}` : "",
         ]
           .filter(Boolean)
           .join("\n");
@@ -529,8 +582,14 @@ Deno.serve(async (req: Request) => {
           lines.push(`DTSTART;TZID=${TZID}:${formatIcsDateTime(w.workout_date, win.startH, win.startM)}`);
           lines.push(`DTEND;TZID=${TZID}:${formatIcsDateTime(w.workout_date, win.endH, win.endM)}`);
         }
-        lines.push(`SUMMARY:${escapeIcsText(`${teamName}: ${cat}`)}`);
-        lines.push(`LOCATION:${escapeIcsText(win.allDay ? "On Your Own" : w.location || "Track")}`);
+        lines.push(
+          `SUMMARY:${escapeIcsText(
+            coachDisciplineFilter
+              ? `${teamName} ${getDisciplineLabel(coachDisciplineFilter)}: ${dayCat}`
+              : `${teamName}: ${dayCat}`
+          )}`
+        );
+        lines.push(`LOCATION:${escapeIcsText(win.allDay ? "On Your Own" : dayLocation || "Track")}`);
         lines.push(`DESCRIPTION:${escapeIcsText(desc)}`);
         lines.push("STATUS:CONFIRMED");
         lines.push("END:VEVENT");

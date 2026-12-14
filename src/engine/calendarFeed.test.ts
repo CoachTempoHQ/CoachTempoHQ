@@ -212,4 +212,50 @@ describe('generateScheduleIcs', () => {
     expect(unfoldedCoachIcs).toContain('Blue: 45 min Easy Run');
     expect(unfoldedCoachIcs).toContain('Red: 42 min Easy Run');
   });
+
+  it('supports discipline-scoped coach summary feeds without mixing in sprints', () => {
+    const multiBands: TrainingBand[] = [
+      ...BANDS,
+      { id: 'ShortSprints', name: 'Short Sprints', color: '#7C3AED', discipline: 'sprints', autoCascade: false },
+    ];
+    const multiWorkouts: Workout[] = [
+      {
+        ...WORKOUTS[0],
+        groupPrescriptions: {
+          Blue: { title: '45 min Easy Run', details: '' },
+          ShortSprints: { title: '3 x 30m Blocks', details: '', workoutCategory: 'Block Starts / Accel' },
+        },
+        disciplineDetails: {
+          distance: {
+            practiceTime: '3:30 – 5:00p',
+            location: 'North Trail',
+            workoutCategory: 'Easy / Base Run',
+          },
+          sprints: {
+            practiceTime: '4:00 – 5:30p',
+            location: 'Infield Turf',
+            workoutCategory: 'Block Starts / Accel',
+          },
+        },
+      },
+    ];
+
+    const distIcs = generateScheduleIcs({
+      teamName: 'Irish Track',
+      scope: 'coach',
+      groupId: 'discipline:distance',
+      workouts: multiWorkouts,
+      events: EVENTS,
+      trainingBands: multiBands,
+    });
+    const unfolded = distIcs.replace(/\r\n /g, '');
+    expect(unfolded).toContain('X-WR-CALNAME:Irish Track — All Distance Groups');
+    expect(unfolded).toContain('UID:tempohq-w-W-1-coach-distance@tempohq.app');
+    expect(unfolded).toContain('SUMMARY:Irish Track Distance: Easy / Base Run');
+    expect(unfolded).toContain('LOCATION:North Trail');
+    expect(unfolded).toContain('Blue: 45 min Easy Run');
+    expect(unfolded).toContain('Red: 42 min Easy Run');
+    expect(unfolded).not.toContain('Short Sprints');
+    expect(unfolded).not.toContain('3 x 30m Blocks');
+  });
 });

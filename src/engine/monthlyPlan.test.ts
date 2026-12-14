@@ -269,4 +269,53 @@ describe('Monthly plan calendar engine', () => {
     expect(classifyCategoryTone(null, true)).toBe('meet');
     expect(classifyCategoryTone(null, false)).toBe('empty');
   });
+
+  it('builds discipline summary across all distance color bands while excluding sprints', () => {
+    const distanceAndSprintBands: TrainingBand[] = [
+      { id: 'Blue', name: 'Blue', color: '#2563EB', discipline: 'distance', autoCascade: true },
+      { id: 'Red', name: 'Red', color: '#DC2626', discipline: 'distance', autoCascade: true, easyCutdownMin: 3, longCutdownMin: 5 },
+      { id: 'Orange', name: 'Orange', color: '#EA580C', discipline: 'distance', autoCascade: true, easyCutdownMin: 12, longCutdownMin: 20 },
+      { id: 'ShortSprints', name: 'Short Sprints', color: '#7C3AED', discipline: 'sprints', autoCascade: false },
+    ];
+    const overrideWorkouts: Workout[] = [
+      {
+        ...SAMPLE_WORKOUTS[0],
+        groupPrescriptions: {
+          ...SAMPLE_WORKOUTS[0].groupPrescriptions,
+          Orange: {
+            title: '30 min Cross-Training',
+            details: 'Pool or bike',
+            workoutCategory: 'Recovery / XT',
+          },
+        },
+      },
+    ];
+
+    const model = buildMonthlyPlanModel({
+      year: 2027,
+      monthIndex0: 3,
+      season: SEASON,
+      workouts: overrideWorkouts,
+      events: EVENTS,
+      todayIso: '2027-04-05',
+      vdotTable: VDOT_TABLE,
+      athletes: ATHLETES,
+      results: RESULTS,
+      trainingBands: distanceAndSprintBands,
+      selectedDisciplineSummary: 'distance',
+    });
+
+    expect(model.summaryDiscipline).toBe('distance');
+    expect(model.summaryBands?.map((b) => b.id)).toEqual(['Blue', 'Red', 'Orange']);
+    const mon = model.weeks[1].days[0];
+    expect(mon.bandSummaries).toHaveLength(3);
+    expect(mon.bandSummaries?.[0]).toMatchObject({ bandId: 'Blue', title: '40 min Easy Run', isOverride: false });
+    expect(mon.bandSummaries?.[1]).toMatchObject({ bandId: 'Red', title: '37 min Easy Run', isOverride: false });
+    expect(mon.bandSummaries?.[2]).toMatchObject({
+      bandId: 'Orange',
+      category: 'Recovery / XT',
+      title: '30 min Cross-Training',
+      isOverride: true,
+    });
+  });
 });

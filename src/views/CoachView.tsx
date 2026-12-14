@@ -117,7 +117,7 @@ interface CoachViewProps {
   onSaveRsvpsBatch?: (rsvps: EventRsvp[], message?: string) => void;
   onOpenNewEvent?: () => void;
   onEditEvent?: (evt: TeamEvent) => void;
-  onOpenCalendarSubscribe?: (initialOnly?: 'all' | 'events') => void;
+  onOpenCalendarSubscribe?: (initialOnly?: 'all' | 'events', initialChoice?: string) => void;
   onUpdateAthlete: (athlete: Athlete) => void;
   onAddAthlete?: (athlete: Athlete) => void;
   onImportAthletes?: (payload: { created: Athlete[]; updated: Athlete[] }) => void;

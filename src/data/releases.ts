@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.37.0',
+    date: '2026-12-13',
+    title: 'Discipline Summary Calendar View & Feeds',
+    highlights: [
+      'Added an All Distance Groups (and per-discipline summary) view in Coach Plan → Monthly Calendar showing every color group’s daily workout in one color-coded monthly grid without mixing in Sprints or other disciplines, plus a full multi-group day breakdown panel.',
+      'Added All Distance Groups (and per-discipline summary) live subscription feeds in Apple Calendar & Google Calendar Sync (`webcal://`, Google Calendar, and `.ics` downloads) so Distance coaches can subscribe to Blue/Red/Gold/Green/Orange together without Sprints.',
+      'Clicking Subscribe from the Monthly Calendar automatically pre-selects your current Discipline Summary or group view in the Calendar Sync dialog.',
+    ],
+  },
+  {
     version: '1.36.1',
     date: '2026-12-13',
     title: 'Coach Studio & Integrations Calendar Sync',
