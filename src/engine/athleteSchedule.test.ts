@@ -340,7 +340,7 @@ describe('athleteSchedule helpers', () => {
     ]);
     expect(merged.postItems).toEqual([
       {
-        key: 'flow-3-Strides',
+        key: 'flow-2-Strides',
         slot: 'post',
         label: 'Strides',
         detail: '4 x 20 seconds at 5k effort',
@@ -349,6 +349,32 @@ describe('athleteSchedule helpers', () => {
       },
       {
         key: 'flow-4-Alpha Easy',
+        slot: 'post',
+        label: 'Alpha Easy',
+        routineName: 'Alpha Easy',
+      },
+    ]);
+  });
+
+  it('hydrates non-chronological legacy Strides routine without duplicating Strides', () => {
+    const unified = buildUnifiedScheduleFlow({
+      flowBlocks: [],
+      routines: ['Strides', 'Alpha Easy'],
+      strides: '',
+      showChronologicalFlow: false,
+      allRoutines: [],
+    });
+
+    expect(unified.preItems).toEqual([]);
+    expect(unified.postItems).toEqual([
+      {
+        key: 'strides-rx',
+        slot: 'post',
+        label: 'Strides',
+        routineName: 'Strides',
+      },
+      {
+        key: 'routine-post-Alpha Easy',
         slot: 'post',
         label: 'Alpha Easy',
         routineName: 'Alpha Easy',

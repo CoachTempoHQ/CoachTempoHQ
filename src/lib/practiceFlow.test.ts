@@ -375,4 +375,62 @@ describe('practiceFlow & routines engine', () => {
     });
     expect(resetPool.find((r) => r.id === 'routine-alpha-easy')?.name).toBe('Alpha Easy');
   });
+
+  it('deduplicates Strides across routines and practiceFlow while preserving custom placement', () => {
+    const all = getEffectiveRoutines(DEFAULT_ROUTINES, {
+      enabledDisciplines: ['distance'],
+    });
+
+    // When both hasStrides and legacy 'Strides' routine are present, only one { kind: 'strides' } block is emitted
+    const deduped = resolvePracticeFlow({
+      routines: ['Dynamic Warmup', 'Strides', 'Alpha Easy'],
+      practiceFlow: [
+        { kind: 'routine', routineName: 'Dynamic Warmup' },
+        { kind: 'workout' },
+        { kind: 'strides' },
+        { kind: 'routine', routineName: 'Strides' },
+        { kind: 'routine', routineName: 'Alpha Easy' },
+      ],
+      hasWorkout: true,
+      hasStrides: true,
+      allRoutines: all,
+    });
+    expect(deduped).toEqual([
+      { kind: 'routine', routineName: 'Dynamic Warmup' },
+      { kind: 'workout' },
+      { kind: 'strides' },
+      { kind: 'routine', routineName: 'Alpha Easy' },
+    ]);
+
+    // Legacy 'Strides'-only routine (empty stridesRx / hasStrides=false) still hydrates into { kind: 'strides' }
+    const hydrated = resolvePracticeFlow({
+      routines: ['Strides', 'CORE'],
+      hasWorkout: true,
+      hasStrides: false,
+      allRoutines: all,
+    });
+    expect(hydrated).toEqual([
+      { kind: 'workout' },
+      { kind: 'strides' },
+      { kind: 'routine', routineName: 'CORE' },
+    ]);
+
+    // Legacy pre-workout { kind: 'routine', routineName: 'Strides' } preserves its custom slot
+    const customPre = resolvePracticeFlow({
+      routines: ['Strides', 'Alpha Easy'],
+      practiceFlow: [
+        { kind: 'routine', routineName: 'Strides' },
+        { kind: 'workout' },
+        { kind: 'routine', routineName: 'Alpha Easy' },
+      ],
+      hasWorkout: true,
+      hasStrides: false,
+      allRoutines: all,
+    });
+    expect(customPre).toEqual([
+      { kind: 'strides' },
+      { kind: 'workout' },
+      { kind: 'routine', routineName: 'Alpha Easy' },
+    ]);
+  });
 });

@@ -11,6 +11,7 @@ import {
   ROUTINE_CATEGORIES,
   getBuiltInRoutineMap,
   getEffectiveRoutines,
+  isStridesRoutine,
 } from '../../lib/practiceFlow';
 
 interface RoutinesManagerSectionProps {
@@ -272,6 +273,11 @@ export function RoutinesManagerSection({
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-xs font-bold truncate">{r.name}</span>
+                    {isStridesRoutine(r) && (
+                      <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-[var(--gold-soft)] text-[var(--brand-accent)]">
+                        Linked to Day Strides
+                      </span>
+                    )}
                     {isOverriddenBuiltIn && (
                       <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-[var(--gold-soft)] text-[var(--brand-accent)]">
                         Edited
@@ -292,6 +298,11 @@ export function RoutinesManagerSection({
                       ? ` • ${r.disciplines.map((d) => getDisciplineMeta(d).shortLabel).join(', ')}`
                       : ''}
                   </p>
+                  {isStridesRoutine(r) && (
+                    <p className="text-[10px] text-[var(--text-muted)] mt-0.5">
+                      Scheduled per day in Day Settings → Strides. Customize your team&apos;s strides cues &amp; progression here.
+                    </p>
+                  )}
                 </div>
               </label>
 

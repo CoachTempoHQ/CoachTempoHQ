@@ -30,6 +30,7 @@ import {
   getMeetEventDefaultsForTeamLevel,
 } from './meets';
 import { getEffectiveTeamLevel } from '../lib/teamSettings';
+import { isStridesRoutineName, stripStridesRoutineName } from '../lib/practiceFlow';
 
 export const TRAINING_GROUPS: TrainingGroup[] = ['Blue', 'Red', 'Gold', 'Green', 'Orange'];
 export const POSTSEASON_GROUPS: PostseasonGroup[] = ['Varsity', 'JV'];
@@ -596,13 +597,17 @@ export function resolveEffectiveGroupDay(params: {
     (isOverridden ? defaultPaceZoneForCategory(effectiveCategory) : dayZone);
   const isOff = effectiveCategory === 'Off';
   const isNonRunningXt = isNonRunningCrossTraining(params.rx, effectiveCategory);
+  const rawRoutines = params.dayRoutines ?? params.workout.routines ?? [];
+  const rawStridesRx = (params.dayStridesRx ?? params.workout.stridesRx ?? '').trim();
+  const hasLegacyStridesRoutine = rawRoutines.some(isStridesRoutineName);
+  const fallbackStridesRx =
+    !rawStridesRx && hasLegacyStridesRoutine
+      ? getAutoStridesForWeek(params.workout.weekNum, 'Easy / Base Run') ||
+        '4 x 20 seconds at 5k effort'
+      : '';
   const effectiveStridesRx =
-    isOff || isNonRunningXt
-      ? ''
-      : (params.dayStridesRx ?? params.workout.stridesRx ?? '').trim();
-  const effectiveRoutines = isOff
-    ? []
-    : [...(params.dayRoutines ?? params.workout.routines ?? [])];
+    isOff || isNonRunningXt ? '' : rawStridesRx || fallbackStridesRx;
+  const effectiveRoutines = isOff ? [] : stripStridesRoutineName(rawRoutines);
 
   return {
     effectiveCategory,

@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.39.1',
+    date: '2026-12-14',
+    title: 'Unified Strides Authoring, Practice Flow & Timer Guide',
+    highlights: [
+      'Unified Strides into a single control in Coach Day Settings & Practice Flow—removing the duplicate Strides toggle from Routines & Warmups while keeping your team’s customizable Strides cues and progression linked in Settings.',
+      'Deduplicated Strides across Practice Flow, Monthly Calendars, Workout Log pre-checks, and Apple/Google Calendar `.ics` feeds, while automatically migrating older workouts cleanly.',
+      'Upgraded the Strides guide drawer with an interactive countdown timer for today’s stride duration and clickable Strides rows inside the Athlete Month Calendar.',
+    ],
+  },
+  {
     version: '1.39.0',
     date: '2026-12-14',
     title: 'Streamlined Mobile Athlete Schedule & Auto-Collapse',

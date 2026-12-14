@@ -317,6 +317,32 @@ describe('Schedule engine', () => {
     expect(effTempo.isOverridden).toBe(true);
     expect(effTempo.effectivePaceZone).toBe('Tempo_Low');
     expect(effTempo.effectiveStridesRx).toBe('4 x 20 seconds at 5k effort');
+
+    // Legacy workouts that stored 'Strides' in routines hydrate into effectiveStridesRx and strip 'Strides' from effectiveRoutines
+    const legacyStridesWorkout: Workout = {
+      ...SAMPLE_WORKOUT,
+      weekNum: 2,
+      workoutCategory: 'Easy / Base Run',
+      stridesRx: '',
+      routines: ['Strides', 'Alpha Easy'],
+    };
+    const effLegacy = resolveEffectiveGroupDay({
+      workout: legacyStridesWorkout,
+      rx: { title: '35 min Easy', details: '' },
+    });
+    expect(effLegacy.effectiveStridesRx).toBe('4 x 20 seconds at 5k effort');
+    expect(effLegacy.effectiveRoutines).toEqual(['Alpha Easy']);
+
+    const effLegacyXt = resolveEffectiveGroupDay({ workout: legacyStridesWorkout, rx: xtRx });
+    expect(effLegacyXt.effectiveStridesRx).toBe('');
+    expect(effLegacyXt.effectiveRoutines).toEqual(['Alpha Easy']);
+
+    const effLegacyOff = resolveEffectiveGroupDay({
+      workout: legacyStridesWorkout,
+      rx: { title: 'Off / Rest', details: '', workoutCategory: 'Off' },
+    });
+    expect(effLegacyOff.effectiveStridesRx).toBe('');
+    expect(effLegacyOff.effectiveRoutines).toEqual([]);
   });
 
   it('builds sport-driven team settings defaults for XC and Track across team levels', () => {

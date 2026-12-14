@@ -320,4 +320,28 @@ describe('generateScheduleIcs', () => {
     expect(unfolded).not.toContain('Short Sprints');
     expect(unfolded).not.toContain('3 x 30m Blocks');
   });
+
+  it('does not duplicate Strides across Strides and Routines lines in ICS descriptions', () => {
+    const dupStridesWorkouts: Workout[] = [
+      {
+        ...WORKOUTS[0],
+        stridesRx: '4 x 20s',
+        routines: ['Strides', 'Alpha Easy'],
+      },
+    ];
+
+    const ics = generateScheduleIcs({
+      teamName: 'Cathedral High School',
+      teamShortName: 'CHS',
+      scope: 'group',
+      groupId: 'Blue',
+      workouts: dupStridesWorkouts,
+      events: [],
+      trainingBands: BANDS,
+    });
+    const unfolded = ics.replace(/\r\n /g, '');
+    expect(unfolded).toContain('Strides: 4 x 20s');
+    expect(unfolded).toContain('Routines: Alpha Easy');
+    expect(unfolded).not.toContain('Routines: Strides');
+  });
 });

@@ -579,12 +579,21 @@ export function AthleteMonthCalendar({
                 )}
 
                 {selectedCell.hasStrides && (
-                  <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
-                    <Zap className="w-3.5 h-3.5 text-[var(--brand-accent)] shrink-0" />
-                    <span>
-                      <strong>Strides:</strong> {selectedCell.stridesRx}
+                  <button
+                    type="button"
+                    onClick={() => onOpenRoutine('Strides', selectedCell.stridesRx)}
+                    className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--brand-accent)] text-xs text-[var(--text-secondary)] transition text-left"
+                  >
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <Zap className="w-3.5 h-3.5 text-[var(--brand-accent)] shrink-0" />
+                      <span className="truncate">
+                        <strong className="text-[var(--text-primary)]">Strides:</strong> {selectedCell.stridesRx}
+                      </span>
                     </span>
-                  </div>
+                    <span className="text-[11px] font-semibold text-[var(--brand-accent)] shrink-0">
+                      Guide
+                    </span>
+                  </button>
                 )}
 
                 {selectedCell.routines.length > 0 && (

@@ -2,11 +2,21 @@ import { useEffect, useState } from 'react';
 import { CheckCircle2, Circle, Pause, Play, RotateCcw, Timer, X } from 'lucide-react';
 import type { Routine, RoutineExercise } from '../types/domain';
 import { playTimerBeep } from '../lib/audio';
+import { isStridesRoutine } from '../lib/practiceFlow';
 
 interface RoutineDrawerProps {
   routine: Routine | null;
   stridesOverride?: string;
   onClose: () => void;
+}
+
+function parseStrideOverrideSeconds(stridesOverride?: string): number | null {
+  if (!stridesOverride) return null;
+  const repMatch = stridesOverride.match(/\d+\s*x\s*(\d+)\s*(?:s|sec|seconds)\b/i);
+  const singleMatch = repMatch ?? stridesOverride.match(/(\d+)\s*(?:s|sec|seconds)\b/i);
+  if (!singleMatch) return null;
+  const val = Number(singleMatch[1]);
+  return Number.isFinite(val) && val >= 5 && val <= 300 ? val : null;
 }
 
 function parseTimedSeconds(ex: RoutineExercise): number | null {
@@ -60,6 +70,11 @@ export function RoutineDrawer({ routine, stridesOverride, onClose }: RoutineDraw
   };
 
   const completedCount = routine.exercises.filter((ex) => checkedIds[ex.id]).length;
+  const todayStridesSec = parseStrideOverrideSeconds(stridesOverride);
+  const isTodayStridesTimer = activeTimer?.exerciseId === 'strides-today';
+  const todayStridesRemaining = isTodayStridesTimer
+    ? activeTimer.remainingSec
+    : todayStridesSec ?? 0;
 
   return (
     <div
@@ -95,12 +110,58 @@ export function RoutineDrawer({ routine, stridesOverride, onClose }: RoutineDraw
         </div>
 
         {stridesOverride && (
-          <div className="mx-5 mt-3 p-3 rounded-xl bg-[var(--gold-soft)] border border-[var(--brand-accent)]/40 text-xs font-medium">
-            This week&apos;s prescription: <strong>{stridesOverride}</strong>
+          <div className="mx-5 mt-3 p-3 rounded-xl bg-[var(--gold-soft)] border border-[var(--brand-accent)]/40 flex items-center justify-between gap-2 text-xs font-medium">
+            <div>
+              Today&apos;s Strides: <strong>{stridesOverride}</strong>
+            </div>
+            {todayStridesSec != null && (
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleTimerToggle('strides-today', todayStridesSec)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold tabular-nums border ${
+                    isTodayStridesTimer && activeTimer.running
+                      ? 'bg-[var(--brand-accent)] text-[var(--brand-on-accent)] border-[var(--brand-accent)]'
+                      : 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-primary)]'
+                  }`}
+                >
+                  {isTodayStridesTimer && activeTimer.running ? (
+                    <Pause className="w-3 h-3" />
+                  ) : isTodayStridesTimer ? (
+                    <Play className="w-3 h-3" />
+                  ) : (
+                    <Timer className="w-3 h-3 text-[var(--brand-accent)]" />
+                  )}
+                  {todayStridesRemaining}s
+                </button>
+                {isTodayStridesTimer && (
+                  <button
+                    type="button"
+                    aria-label="Reset stride timer"
+                    onClick={() =>
+                      setActiveTimer({
+                        exerciseId: 'strides-today',
+                        totalSec: todayStridesSec,
+                        remainingSec: todayStridesSec,
+                        running: false,
+                      })
+                    }
+                    className="p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)]"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
 
         <div className="flex-1 overflow-y-auto p-4 space-y-2">
+          {isStridesRoutine(routine) && (
+            <p className="px-1 text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+              Season Progression &amp; Cues
+            </p>
+          )}
           {routine.exercises.map((ex) => {
             const done = Boolean(checkedIds[ex.id]);
             const timedSec = parseTimedSeconds(ex);

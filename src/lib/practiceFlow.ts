@@ -29,6 +29,18 @@ function normalizeNameKey(name: string): string {
   return name.trim().toLowerCase();
 }
 
+export function isStridesRoutineName(name: string | undefined | null): boolean {
+  return normalizeNameKey(name ?? '') === 'strides';
+}
+
+export function isStridesRoutine(routine: Pick<Routine, 'id' | 'name'>): boolean {
+  return routine.id === 'routine-strides' || isStridesRoutineName(routine.name);
+}
+
+export function stripStridesRoutineName(routines: string[]): string[] {
+  return routines.filter((r) => !isStridesRoutineName(r));
+}
+
 function enrichBuiltInMetadata(routine: Routine): Routine {
   const match =
     ALL_BUILT_IN_ROUTINES.find((b) => b.id === routine.id) ??
@@ -173,12 +185,13 @@ export function buildDefaultPracticeFlow(params: {
   allRoutines: Routine[];
 }): PracticeFlowBlock[] {
   const { routines, hasWorkout, hasStrides, allRoutines } = params;
+  const effectiveHasStrides = hasStrides || routines.some(isStridesRoutineName);
   const beforeBlocks: PracticeFlowBlock[] = [];
   const afterBlocks: PracticeFlowBlock[] = [];
 
   for (const rName of routines) {
     const clean = rName.trim();
-    if (!clean) continue;
+    if (!clean || isStridesRoutineName(clean)) continue;
     const slot = getRoutineDefaultSlot(clean, allRoutines);
     const block: PracticeFlowBlock = { kind: 'routine', routineName: clean };
     if (slot === 'before') {
@@ -191,7 +204,7 @@ export function buildDefaultPracticeFlow(params: {
   return [
     ...beforeBlocks,
     ...(hasWorkout ? [{ kind: 'workout' } as const] : []),
-    ...(hasStrides ? [{ kind: 'strides' } as const] : []),
+    ...(effectiveHasStrides ? [{ kind: 'strides' } as const] : []),
     ...afterBlocks,
   ];
 }
@@ -209,14 +222,22 @@ export function resolvePracticeFlow(params: {
   allRoutines: Routine[];
 }): PracticeFlowBlock[] {
   const { routines, practiceFlow, hasWorkout, hasStrides, allRoutines } = params;
+  const effectiveHasStrides = hasStrides || routines.some(isStridesRoutineName);
   if (!practiceFlow || practiceFlow.length === 0) {
-    return buildDefaultPracticeFlow({ routines, hasWorkout, hasStrides, allRoutines });
+    return buildDefaultPracticeFlow({
+      routines,
+      hasWorkout,
+      hasStrides: effectiveHasStrides,
+      allRoutines,
+    });
   }
 
   const canonicalByKey = new Map<string, string>();
   for (const rName of routines) {
     const clean = rName.trim();
-    if (clean) canonicalByKey.set(normalizeNameKey(clean), clean);
+    if (clean && !isStridesRoutineName(clean)) {
+      canonicalByKey.set(normalizeNameKey(clean), clean);
+    }
   }
 
   const out: PracticeFlowBlock[] = [];
@@ -232,8 +253,8 @@ export function resolvePracticeFlow(params: {
       }
       continue;
     }
-    if (item.kind === 'strides') {
-      if (hasStrides && !seenStrides) {
+    if (item.kind === 'strides' || (item.kind === 'routine' && isStridesRoutineName(item.routineName))) {
+      if (effectiveHasStrides && !seenStrides) {
         out.push({ kind: 'strides' });
         seenStrides = true;
       }
@@ -265,7 +286,7 @@ export function resolvePracticeFlow(params: {
     }
   }
 
-  if (hasStrides && !seenStrides) {
+  if (effectiveHasStrides && !seenStrides) {
     const workoutIdx = out.findIndex((b) => b.kind === 'workout');
     if (workoutIdx >= 0) {
       out.splice(workoutIdx + 1, 0, { kind: 'strides' });

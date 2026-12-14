@@ -13,6 +13,7 @@ import {
   resolveDisciplineDayDetails,
 } from '../lib/disciplines';
 import { deriveTeamShortName } from '../lib/teamSettings';
+import { isStridesRoutineName, stripStridesRoutineName } from '../lib/practiceFlow';
 import { resolveGroupPrescription } from './schedule';
 import { resolveAdultWorkoutPrescription } from './adultPlanner';
 import { getTransportPolicyLabel } from './meets';
@@ -428,12 +429,16 @@ export function generateScheduleIcs(params: {
         }
         return `${b.name}: ${text}`;
       });
+      const nonStridesRoutines = stripStridesRoutineName(dayDetails.routines);
+      const effectiveStrides =
+        dayDetails.stridesRx.trim() ||
+        (dayDetails.routines.some(isStridesRoutineName) ? 'Scheduled' : '');
       const desc = [
         `Workout Category: ${dayDetails.workoutCategory}`,
         ...bandLines,
         dayDetails.primaryPaceZone ? `Primary Pace Zone: ${dayDetails.primaryPaceZone}` : '',
-        dayDetails.stridesRx ? `Strides: ${dayDetails.stridesRx}` : '',
-        dayDetails.routines.length > 0 ? `Routines: ${dayDetails.routines.join(', ')}` : '',
+        effectiveStrides ? `Strides: ${effectiveStrides}` : '',
+        nonStridesRoutines.length > 0 ? `Routines: ${nonStridesRoutines.join(', ')}` : '',
         dayDetails.coachNotes ? `Notes: ${dayDetails.coachNotes}` : '',
       ]
         .filter(Boolean)
@@ -481,12 +486,16 @@ export function generateScheduleIcs(params: {
     const summary = isAdult
       ? `${shortPrefix}: ${rx.title || category}`
       : `${shortPrefix} Practice (${category})`;
+    const nonStridesRoutines = stripStridesRoutineName(dayDetails.routines);
+    const effectiveStrides =
+      dayDetails.stridesRx.trim() ||
+      (dayDetails.routines.some(isStridesRoutineName) ? 'Scheduled' : '');
     const desc = [
       `${isAdult ? 'Workout' : `${targetGroupName} Group`} — ${rx.title || category}`,
       rx.details && rx.details !== rx.title ? rx.details : '',
       paceZone ? `Pace Zone: ${paceZone}` : '',
-      dayDetails.stridesRx ? `Strides: ${dayDetails.stridesRx}` : '',
-      dayDetails.routines.length > 0 ? `Routines: ${dayDetails.routines.join(', ')}` : '',
+      effectiveStrides ? `Strides: ${effectiveStrides}` : '',
+      nonStridesRoutines.length > 0 ? `Routines: ${nonStridesRoutines.join(', ')}` : '',
       dayDetails.coachNotes ? `Coach Notes: ${dayDetails.coachNotes}` : '',
     ]
       .filter(Boolean)
