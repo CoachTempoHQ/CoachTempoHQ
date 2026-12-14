@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildCalendarSubscribeUrls,
+  buildLogicalCalendarTitle,
   generateScheduleIcs,
   parsePracticeTimeWindow,
 } from './calendarFeed';
@@ -147,19 +148,75 @@ describe('parsePracticeTimeWindow', () => {
 });
 
 describe('buildCalendarSubscribeUrls', () => {
-  it('builds https, webcal, and Google Calendar subscription URLs', () => {
+  it('builds https, webcal, and Google Calendar subscription URLs including slug paths', () => {
     const urls = buildCalendarSubscribeUrls(
-      'https://example.supabase.co/functions/v1/calendar-feed?token=abc123'
+      'https://example.supabase.co/functions/v1/calendar-feed/chs-distance.ics?token=abc123'
     );
     expect(urls.httpsUrl).toBe(
-      'https://example.supabase.co/functions/v1/calendar-feed?token=abc123'
+      'https://example.supabase.co/functions/v1/calendar-feed/chs-distance.ics?token=abc123'
     );
     expect(urls.webcalUrl).toBe(
-      'webcal://example.supabase.co/functions/v1/calendar-feed?token=abc123'
+      'webcal://example.supabase.co/functions/v1/calendar-feed/chs-distance.ics?token=abc123'
     );
     expect(urls.googleCalendarUrl).toBe(
-      'https://calendar.google.com/calendar/r?cid=webcal%3A%2F%2Fexample.supabase.co%2Ffunctions%2Fv1%2Fcalendar-feed%3Ftoken%3Dabc123'
+      'https://calendar.google.com/calendar/r?cid=webcal%3A%2F%2Fexample.supabase.co%2Ffunctions%2Fv1%2Fcalendar-feed%2Fchs-distance.ics%3Ftoken%3Dabc123'
     );
+  });
+});
+
+describe('buildLogicalCalendarTitle', () => {
+  it('builds concise abbreviated calendar titles and file slugs for coach, group, and athlete feeds', () => {
+    expect(
+      buildLogicalCalendarTitle({
+        teamName: 'Cathedral High School',
+        teamShortName: 'CHS',
+        scope: 'coach',
+        disciplineFilter: 'distance',
+        seasonSport: 'Track',
+        seasonName: '2027 Track',
+      })
+    ).toMatchObject({
+      calTitle: 'CHS Distance',
+      fileSlug: 'chs-distance',
+      shortPrefix: 'CHS',
+    });
+
+    expect(
+      buildLogicalCalendarTitle({
+        teamName: 'Cathedral High School',
+        scope: 'coach',
+        seasonSport: 'Track',
+      })
+    ).toMatchObject({
+      calTitle: 'CHS Track',
+      fileSlug: 'chs-track',
+      shortPrefix: 'CHS',
+    });
+
+    expect(
+      buildLogicalCalendarTitle({
+        teamName: 'Cathedral High School',
+        teamShortName: 'CHS',
+        scope: 'group',
+        groupName: 'Blue',
+      })
+    ).toMatchObject({
+      calTitle: 'CHS Blue',
+      fileSlug: 'chs-blue',
+    });
+
+    expect(
+      buildLogicalCalendarTitle({
+        teamName: 'Cathedral High School',
+        teamShortName: 'CHS',
+        scope: 'group',
+        groupName: 'Blue',
+        includeWorkouts: false,
+      })
+    ).toMatchObject({
+      calTitle: 'CHS Meets & Events',
+      fileSlug: 'chs-meets-events',
+    });
   });
 });
 
@@ -177,7 +234,9 @@ describe('generateScheduleIcs', () => {
     });
 
     expect(ics.startsWith('BEGIN:VCALENDAR\r\n')).toBe(true);
-    expect(ics).toContain('X-WR-CALNAME:Irish XC — Jordan Runner (Red) (2026 XC)');
+    expect(ics).toContain('NAME:Irish XC - Jordan Runner');
+    expect(ics).toContain('X-WR-CALNAME:Irish XC - Jordan Runner');
+    expect(ics).toContain('X-WR-CALDESC:Irish XC - Jordan Runner (Red) (2026 XC)');
     expect(ics).toContain('DTSTART;TZID=America/Indiana/Indianapolis:20260914T153000');
     expect(ics).toContain('42 min Easy Run');
     expect(ics).toContain('DTSTART;VALUE=DATE:20260915');
@@ -241,7 +300,9 @@ describe('generateScheduleIcs', () => {
     ];
 
     const distIcs = generateScheduleIcs({
-      teamName: 'Irish Track',
+      teamName: 'Cathedral High School',
+      teamShortName: 'CHS',
+      seasonSport: 'Track',
       scope: 'coach',
       groupId: 'discipline:distance',
       workouts: multiWorkouts,
@@ -249,9 +310,10 @@ describe('generateScheduleIcs', () => {
       trainingBands: multiBands,
     });
     const unfolded = distIcs.replace(/\r\n /g, '');
-    expect(unfolded).toContain('X-WR-CALNAME:Irish Track — All Distance Groups');
+    expect(unfolded).toContain('NAME:CHS Distance');
+    expect(unfolded).toContain('X-WR-CALNAME:CHS Distance');
     expect(unfolded).toContain('UID:tempohq-w-W-1-coach-distance@tempohq.app');
-    expect(unfolded).toContain('SUMMARY:Irish Track Distance: Easy / Base Run');
+    expect(unfolded).toContain('SUMMARY:CHS Distance: Easy / Base Run');
     expect(unfolded).toContain('LOCATION:North Trail');
     expect(unfolded).toContain('Blue: 45 min Easy Run');
     expect(unfolded).toContain('Red: 42 min Easy Run');

@@ -12,11 +12,13 @@ import {
   getDisciplineMeta,
   resolveDisciplineDayDetails,
 } from '../lib/disciplines';
+import { deriveTeamShortName } from '../lib/teamSettings';
 import { resolveGroupPrescription } from './schedule';
 import { resolveAdultWorkoutPrescription } from './adultPlanner';
 import { getTransportPolicyLabel } from './meets';
 
 const TZID = 'America/Indiana/Indianapolis';
+const utf8Encoder = new TextEncoder();
 
 export interface ParsedTimeWindow {
   allDay: boolean;
@@ -37,15 +39,22 @@ function escapeIcsText(value: string | null | undefined): string {
 }
 
 function foldIcsLine(line: string): string {
-  if (line.length <= 72) return line;
   const parts: string[] = [];
-  let remaining = line;
-  let first = true;
-  while (remaining.length > 0) {
-    const chunkLen = first ? 72 : 71;
-    parts.push((first ? '' : ' ') + remaining.slice(0, chunkLen));
-    remaining = remaining.slice(chunkLen);
-    first = false;
+  let current = '';
+  let currentBytes = 0;
+  for (const ch of line) {
+    const chBytes = utf8Encoder.encode(ch).length;
+    if (current && currentBytes + chBytes > 74) {
+      parts.push(current);
+      current = ` ${ch}`;
+      currentBytes = 1 + chBytes;
+    } else {
+      current += ch;
+      currentBytes += chBytes;
+    }
+  }
+  if (current || parts.length === 0) {
+    parts.push(current);
   }
   return parts.join('\r\n');
 }
@@ -146,9 +155,92 @@ export function buildCalendarSubscribeUrls(feedHttpsUrl: string): {
   };
 }
 
+export function buildLogicalCalendarTitle(params: {
+  teamName: string;
+  teamShortName?: string | null;
+  scope: 'athlete' | 'group' | 'coach';
+  disciplineFilter?: DisciplineId | null;
+  groupName?: string;
+  athleteName?: string;
+  seasonName?: string | null;
+  seasonSport?: string | null;
+  includeWorkouts?: boolean;
+  coachingMode?: CoachingMode;
+}): {
+  calTitle: string;
+  calDescription: string;
+  fileSlug: string;
+  shortPrefix: string;
+} {
+  const {
+    teamName,
+    teamShortName,
+    scope,
+    disciplineFilter = null,
+    groupName = '',
+    athleteName = '',
+    seasonName = null,
+    seasonSport = null,
+    includeWorkouts = true,
+  } = params;
+
+  const shortPrefix = deriveTeamShortName(teamName, teamShortName);
+  const sportWord =
+    seasonSport === 'Track' ? 'Track' : seasonSport === 'XC' ? 'XC' : 'Schedule';
+
+  let calTitle: string;
+  let scopeDesc: string;
+
+  if (!includeWorkouts) {
+    calTitle = `${shortPrefix} Meets & Events`;
+    scopeDesc = 'Meets & Events';
+  } else if (scope === 'coach' && disciplineFilter) {
+    const discLabel = getDisciplineMeta(disciplineFilter).label;
+    calTitle = `${shortPrefix} ${discLabel}`;
+    scopeDesc = `All ${discLabel} Groups`;
+  } else if (scope === 'coach') {
+    calTitle = `${shortPrefix} ${sportWord}`;
+    scopeDesc = 'Coach Master Schedule';
+  } else if (scope === 'group') {
+    const cleanGroup = groupName.trim() || 'Group';
+    calTitle = `${shortPrefix} ${cleanGroup}`;
+    scopeDesc = `${cleanGroup} Group`;
+  } else {
+    const cleanAthlete = athleteName.trim();
+    const cleanGroup = groupName.trim();
+    calTitle = cleanAthlete
+      ? `${shortPrefix} - ${cleanAthlete}`
+      : `${shortPrefix} ${cleanGroup || 'Schedule'}`;
+    scopeDesc = cleanAthlete
+      ? cleanGroup
+        ? `${cleanAthlete} (${cleanGroup})`
+        : cleanAthlete
+      : cleanGroup
+        ? `${cleanGroup} Group`
+        : 'Training Schedule';
+  }
+
+  const baseDesc = `${(teamName || shortPrefix).trim()} - ${scopeDesc}`;
+  const calDescription = seasonName ? `${baseDesc} (${seasonName})` : baseDesc;
+  const fileSlug =
+    calTitle
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'tempohq-schedule';
+
+  return {
+    calTitle,
+    calDescription,
+    fileSlug,
+    shortPrefix,
+  };
+}
+
 export function generateScheduleIcs(params: {
   teamName: string;
+  teamShortName?: string | null;
   seasonName?: string;
+  seasonSport?: string | null;
   scope: 'athlete' | 'group' | 'coach';
   groupId?: string;
   disciplineFilter?: DisciplineId | null;
@@ -163,7 +255,9 @@ export function generateScheduleIcs(params: {
 }): string {
   const {
     teamName,
+    teamShortName,
     seasonName,
+    seasonSport,
     scope,
     groupId,
     disciplineFilter,
@@ -192,21 +286,22 @@ export function generateScheduleIcs(params: {
       : groupId || trainingBands[0]?.id || 'Blue';
   const targetGroupName = getBandDisplayName(targetGroup, trainingBands);
 
-  const scopeLabel = !includeWorkouts
-    ? 'Meets & Events'
-    : scope === 'coach'
-      ? resolvedDisciplineFilter
-        ? `All ${getDisciplineMeta(resolvedDisciplineFilter).label} Groups`
-        : 'Coach Master Schedule'
-      : scope === 'athlete' && athlete?.displayName
-        ? `${athlete.displayName} (${targetGroupName})`
-        : `${targetGroupName} Group`;
-
-  const calTitle = weekNum != null
-    ? `${teamName} — Week ${weekNum} (${scopeLabel})`
-    : seasonName
-      ? `${teamName} — ${scopeLabel} (${seasonName})`
-      : `${teamName} — ${scopeLabel}`;
+  const calMeta = buildLogicalCalendarTitle({
+    teamName,
+    teamShortName,
+    scope,
+    disciplineFilter: resolvedDisciplineFilter,
+    groupName: targetGroupName,
+    athleteName: athlete?.displayName ?? '',
+    seasonName: seasonName ?? null,
+    seasonSport: seasonSport ?? null,
+    includeWorkouts,
+    coachingMode,
+  });
+  const shortPrefix = calMeta.shortPrefix;
+  const calTitle =
+    weekNum != null ? `${calMeta.calTitle} (Week ${weekNum})` : calMeta.calTitle;
+  const calDescription = calMeta.calDescription;
 
   const filteredWorkouts = includeWorkouts
     ? workouts.filter((w) => {
@@ -251,7 +346,10 @@ export function generateScheduleIcs(params: {
     'PRODID:-//TempoHQ//Training Schedule//EN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
+    `NAME:${escapeIcsText(calTitle)}`,
     `X-WR-CALNAME:${escapeIcsText(calTitle)}`,
+    `X-WR-CALDESC:${escapeIcsText(calDescription)}`,
+    `DESCRIPTION:${escapeIcsText(calDescription)}`,
     `X-WR-TIMEZONE:${TZID}`,
     'REFRESH-INTERVAL;VALUE=DURATION:PT1H',
     'X-PUBLISHED-TTL:PT1H',
@@ -342,8 +440,8 @@ export function generateScheduleIcs(params: {
         .join('\n');
 
       const summaryTitle = resolvedDisciplineFilter
-        ? `${teamName} ${getDisciplineMeta(resolvedDisciplineFilter).label}: ${dayDetails.workoutCategory}`
-        : `${teamName}: ${dayDetails.workoutCategory}`;
+        ? `${shortPrefix} ${getDisciplineMeta(resolvedDisciplineFilter).label}: ${dayDetails.workoutCategory}`
+        : `${shortPrefix}: ${dayDetails.workoutCategory}`;
 
       lines.push('BEGIN:VEVENT');
       lines.push(`UID:tempohq-w-${w.id}-${uidScope}@tempohq.app`);
@@ -381,8 +479,8 @@ export function generateScheduleIcs(params: {
     const paceZone = rx.primaryPaceZone ?? dayDetails.primaryPaceZone ?? w.primaryPaceZone;
     const win = parsePracticeTimeWindow(dayDetails.practiceTime, dayDetails.isOyo);
     const summary = isAdult
-      ? `${teamName}: ${rx.title || category}`
-      : `${teamName} Practice (${category})`;
+      ? `${shortPrefix}: ${rx.title || category}`
+      : `${shortPrefix} Practice (${category})`;
     const desc = [
       `${isAdult ? 'Workout' : `${targetGroupName} Group`} — ${rx.title || category}`,
       rx.details && rx.details !== rx.title ? rx.details : '',

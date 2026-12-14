@@ -3,6 +3,7 @@ import { PLATFORM_NAME, formatPlatformDocumentTitle } from './platform';
 import {
   DEFAULT_TEAM_SETTINGS,
   DEFAULT_TRAINING_BANDS,
+  deriveTeamShortName,
   generateBandId,
   getContrastTextColor,
   getTeamModeLabel,
@@ -241,5 +242,15 @@ describe('teamSettings & dynamic group colors', () => {
       discipline: 'distance',
     });
     expect(clean.trainingBands[3].easyCutdownMin).toBe(3);
+  });
+
+  it('derives and sanitizes abbreviated teamShortName cleanly', () => {
+    expect(deriveTeamShortName('Cathedral High School')).toBe('CHS');
+    expect(deriveTeamShortName('Cathedral High School', 'CHS')).toBe('CHS');
+    expect(deriveTeamShortName('Summit Endurance Coaching')).toBe('Summit');
+    expect(deriveTeamShortName('Irish XC')).toBe('Irish XC');
+    expect(
+      sanitizeTeamSettings({ teamShortName: '  CHS  ' }).teamShortName
+    ).toBe('CHS');
   });
 });

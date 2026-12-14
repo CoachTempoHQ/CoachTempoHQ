@@ -2,6 +2,15 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.38.0',
+    date: '2026-12-13',
+    title: 'Abbreviated Team Names & Logical Calendar Titles',
+    highlights: [
+      'Added an editable Abbreviated Name field in Settings → Team Identity & Brand Colors (e.g. `CHS`) with live title preview and smart auto-abbreviation.',
+      'Apple Calendar & Google Calendar subscriptions now emit standard RFC 7986 `NAME` + `X-WR-CALNAME` headers, concise logical titles (like `CHS Distance`, `CHS Track`, and `CHS Blue`), and readable `.ics` feed URLs so calendars display cleanly instead of raw `webcal://` strings.',
+    ],
+  },
+  {
     version: '1.37.0',
     date: '2026-12-13',
     title: 'Discipline Summary Calendar View & Feeds',
