@@ -793,6 +793,7 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
     };
     const fullSettingsRow = {
       ...extendedSettingsRow,
+      team_short_name: s.teamShortName ?? '',
       default_volume_unit: s.defaultVolumeUnit ?? null,
       show_foundry_link: s.showFoundryLink !== false,
       team_level: s.teamLevel ?? null,
@@ -1492,6 +1493,7 @@ function hydrateDatasetFromCloudRows(bundle: CloudRowsBundle): AppDataset {
         coachingMode: teamSettingsRow.coaching_mode,
         teamLevel: teamSettingsRow.team_level,
         teamName: teamSettingsRow.team_name,
+        teamShortName: teamSettingsRow.team_short_name ?? '',
         teamSubtitle: teamSettingsRow.team_subtitle,
         primaryColor: teamSettingsRow.primary_color,
         accentColor: teamSettingsRow.accent_color,

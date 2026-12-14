@@ -53,6 +53,7 @@ export interface TeamSettings {
   coachingMode: CoachingMode;
   teamLevel?: TeamLevel;
   teamName: string;
+  teamShortName?: string;
   teamSubtitle: string;
   primaryColor: string;
   accentColor: string;

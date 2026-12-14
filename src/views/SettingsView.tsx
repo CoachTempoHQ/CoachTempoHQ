@@ -88,6 +88,7 @@ import {
   DEFAULT_PRACTICE_TIMES,
   DEFAULT_TEAM_SETTINGS,
   TEAM_LEVEL_OPTIONS,
+  deriveTeamShortName,
   generateBandId,
   getContrastTextColor,
   getEffectiveTeamLevel,
@@ -2221,6 +2222,25 @@ export function SettingsView({
             </label>
 
             <label className="block space-y-1">
+              <span className="text-xs font-semibold text-[var(--text-secondary)]">
+                Abbreviated Name
+              </span>
+              <input
+                type="text"
+                maxLength={20}
+                value={draft.teamShortName ?? ''}
+                onChange={(e) => setDraft((p) => ({ ...p, teamShortName: e.target.value }))}
+                placeholder="e.g. CHS or Northridge"
+                className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm font-medium"
+              />
+              <span className="block text-[11px] text-[var(--text-muted)]">
+                {draft.coachingMode === 'adult'
+                  ? `Calendar & compact title preview: "${deriveTeamShortName(draft.teamName, draft.teamShortName)} - Runner Name"`
+                  : `Calendar & compact title preview: "${deriveTeamShortName(draft.teamName, draft.teamShortName)} Distance", "${deriveTeamShortName(draft.teamName, draft.teamShortName)} Track"`}
+              </span>
+            </label>
+
+            <label className="block space-y-1 sm:col-span-2">
               <span className="text-xs font-semibold text-[var(--text-secondary)]">
                 Program Subtitle
               </span>

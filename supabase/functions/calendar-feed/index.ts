@@ -2,6 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const TZID = "America/Indiana/Indianapolis";
+const utf8Encoder = new TextEncoder();
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -112,15 +113,22 @@ function escapeIcsText(val: string | null | undefined): string {
 }
 
 function foldIcsLine(line: string): string {
-  if (line.length <= 72) return line;
   const parts: string[] = [];
-  let remaining = line;
-  let first = true;
-  while (remaining.length > 0) {
-    const chunkLen = first ? 72 : 71;
-    parts.push((first ? "" : " ") + remaining.slice(0, chunkLen));
-    remaining = remaining.slice(chunkLen);
-    first = false;
+  let current = "";
+  let currentBytes = 0;
+  for (const ch of line) {
+    const chBytes = utf8Encoder.encode(ch).length;
+    if (current && currentBytes + chBytes > 74) {
+      parts.push(current);
+      current = ` ${ch}`;
+      currentBytes = 1 + chBytes;
+    } else {
+      current += ch;
+      currentBytes += chBytes;
+    }
+  }
+  if (current || parts.length === 0) {
+    parts.push(current);
   }
   return parts.join("\r\n");
 }
@@ -216,6 +224,91 @@ function getDisciplineLabel(disciplineId: string): string {
     default:
       return disciplineId;
   }
+}
+
+function deriveTeamShortName(teamName: string, teamShortName?: string | null): string {
+  const explicit = (teamShortName ?? "").trim();
+  if (explicit) return explicit.slice(0, 20);
+  const clean = (teamName ?? "").trim();
+  if (!clean) return "TempoHQ";
+  if (clean.length <= 12) return clean;
+  const hsMatch = clean.match(/^([A-Za-z][A-Za-z0-9'-]*)\s+High\s+School\b/i);
+  if (hsMatch) {
+    return `${hsMatch[1][0].toUpperCase()}HS`;
+  }
+  const fillers = new Set(["&", "of", "the", "and", "for", "at"]);
+  const words = clean.split(/\s+/).filter((w) => w && !fillers.has(w.toLowerCase()));
+  if (words.length === 0) return clean.slice(0, 14);
+  return words[0].slice(0, 14);
+}
+
+function buildLogicalCalendarTitle(params: {
+  teamName: string;
+  teamShortName?: string | null;
+  scope: string;
+  disciplineFilter: string | null;
+  groupName: string;
+  athleteName: string;
+  seasonName: string | null;
+  seasonSport: string | null;
+  includeWorkouts: boolean;
+}): { calTitle: string; calDescription: string; fileSlug: string; shortPrefix: string } {
+  const {
+    teamName,
+    teamShortName,
+    scope,
+    disciplineFilter,
+    groupName,
+    athleteName,
+    seasonName,
+    seasonSport,
+    includeWorkouts,
+  } = params;
+
+  const shortPrefix = deriveTeamShortName(teamName, teamShortName);
+  const sportWord = seasonSport === "Track" ? "Track" : seasonSport === "XC" ? "XC" : "Schedule";
+
+  let calTitle: string;
+  let scopeDesc: string;
+
+  if (!includeWorkouts) {
+    calTitle = `${shortPrefix} Meets & Events`;
+    scopeDesc = "Meets & Events";
+  } else if (scope === "coach" && disciplineFilter) {
+    const discLabel = getDisciplineLabel(disciplineFilter);
+    calTitle = `${shortPrefix} ${discLabel}`;
+    scopeDesc = `All ${discLabel} Groups`;
+  } else if (scope === "coach") {
+    calTitle = `${shortPrefix} ${sportWord}`;
+    scopeDesc = "Coach Master Schedule";
+  } else if (scope === "group") {
+    const cleanGroup = groupName.trim() || "Group";
+    calTitle = `${shortPrefix} ${cleanGroup}`;
+    scopeDesc = `${cleanGroup} Group`;
+  } else {
+    const cleanAthlete = athleteName.trim();
+    const cleanGroup = groupName.trim();
+    calTitle = cleanAthlete
+      ? `${shortPrefix} - ${cleanAthlete}`
+      : `${shortPrefix} ${cleanGroup || "Schedule"}`;
+    scopeDesc = cleanAthlete
+      ? cleanGroup
+        ? `${cleanAthlete} (${cleanGroup})`
+        : cleanAthlete
+      : cleanGroup
+        ? `${cleanGroup} Group`
+        : "Training Schedule";
+  }
+
+  const baseDesc = `${(teamName || shortPrefix).trim()} - ${scopeDesc}`;
+  const calDescription = seasonName ? `${baseDesc} (${seasonName})` : baseDesc;
+  const fileSlug =
+    calTitle
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") || "tempohq-schedule";
+
+  return { calTitle, calDescription, fileSlug, shortPrefix };
 }
 
 function doesBandAutoCascade(band: TrainingBandRow | undefined): boolean {
@@ -391,21 +484,15 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    // Best-effort touch last_accessed_at without blocking feed response
-    void sb
-      .from("calendar_feed_tokens")
-      .update({ last_accessed_at: new Date().toISOString() })
-      .eq("id", tokenRow.id);
-
     const [settingsRes, seasonsRes, workoutsRes, eventsRes, athleteRes] = await Promise.all([
       sb
         .from("team_settings")
-        .select("program_id, team_name, coaching_mode, training_bands")
+        .select("program_id, team_name, team_short_name, coaching_mode, training_bands")
         .eq("program_id", tokenRow.program_id)
         .maybeSingle(),
       sb
         .from("seasons")
-        .select("id, name, is_active")
+        .select("id, name, sport, is_active")
         .eq("program_id", tokenRow.program_id),
       only === "events"
         ? Promise.resolve({ data: [] as WorkoutRow[], error: null })
@@ -432,9 +519,14 @@ Deno.serve(async (req: Request) => {
             .eq("id", tokenRow.athlete_id)
             .maybeSingle()
         : Promise.resolve({ data: null, error: null }),
+      sb
+        .from("calendar_feed_tokens")
+        .update({ last_accessed_at: new Date().toISOString() })
+        .eq("id", tokenRow.id),
     ]);
 
     const teamName = settingsRes.data?.team_name || "TempoHQ";
+    const teamShortName = settingsRes.data?.team_short_name || "";
     const isAdultMode = settingsRes.data?.coaching_mode === "adult";
     const bands: TrainingBandRow[] = Array.isArray(settingsRes.data?.training_bands)
       ? (settingsRes.data.training_bands as TrainingBandRow[])
@@ -460,21 +552,22 @@ Deno.serve(async (req: Request) => {
         ? tokenRow.training_group.slice("discipline:".length)
         : null;
 
-    const scopeLabel =
-      only === "events"
-        ? "Meets & Events"
-        : tokenRow.scope === "coach"
-          ? coachDisciplineFilter
-            ? `All ${getDisciplineLabel(coachDisciplineFilter)} Groups`
-            : "Coach Master Schedule"
-          : tokenRow.scope === "athlete" && athleteRow?.display_name
-            ? `${athleteRow.display_name} (${targetBandName})`
-            : `${targetBandName} Group`;
+    const activeSeason = (seasonsRes.data ?? []).find((s: { is_active?: boolean }) => s.is_active) as
+      | { id?: string; name?: string | null; sport?: string | null; is_active?: boolean }
+      | undefined;
 
-    const activeSeason = (seasonsRes.data ?? []).find((s: { is_active?: boolean }) => s.is_active);
-    const calTitle = activeSeason?.name
-      ? `${teamName} — ${scopeLabel} (${activeSeason.name})`
-      : `${teamName} — ${scopeLabel}`;
+    const calMeta = buildLogicalCalendarTitle({
+      teamName,
+      teamShortName,
+      scope: tokenRow.scope,
+      disciplineFilter: coachDisciplineFilter,
+      groupName: targetBandName,
+      athleteName: athleteRow?.display_name || "",
+      seasonName: activeSeason?.name ?? null,
+      seasonSport: activeSeason?.sport ?? null,
+      includeWorkouts: only !== "events",
+    });
+    const { calTitle, calDescription, fileSlug, shortPrefix } = calMeta;
 
     const rawWorkouts = ((workoutsRes.data ?? []) as WorkoutRow[]).filter((w) =>
       isAdultMode ? w.athlete_id === tokenRow.athlete_id : !w.athlete_id
@@ -490,7 +583,10 @@ Deno.serve(async (req: Request) => {
       "PRODID:-//TempoHQ//Training Schedule Feed//EN",
       "CALSCALE:GREGORIAN",
       "METHOD:PUBLISH",
+      `NAME:${escapeIcsText(calTitle)}`,
       `X-WR-CALNAME:${escapeIcsText(calTitle)}`,
+      `X-WR-CALDESC:${escapeIcsText(calDescription)}`,
+      `DESCRIPTION:${escapeIcsText(calDescription)}`,
       `X-WR-TIMEZONE:${TZID}`,
       "REFRESH-INTERVAL;VALUE=DURATION:PT1H",
       "X-PUBLISHED-TTL:PT1H",
@@ -585,8 +681,8 @@ Deno.serve(async (req: Request) => {
         lines.push(
           `SUMMARY:${escapeIcsText(
             coachDisciplineFilter
-              ? `${teamName} ${getDisciplineLabel(coachDisciplineFilter)}: ${dayCat}`
-              : `${teamName}: ${dayCat}`
+              ? `${shortPrefix} ${getDisciplineLabel(coachDisciplineFilter)}: ${dayCat}`
+              : `${shortPrefix}: ${dayCat}`
           )}`
         );
         lines.push(`LOCATION:${escapeIcsText(win.allDay ? "On Your Own" : dayLocation || "Track")}`);
@@ -600,8 +696,8 @@ Deno.serve(async (req: Request) => {
       if (resolved.category.toLowerCase() === "off") continue;
       const win = parseTimeWindow(resolved.practiceTime, resolved.isOyo);
       const summary = isAdultMode
-        ? `${teamName}: ${resolved.title || resolved.category}`
-        : `${teamName} Practice (${resolved.category})`;
+        ? `${shortPrefix}: ${resolved.title || resolved.category}`
+        : `${shortPrefix} Practice (${resolved.category})`;
       const desc = [
         `${isAdultMode ? "Workout" : `${targetBandName} Group`} — ${resolved.title || resolved.category}`,
         resolved.details && resolved.details !== resolved.title ? resolved.details : "",
@@ -716,7 +812,7 @@ Deno.serve(async (req: Request) => {
       headers: {
         ...corsHeaders,
         "Content-Type": "text/calendar; charset=utf-8",
-        "Content-Disposition": 'inline; filename="tempohq-schedule.ics"',
+        "Content-Disposition": `inline; filename="${fileSlug}.ics"`,
         "Cache-Control": "public, max-age=300",
       },
     });

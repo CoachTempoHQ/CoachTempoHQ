@@ -4657,7 +4657,9 @@ export default function App() {
           <CalendarSubscribeModal
             open={calendarModalState.open}
             teamName={teamSettings.teamName}
+            teamShortName={teamSettings.teamShortName}
             seasonName={activeSeason?.name}
+            seasonSport={activeSeason?.sport ?? null}
             coachingMode={teamSettings.coachingMode}
             trainingBands={teamSettings.trainingBands}
             athlete={currentAthlete}

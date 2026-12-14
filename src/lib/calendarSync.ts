@@ -17,7 +17,11 @@ export interface CalendarFeedLink {
   lastAccessedAt: string | null;
 }
 
-export function buildFeedUrlsForToken(token: string, only: 'all' | 'events' = 'all'): {
+export function buildFeedUrlsForToken(
+  token: string,
+  only: 'all' | 'events' = 'all',
+  fileSlug?: string
+): {
   httpsUrl: string;
   webcalUrl: string;
   googleCalendarUrl: string;
@@ -27,7 +31,12 @@ export function buildFeedUrlsForToken(token: string, only: 'all' | 'events' = 'a
   if (only === 'events') {
     query.set('only', 'events');
   }
-  const httpsUrl = `${base}/functions/v1/calendar-feed?${query.toString()}`;
+  const safeSlug = (fileSlug ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-|-$/g, '');
+  const pathSuffix = safeSlug ? `/${safeSlug}.ics` : '';
+  const httpsUrl = `${base}/functions/v1/calendar-feed${pathSuffix}?${query.toString()}`;
   return buildCalendarSubscribeUrls(httpsUrl);
 }
 

@@ -122,6 +122,7 @@ export const DEFAULT_TEAM_SETTINGS: TeamSettings = {
   programId: 'cathedral',
   coachingMode: 'high_school',
   teamName: 'Cathedral Distance Hub',
+  teamShortName: '',
   teamSubtitle: 'Irish Cross Country & Distance Track',
   primaryColor: '#0B1D3A',
   accentColor: '#C8A951',
@@ -168,6 +169,25 @@ export const BAND_COLOR_SWATCHES: { name: string; hex: string }[] = [
 ];
 
 const RESERVED_GROUP_KEYS = new Set(['Varsity', 'JV', 'Alt', 'ALL', 'NONE']);
+
+export function deriveTeamShortName(
+  teamName: string,
+  teamShortName?: string | null
+): string {
+  const explicit = (teamShortName ?? '').trim();
+  if (explicit) return explicit.slice(0, 20);
+  const clean = (teamName ?? '').trim();
+  if (!clean) return 'TempoHQ';
+  if (clean.length <= 12) return clean;
+  const hsMatch = clean.match(/^([A-Za-z][A-Za-z0-9'-]*)\s+High\s+School\b/i);
+  if (hsMatch) {
+    return `${hsMatch[1][0].toUpperCase()}HS`;
+  }
+  const fillers = new Set(['&', 'of', 'the', 'and', 'for', 'at']);
+  const words = clean.split(/\s+/).filter((w) => w && !fillers.has(w.toLowerCase()));
+  if (words.length === 0) return clean.slice(0, 14);
+  return words[0].slice(0, 14);
+}
 
 export function normalizeHexColor(input: string | undefined | null, fallback: string): string {
   const cleaned = (input ?? '').trim();
@@ -247,6 +267,8 @@ export function sanitizeTeamSettings(
     typeof raw.teamName === 'string' && raw.teamName.trim()
       ? raw.teamName.trim()
       : DEFAULT_TEAM_SETTINGS.teamName;
+  const teamShortName =
+    typeof raw.teamShortName === 'string' ? raw.teamShortName.trim().slice(0, 20) : '';
   const teamSubtitle =
     typeof raw.teamSubtitle === 'string' && raw.teamSubtitle.trim()
       ? raw.teamSubtitle.trim()
@@ -463,6 +485,7 @@ export function sanitizeTeamSettings(
     ...(teamLevel ? { teamLevel } : {}),
     ...(defaultVolumeUnit ? { defaultVolumeUnit } : {}),
     teamName,
+    teamShortName,
     teamSubtitle,
     primaryColor,
     accentColor,

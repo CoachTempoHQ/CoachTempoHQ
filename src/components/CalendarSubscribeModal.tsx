@@ -25,7 +25,10 @@ import {
   getDisciplineMeta,
 } from '../lib/disciplines';
 import { TrainingBandOptions } from './TrainingBandOptions';
-import { generateScheduleIcs } from '../engine/calendarFeed';
+import {
+  buildLogicalCalendarTitle,
+  generateScheduleIcs,
+} from '../engine/calendarFeed';
 import {
   buildFeedUrlsForToken,
   getOrCreateCalendarFeedLink,
@@ -36,7 +39,9 @@ import {
 interface CalendarSubscribeModalProps {
   open: boolean;
   teamName: string;
+  teamShortName?: string | null;
   seasonName?: string;
+  seasonSport?: string | null;
   coachingMode: CoachingMode;
   trainingBands: TrainingBand[];
   athlete: Athlete;
@@ -56,7 +61,9 @@ interface CalendarSubscribeModalProps {
 export function CalendarSubscribeModal({
   open,
   teamName,
+  teamShortName,
   seasonName,
+  seasonSport,
   coachingMode,
   trainingBands,
   athlete,
@@ -231,17 +238,51 @@ export function CalendarSubscribeModal({
     void loadToken(false);
   }, [open, isCloudSession, resolvedTarget.scope, resolvedTarget.athleteId, resolvedTarget.trainingGroup]);
 
-  const activeUrls = useMemo(() => {
-    if (!feedLink?.token) return null;
-    return buildFeedUrlsForToken(feedLink.token, feedOnly);
-  }, [feedLink?.token, feedOnly]);
-
-  if (!open) return null;
-
-  const groupLabel = getBandDisplayName(
+  const resolvedGroupLabel = getBandDisplayName(
     resolvedTarget.trainingGroup ?? targetAthlete.trainingGroup,
     trainingBands
   );
+  const resolvedDisciplineFilter =
+    resolvedTarget.scope === 'coach' && resolvedTarget.trainingGroup?.startsWith('discipline:')
+      ? (resolvedTarget.trainingGroup.slice('discipline:'.length) as DisciplineId)
+      : null;
+
+  const calMeta = useMemo(
+    () =>
+      buildLogicalCalendarTitle({
+        teamName,
+        teamShortName,
+        scope: resolvedTarget.scope,
+        disciplineFilter: resolvedDisciplineFilter,
+        groupName: resolvedGroupLabel,
+        athleteName: targetAthlete.displayName,
+        seasonName: seasonName ?? null,
+        seasonSport: seasonSport ?? null,
+        includeWorkouts: feedOnly !== 'events',
+        coachingMode,
+      }),
+    [
+      teamName,
+      teamShortName,
+      resolvedTarget.scope,
+      resolvedDisciplineFilter,
+      resolvedGroupLabel,
+      targetAthlete.displayName,
+      seasonName,
+      seasonSport,
+      feedOnly,
+      coachingMode,
+    ]
+  );
+
+  const activeUrls = useMemo(() => {
+    if (!feedLink?.token) return null;
+    return buildFeedUrlsForToken(feedLink.token, feedOnly, calMeta.fileSlug);
+  }, [feedLink?.token, feedOnly, calMeta.fileSlug]);
+
+  if (!open) return null;
+
+  const groupLabel = resolvedGroupLabel;
 
   const handleCopyUrl = async () => {
     if (!activeUrls?.httpsUrl || !navigator.clipboard) return;
@@ -256,16 +297,14 @@ export function CalendarSubscribeModal({
   };
 
   const handleDownloadIcs = (targetWeek: number | null) => {
-    const disciplineFilter =
-      resolvedTarget.scope === 'coach' && resolvedTarget.trainingGroup?.startsWith('discipline:')
-        ? (resolvedTarget.trainingGroup.slice('discipline:'.length) as DisciplineId)
-        : null;
     const ics = generateScheduleIcs({
       teamName,
+      teamShortName,
       seasonName,
+      seasonSport,
       scope: resolvedTarget.scope,
       groupId: resolvedTarget.trainingGroup ?? targetAthlete.trainingGroup,
-      disciplineFilter,
+      disciplineFilter: resolvedDisciplineFilter,
       athlete: resolvedTarget.scope === 'athlete' ? targetAthlete : null,
       workouts,
       events,
@@ -279,18 +318,10 @@ export function CalendarSubscribeModal({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    const scopeSlug =
-      resolvedTarget.scope === 'coach'
-        ? disciplineFilter
-          ? `all-${disciplineFilter.replace(/[^a-z0-9]+/gi, '-')}-groups`
-          : 'coach-master'
-        : resolvedTarget.scope === 'group'
-          ? (resolvedTarget.trainingGroup ?? 'group').toLowerCase().replace(/[^a-z0-9]+/g, '-')
-          : targetAthlete.displayName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
     a.download =
       targetWeek != null
-        ? `tempohq-week-${targetWeek}-${scopeSlug}.ics`
-        : `tempohq-season-${scopeSlug}.ics`;
+        ? `${calMeta.fileSlug}-week-${targetWeek}.ics`
+        : `${calMeta.fileSlug}.ics`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -485,6 +516,15 @@ export function CalendarSubscribeModal({
               </div>
             ) : activeUrls ? (
               <>
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    Calendar Name
+                  </span>
+                  <span className="text-xs font-extrabold text-[var(--text-primary)]">
+                    {calMeta.calTitle}
+                  </span>
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <a
                     href={activeUrls.webcalUrl}
@@ -538,7 +578,7 @@ export function CalendarSubscribeModal({
                   <span>
                     iPhone/Mac opens Calendar automatically via <code className="font-mono">webcal://</code>.
                     On Google Calendar, tap &ldquo;Subscribe in Google Calendar&rdquo; (or paste the copied URL under{' '}
-                    <em>Other calendars &rarr; From URL</em>).
+                    <em>Other calendars &rarr; From URL</em>). Google Calendar may show the link for a moment until its initial sync finishes (refreshing displays <strong>{calMeta.calTitle}</strong>; unsubscribe any old feed URL first before re-adding).
                   </span>
                 </p>
               </>

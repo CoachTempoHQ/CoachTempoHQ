@@ -81,6 +81,7 @@ export function computeDirtySettingsSections(
       cleanDraft.coachingMode !== cleanSaved.coachingMode ||
       (cleanDraft.teamLevel ?? 'high_school') !== (cleanSaved.teamLevel ?? 'high_school') ||
       cleanDraft.teamName !== cleanSaved.teamName ||
+      (cleanDraft.teamShortName ?? '') !== (cleanSaved.teamShortName ?? '') ||
       cleanDraft.teamSubtitle !== cleanSaved.teamSubtitle ||
       cleanDraft.primaryColor !== cleanSaved.primaryColor ||
       cleanDraft.accentColor !== cleanSaved.accentColor ||
