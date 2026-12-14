@@ -13,11 +13,17 @@ import {
 import type {
   Athlete,
   CoachingMode,
+  DisciplineId,
   TeamEvent,
   TrainingBand,
   Workout,
 } from '../types/domain';
 import { getBandDisplayName } from '../lib/groupColors';
+import {
+  DISCIPLINE_DISPLAY_ORDER,
+  getBandDiscipline,
+  getDisciplineMeta,
+} from '../lib/disciplines';
 import { TrainingBandOptions } from './TrainingBandOptions';
 import { generateScheduleIcs } from '../engine/calendarFeed';
 import {
@@ -42,6 +48,7 @@ interface CalendarSubscribeModalProps {
   isParent: boolean;
   isCloudSession: boolean;
   initialOnly?: 'all' | 'events';
+  initialChoice?: string | null;
   onNotify: (msg: string) => void;
   onClose: () => void;
 }
@@ -61,6 +68,7 @@ export function CalendarSubscribeModal({
   isParent,
   isCloudSession,
   initialOnly = 'all',
+  initialChoice = null,
   onNotify,
   onClose,
 }: CalendarSubscribeModalProps) {
@@ -75,14 +83,58 @@ export function CalendarSubscribeModal({
   const defaultAdultRunner = activeAdultRunners.some((a) => a.id === athlete.id)
     ? athlete
     : activeAdultRunners[0];
-  const defaultChoice =
-    isCoach && !isAdult
+
+  const summaryDisciplines = useMemo(() => {
+    if (!isCoach || isAdult) return [];
+    const ordered: DisciplineId[] = [
+      'distance',
+      ...DISCIPLINE_DISPLAY_ORDER.filter((d) => d !== 'distance'),
+    ];
+    const groups = ordered
+      .map((discId) => ({
+        id: discId,
+        label: getDisciplineMeta(discId).label,
+        bands: trainingBands.filter((b) => getBandDiscipline(b) === discId),
+      }))
+      .filter((entry) => entry.bands.length > 0);
+    const hasMultipleDisciplines = groups.length >= 2;
+    return groups.filter((entry) => hasMultipleDisciplines || entry.bands.length >= 2);
+  }, [isCoach, isAdult, trainingBands]);
+
+  const computeDefaultChoice = useCallback(() => {
+    if (initialChoice) {
+      if (initialChoice === 'coach' && isCoach && !isAdult) return 'coach';
+      if (initialChoice.startsWith('coach-discipline:') && isCoach && !isAdult) {
+        const discId = initialChoice.slice('coach-discipline:'.length);
+        if (summaryDisciplines.some((d) => d.id === discId)) return initialChoice;
+      }
+      if (initialChoice.startsWith('group:') && !isParent && !isAdult) {
+        const grp = initialChoice.slice('group:'.length);
+        if (trainingBands.some((b) => b.id === grp)) return initialChoice;
+      }
+      if (initialChoice.startsWith('athlete:') && isCoachAdultPicker) {
+        const athId = initialChoice.slice('athlete:'.length);
+        if (activeAdultRunners.some((a) => a.id === athId)) return initialChoice;
+      }
+    }
+    return isCoach && !isAdult
       ? 'coach'
       : isCoachAdultPicker
         ? `athlete:${defaultAdultRunner.id}`
         : 'athlete';
+  }, [
+    initialChoice,
+    isCoach,
+    isAdult,
+    isParent,
+    isCoachAdultPicker,
+    summaryDisciplines,
+    trainingBands,
+    activeAdultRunners,
+    defaultAdultRunner.id,
+  ]);
 
-  const [selectedChoice, setSelectedChoice] = useState<string>(defaultChoice);
+  const [selectedChoice, setSelectedChoice] = useState<string>(computeDefaultChoice);
   const [feedOnly, setFeedOnly] = useState<'all' | 'events'>(initialOnly);
   const [feedLink, setFeedLink] = useState<CalendarFeedLink | null>(null);
   const [loading, setLoading] = useState(false);
@@ -92,17 +144,11 @@ export function CalendarSubscribeModal({
 
   useEffect(() => {
     if (!open) return;
-    setSelectedChoice(
-      isCoach && !isAdult
-        ? 'coach'
-        : isCoachAdultPicker
-          ? `athlete:${defaultAdultRunner.id}`
-          : 'athlete'
-    );
+    setSelectedChoice(computeDefaultChoice());
     setFeedOnly(initialOnly);
     setCopied(false);
     setErrorMsg(null);
-  }, [open, isCoach, isAdult, isCoachAdultPicker, initialOnly, athlete.id, defaultAdultRunner.id]);
+  }, [open, initialOnly, athlete.id, computeDefaultChoice]);
 
   const targetAthlete = useMemo(() => {
     if (selectedChoice.startsWith('athlete:')) {
@@ -119,6 +165,10 @@ export function CalendarSubscribeModal({
   }>(() => {
     if (selectedChoice === 'coach' && isCoach && !isAdult) {
       return { scope: 'coach', athleteId: null, trainingGroup: null };
+    }
+    if (selectedChoice.startsWith('coach-discipline:') && isCoach && !isAdult) {
+      const discId = selectedChoice.slice('coach-discipline:'.length);
+      return { scope: 'coach', athleteId: null, trainingGroup: `discipline:${discId}` };
     }
     if (selectedChoice.startsWith('group:') && !isParent && !isAdult) {
       const grp = selectedChoice.slice('group:'.length);
@@ -206,11 +256,16 @@ export function CalendarSubscribeModal({
   };
 
   const handleDownloadIcs = (targetWeek: number | null) => {
+    const disciplineFilter =
+      resolvedTarget.scope === 'coach' && resolvedTarget.trainingGroup?.startsWith('discipline:')
+        ? (resolvedTarget.trainingGroup.slice('discipline:'.length) as DisciplineId)
+        : null;
     const ics = generateScheduleIcs({
       teamName,
       seasonName,
       scope: resolvedTarget.scope,
       groupId: resolvedTarget.trainingGroup ?? targetAthlete.trainingGroup,
+      disciplineFilter,
       athlete: resolvedTarget.scope === 'athlete' ? targetAthlete : null,
       workouts,
       events,
@@ -226,7 +281,9 @@ export function CalendarSubscribeModal({
     a.href = url;
     const scopeSlug =
       resolvedTarget.scope === 'coach'
-        ? 'coach-master'
+        ? disciplineFilter
+          ? `all-${disciplineFilter.replace(/[^a-z0-9]+/gi, '-')}-groups`
+          : 'coach-master'
         : resolvedTarget.scope === 'group'
           ? (resolvedTarget.trainingGroup ?? 'group').toLowerCase().replace(/[^a-z0-9]+/g, '-')
           : targetAthlete.displayName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
@@ -298,7 +355,16 @@ export function CalendarSubscribeModal({
                   onChange={(e) => setSelectedChoice(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs font-bold text-[var(--text-primary)]"
                 >
-                  {isCoach && <option value="coach">Coach Master Calendar (All Groups)</option>}
+                  {isCoach && (
+                    <optgroup label="Coach Summary Calendars">
+                      {summaryDisciplines.map((disc) => (
+                        <option key={disc.id} value={`coach-discipline:${disc.id}`}>
+                          All {disc.label} Groups ({disc.bands.map((b) => b.name).join(', ')})
+                        </option>
+                      ))}
+                      <option value="coach">Coach Master Calendar (All Team Groups)</option>
+                    </optgroup>
+                  )}
                   {!isCoach && (
                     <option value="athlete">
                       My Dynamic Schedule ({targetAthlete.displayName} — {groupLabel})

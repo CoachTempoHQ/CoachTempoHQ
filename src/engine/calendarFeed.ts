@@ -1,12 +1,17 @@
 import type {
   Athlete,
   CoachingMode,
+  DisciplineId,
   TeamEvent,
   TrainingBand,
   Workout,
 } from '../types/domain';
 import { getBandDisplayName } from '../lib/groupColors';
-import { resolveDisciplineDayDetails } from '../lib/disciplines';
+import {
+  getBandDiscipline,
+  getDisciplineMeta,
+  resolveDisciplineDayDetails,
+} from '../lib/disciplines';
 import { resolveGroupPrescription } from './schedule';
 import { resolveAdultWorkoutPrescription } from './adultPlanner';
 import { getTransportPolicyLabel } from './meets';
@@ -146,6 +151,7 @@ export function generateScheduleIcs(params: {
   seasonName?: string;
   scope: 'athlete' | 'group' | 'coach';
   groupId?: string;
+  disciplineFilter?: DisciplineId | null;
   athlete?: Athlete | null;
   workouts: Workout[];
   events: TeamEvent[];
@@ -160,6 +166,7 @@ export function generateScheduleIcs(params: {
     seasonName,
     scope,
     groupId,
+    disciplineFilter,
     athlete,
     workouts,
     events,
@@ -171,6 +178,14 @@ export function generateScheduleIcs(params: {
   } = params;
 
   const isAdult = coachingMode === 'adult';
+  const resolvedDisciplineFilter =
+    scope === 'coach' && !isAdult
+      ? (disciplineFilter ??
+        (groupId?.startsWith('discipline:')
+          ? (groupId.slice('discipline:'.length) as DisciplineId)
+          : null))
+      : null;
+
   const targetGroup =
     scope === 'athlete'
       ? athlete?.trainingGroup || groupId || trainingBands[0]?.id || 'Blue'
@@ -180,7 +195,9 @@ export function generateScheduleIcs(params: {
   const scopeLabel = !includeWorkouts
     ? 'Meets & Events'
     : scope === 'coach'
-      ? 'Coach Master Schedule'
+      ? resolvedDisciplineFilter
+        ? `All ${getDisciplineMeta(resolvedDisciplineFilter).label} Groups`
+        : 'Coach Master Schedule'
       : scope === 'athlete' && athlete?.displayName
         ? `${athlete.displayName} (${targetGroupName})`
         : `${targetGroupName} Group`;
@@ -260,7 +277,9 @@ export function generateScheduleIcs(params: {
 
   const uidScope =
     scope === 'coach'
-      ? 'coach'
+      ? resolvedDisciplineFilter
+        ? `coach-${resolvedDisciplineFilter}`
+        : 'coach'
       : scope === 'athlete'
         ? `ath-${athlete?.id ?? targetGroup}`
         : `grp-${targetGroup}`;
@@ -269,23 +288,62 @@ export function generateScheduleIcs(params: {
     if (!w.workoutDate) continue;
 
     if (scope === 'coach' && !isAdult) {
-      if (w.workoutCategory.toLowerCase() === 'off') continue;
-      const win = parsePracticeTimeWindow(w.practiceTime, w.isOyo);
-      const bandLines = (trainingBands.length > 0 ? trainingBands : [{ id: 'Blue', name: 'Blue', color: '#2563EB' }]).map((b) => {
+      const allSummaryBands =
+        trainingBands.length > 0
+          ? trainingBands
+          : [{ id: 'Blue', name: 'Blue', color: '#2563EB' }];
+      const filteredSummaryBands = resolvedDisciplineFilter
+        ? allSummaryBands.filter((b) => getBandDiscipline(b) === resolvedDisciplineFilter)
+        : allSummaryBands;
+      const summaryBands =
+        filteredSummaryBands.length > 0 ? filteredSummaryBands : allSummaryBands;
+
+      const dayDetails = resolvedDisciplineFilter
+        ? resolveDisciplineDayDetails(w, resolvedDisciplineFilter)
+        : {
+            practiceTime: w.practiceTime,
+            location: w.location,
+            isOyo: w.isOyo,
+            workoutCategory: w.workoutCategory,
+            primaryPaceZone: w.primaryPaceZone,
+            stridesRx: w.stridesRx,
+            routines: w.routines,
+            coachNotes: w.coachNotes,
+          };
+
+      const resolvedPerBand = summaryBands.map((b) => {
         const rx = resolveGroupPrescription(w, b.id, w.phase === 'Post-Season', trainingBands);
-        const text = rx.details && rx.details !== rx.title ? `${rx.title} (${rx.details})` : rx.title;
+        const category = rx.workoutCategory ?? dayDetails.workoutCategory;
+        return { band: b, rx, category };
+      });
+      if (resolvedPerBand.every((entry) => entry.category.toLowerCase() === 'off')) continue;
+
+      const win = parsePracticeTimeWindow(dayDetails.practiceTime, dayDetails.isOyo);
+      const bandLines = resolvedPerBand.map(({ band: b, rx, category }) => {
+        if (category.toLowerCase() === 'off') {
+          return `${b.name}: Off`;
+        }
+        const text =
+          rx.details && rx.details !== rx.title ? `${rx.title} (${rx.details})` : rx.title;
+        if (category !== dayDetails.workoutCategory) {
+          return `${b.name}: [${category}] ${text}`;
+        }
         return `${b.name}: ${text}`;
       });
       const desc = [
-        `Workout Category: ${w.workoutCategory}`,
+        `Workout Category: ${dayDetails.workoutCategory}`,
         ...bandLines,
-        w.primaryPaceZone ? `Primary Pace Zone: ${w.primaryPaceZone}` : '',
-        w.stridesRx ? `Strides: ${w.stridesRx}` : '',
-        w.routines.length > 0 ? `Routines: ${w.routines.join(', ')}` : '',
-        w.coachNotes ? `Notes: ${w.coachNotes}` : '',
+        dayDetails.primaryPaceZone ? `Primary Pace Zone: ${dayDetails.primaryPaceZone}` : '',
+        dayDetails.stridesRx ? `Strides: ${dayDetails.stridesRx}` : '',
+        dayDetails.routines.length > 0 ? `Routines: ${dayDetails.routines.join(', ')}` : '',
+        dayDetails.coachNotes ? `Notes: ${dayDetails.coachNotes}` : '',
       ]
         .filter(Boolean)
         .join('\n');
+
+      const summaryTitle = resolvedDisciplineFilter
+        ? `${teamName} ${getDisciplineMeta(resolvedDisciplineFilter).label}: ${dayDetails.workoutCategory}`
+        : `${teamName}: ${dayDetails.workoutCategory}`;
 
       lines.push('BEGIN:VEVENT');
       lines.push(`UID:tempohq-w-${w.id}-${uidScope}@tempohq.app`);
@@ -301,8 +359,10 @@ export function generateScheduleIcs(params: {
           `DTEND;TZID=${TZID}:${formatIcsDateTime(w.workoutDate, win.endH, win.endM)}`
         );
       }
-      lines.push(`SUMMARY:${escapeIcsText(`${teamName}: ${w.workoutCategory}`)}`);
-      lines.push(`LOCATION:${escapeIcsText(win.allDay ? 'On Your Own' : w.location || 'Track')}`);
+      lines.push(`SUMMARY:${escapeIcsText(summaryTitle)}`);
+      lines.push(
+        `LOCATION:${escapeIcsText(win.allDay ? 'On Your Own' : dayDetails.location || 'Track')}`
+      );
       lines.push(`DESCRIPTION:${escapeIcsText(desc)}`);
       lines.push('STATUS:CONFIRMED');
       lines.push('END:VEVENT');

@@ -2,6 +2,7 @@ import type {
   AnyTrainingGroup,
   Athlete,
   CoachingMode,
+  DisciplineId,
   RaceResult,
   Season,
   TeamEvent,
@@ -25,6 +26,20 @@ import { DEFAULT_TRAINING_BANDS } from '../lib/teamSettings';
 
 export type MonthlyCellTone = 'meet' | 'quality' | 'aerobic' | 'off' | 'empty';
 
+export interface MonthlyBandSummary {
+  bandId: string;
+  bandName: string;
+  color: string;
+  category: WorkoutCategory;
+  title: string;
+  details: string;
+  isOff: boolean;
+  isOverride: boolean;
+  estMiles: number;
+  estMinutes: number;
+  estMeters: number;
+}
+
 export interface MonthlyDayCell {
   date: string; // YYYY-MM-DD
   dayOfMonth: number;
@@ -45,6 +60,7 @@ export interface MonthlyDayCell {
   estMiles: number;
   estMinutes: number;
   estMeters: number;
+  bandSummaries?: MonthlyBandSummary[];
   events: TeamEvent[];
 }
 
@@ -65,6 +81,8 @@ export interface MonthlyPlanModel {
   monthLabel: string;
   weeks: MonthlyWeekRow[];
   isSprintFocus: boolean;
+  summaryDiscipline?: DisciplineId | null;
+  summaryBands?: TrainingBand[];
   plannedSessionsInMonth: number;
   qualitySessionsInMonth: number;
   meetsInMonth: number;
@@ -186,6 +204,7 @@ export interface BuildMonthlyPlanParams {
   trainingBands?: TrainingBand[];
   coachingMode?: CoachingMode;
   selectedBandId?: AnyTrainingGroup;
+  selectedDisciplineSummary?: DisciplineId | null;
   selectedAthleteId?: string | null;
 }
 
@@ -203,14 +222,26 @@ export function buildMonthlyPlanModel(params: BuildMonthlyPlanParams): MonthlyPl
     trainingBands = DEFAULT_TRAINING_BANDS,
     coachingMode = 'high_school',
     selectedBandId,
+    selectedDisciplineSummary = null,
     selectedAthleteId,
   } = params;
 
   const isAdult = coachingMode === 'adult';
-  const activeBand =
-    trainingBands.find((b) => b.id === selectedBandId) ??
-    trainingBands[0] ??
-    DEFAULT_TRAINING_BANDS[0];
+  const summaryBandsList =
+    !isAdult && selectedDisciplineSummary
+      ? (() => {
+          const filtered = trainingBands.filter(
+            (b) => getBandDiscipline(b) === selectedDisciplineSummary
+          );
+          return filtered.length > 0 ? filtered : trainingBands;
+        })()
+      : null;
+
+  const activeBand = summaryBandsList
+    ? (summaryBandsList[0] ?? DEFAULT_TRAINING_BANDS[0])
+    : (trainingBands.find((b) => b.id === selectedBandId) ??
+      trainingBands[0] ??
+      DEFAULT_TRAINING_BANDS[0]);
   const effectiveBandId = activeBand.id as AnyTrainingGroup;
   const bandDiscipline = getBandDiscipline(activeBand);
   const isSprintFocus =
@@ -252,6 +283,26 @@ export function buildMonthlyPlanModel(params: BuildMonthlyPlanParams): MonthlyPl
     vdotTable,
     trainingBands,
   });
+
+  const summaryVdotMap = new Map<string, VdotEntry>();
+  if (summaryBandsList) {
+    for (const sb of summaryBandsList) {
+      summaryVdotMap.set(
+        sb.id,
+        sb.id === effectiveBandId
+          ? vdotEntry
+          : resolveRepresentativeVdotEntry({
+              isAdult: false,
+              selectedBandId: sb.id as AnyTrainingGroup,
+              athletes,
+              results,
+              activeSeasonId: season?.id ?? null,
+              vdotTable,
+              trainingBands,
+            })
+      );
+    }
+  }
 
   const firstOfMonthIso = formatIsoYearMonth(year, monthIndex0, 1);
   const daysInMonth = getMonthDaysCount(year, monthIndex0);
@@ -312,6 +363,7 @@ export function buildMonthlyPlanModel(params: BuildMonthlyPlanParams): MonthlyPl
       let estMiles = 0;
       let estMinutes = 0;
       let estMeters = 0;
+      let bandSummaries: MonthlyBandSummary[] | undefined;
 
       if (w) {
         const dayDetails = isAdult
@@ -353,6 +405,61 @@ export function buildMonthlyPlanModel(params: BuildMonthlyPlanParams): MonthlyPl
           estMiles = minMi.miles ?? 0;
           const sprintVol = estimatePrescribedSprintMeters(rx, effectiveCategory);
           estMeters = sprintVol.totalMeters;
+        }
+
+        if (summaryBandsList && summaryBandsList.length > 0) {
+          bandSummaries = summaryBandsList.map((sb) => {
+            const bandRx = resolveGroupPrescription(
+              w,
+              sb.id as AnyTrainingGroup,
+              false,
+              trainingBands
+            );
+            const bandEff = resolveEffectiveGroupDay({
+              workout: w,
+              rx: bandRx,
+              dayCategory: dayDetails.workoutCategory,
+              dayStridesRx: dayDetails.stridesRx,
+              dayRoutines: dayDetails.routines,
+            });
+            const bandVdot = summaryVdotMap.get(sb.id) ?? vdotEntry;
+            let bMiles = 0;
+            let bMinutes = 0;
+            let bMeters = 0;
+            if (!bandEff.isOff) {
+              const bMinMi = estimatePrescribedMinutesAndMiles(
+                bandRx,
+                bandVdot,
+                bandEff.effectiveCategory
+              );
+              bMinutes = bMinMi.minutes ?? 0;
+              bMiles = bMinMi.miles ?? 0;
+              bMeters = estimatePrescribedSprintMeters(
+                bandRx,
+                bandEff.effectiveCategory
+              ).totalMeters;
+            }
+            const isOverride = bandEff.isOff
+              ? dayDetails.workoutCategory !== 'Off'
+              : bandEff.effectiveCategory !== dayDetails.workoutCategory;
+            return {
+              bandId: sb.id,
+              bandName: sb.name || sb.id,
+              color: sb.color || '#2563EB',
+              category: bandEff.effectiveCategory,
+              title: bandEff.isOff ? 'Off' : bandRx.title || bandEff.effectiveCategory,
+              details: bandEff.isOff ? '' : bandRx.details,
+              isOff: bandEff.isOff,
+              isOverride,
+              estMiles: Math.round(bMiles * 10) / 10,
+              estMinutes: Math.round(bMinutes),
+              estMeters: Math.round(bMeters),
+            };
+          });
+
+          if (bandSummaries.every((bs) => bs.isOff)) {
+            effectiveCategory = 'Off';
+          }
         }
       }
 
@@ -399,6 +506,7 @@ export function buildMonthlyPlanModel(params: BuildMonthlyPlanParams): MonthlyPl
         estMiles: Math.round(estMiles * 10) / 10,
         estMinutes: Math.round(estMinutes),
         estMeters: Math.round(estMeters),
+        ...(bandSummaries ? { bandSummaries } : {}),
         events: dayEvents,
       });
     }
@@ -433,6 +541,8 @@ export function buildMonthlyPlanModel(params: BuildMonthlyPlanParams): MonthlyPl
     monthLabel,
     weeks,
     isSprintFocus,
+    summaryDiscipline: summaryBandsList ? selectedDisciplineSummary : null,
+    summaryBands: summaryBandsList ?? undefined,
     plannedSessionsInMonth,
     qualitySessionsInMonth,
     meetsInMonth,

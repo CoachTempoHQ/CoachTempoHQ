@@ -13,6 +13,7 @@ import type {
   AnyTrainingGroup,
   Athlete,
   CoachingMode,
+  DisciplineId,
   RaceResult,
   Season,
   TeamEvent,
@@ -23,11 +24,17 @@ import type {
 import {
   buildMonthlyPlanModel,
   parseYearMonthFromIso,
+  type MonthlyBandSummary,
   type MonthlyCellTone,
   type MonthlyDayCell,
 } from '../../engine/monthlyPlan';
 import { getBandDisplayName, getBandPillProps } from '../../lib/groupColors';
-import { DEFAULT_TRAINING_BANDS } from '../../lib/teamSettings';
+import {
+  DISCIPLINE_DISPLAY_ORDER,
+  getBandDiscipline,
+  getDisciplineMeta,
+} from '../../lib/disciplines';
+import { DEFAULT_TRAINING_BANDS, normalizeHexColor } from '../../lib/teamSettings';
 import { TrainingBandOptions } from '../TrainingBandOptions';
 
 interface MonthlyPlanCalendarProps {
@@ -40,7 +47,7 @@ interface MonthlyPlanCalendarProps {
   todayIso: string;
   trainingBands?: TrainingBand[];
   coachingMode?: CoachingMode;
-  onOpenCalendarSubscribe?: (initialOnly?: 'all' | 'events') => void;
+  onOpenCalendarSubscribe?: (initialOnly?: 'all' | 'events', initialChoice?: string) => void;
   onOpenWeekInPlanner: (weekNum: number, openDate?: string) => void;
 }
 
@@ -74,6 +81,20 @@ function shortCategoryLabel(category: string): string {
   return category;
 }
 
+function compactBandSummaryLabel(bs: MonthlyBandSummary, dayCategory: string): string {
+  if (bs.isOff || bs.category === 'Off') return 'Off';
+  const rawTitle = (bs.title || bs.category).trim();
+  const concise = rawTitle
+    .replace(/\b(\d+(?:\.\d+)?)\s*(?:minutes|min)\s+(?:Easy Run|Long Run|Run)\b/i, '$1m')
+    .replace(/\b(\d+(?:\.\d+)?)\s*(?:minutes|min)\b/i, '$1m')
+    .replace(/\bCross[- ]Training\b/i, 'XT')
+    .replace(/\bRecovery\b/i, 'Rec');
+  if (bs.isOverride && bs.category !== dayCategory) {
+    return `${shortCategoryLabel(bs.category)}: ${concise}`;
+  }
+  return concise;
+}
+
 function formatFullWeekdayDate(isoDate: string): string {
   const dt = new Date(`${isoDate}T12:00:00Z`);
   return dt.toLocaleDateString('en-US', {
@@ -100,22 +121,71 @@ export function MonthlyPlanCalendar({
   const isAdult = coachingMode === 'adult';
   const initialYm = useMemo(() => parseYearMonthFromIso(todayIso), [todayIso]);
 
+  const summaryDisciplines = useMemo(() => {
+    if (isAdult) return [];
+    const ordered: DisciplineId[] = [
+      'distance',
+      ...DISCIPLINE_DISPLAY_ORDER.filter((d) => d !== 'distance'),
+    ];
+    return ordered
+      .map((discId) => ({
+        id: discId,
+        label: getDisciplineMeta(discId).label,
+        bands: trainingBands.filter((b) => getBandDiscipline(b) === discId),
+      }))
+      .filter((entry) => entry.bands.length >= 2);
+  }, [isAdult, trainingBands]);
+
   const [viewYear, setViewYear] = useState(initialYm.year);
   const [viewMonth0, setViewMonth0] = useState(initialYm.monthIndex0);
-  const [selectedBandId, setSelectedBandId] = useState<AnyTrainingGroup>(
-    () => (trainingBands[0]?.id ?? 'Blue') as AnyTrainingGroup
-  );
+  const [selectedLens, setSelectedLens] = useState<string>(() => {
+    if (!isAdult && summaryDisciplines.length > 0) {
+      return `discipline:${summaryDisciplines[0].id}`;
+    }
+    return trainingBands[0]?.id ?? 'Blue';
+  });
   const [selectedAthleteId, setSelectedAthleteId] = useState<string>(
     () => athletes[0]?.id ?? ''
   );
   const [selectedDate, setSelectedDate] = useState<string | null>(todayIso);
 
-  // Sync band selection when Coach Discipline Scope changes available bands
-  useEffect(() => {
-    if (trainingBands.length > 0 && !trainingBands.some((b) => b.id === selectedBandId)) {
-      setSelectedBandId(trainingBands[0].id as AnyTrainingGroup);
+  const selectedDisciplineSummary: DisciplineId | null = useMemo(() => {
+    if (isAdult || !selectedLens.startsWith('discipline:')) return null;
+    const discId = selectedLens.slice('discipline:'.length) as DisciplineId;
+    return summaryDisciplines.some((d) => d.id === discId) ? discId : null;
+  }, [isAdult, selectedLens, summaryDisciplines]);
+
+  const selectedBandId = useMemo<AnyTrainingGroup>(() => {
+    if (selectedDisciplineSummary) {
+      const firstBand = summaryDisciplines.find((d) => d.id === selectedDisciplineSummary)?.bands[0];
+      if (firstBand) return firstBand.id as AnyTrainingGroup;
     }
-  }, [trainingBands, selectedBandId]);
+    if (trainingBands.some((b) => b.id === selectedLens)) {
+      return selectedLens as AnyTrainingGroup;
+    }
+    return (trainingBands[0]?.id ?? 'Blue') as AnyTrainingGroup;
+  }, [selectedDisciplineSummary, summaryDisciplines, trainingBands, selectedLens]);
+
+  // Sync lens selection when Coach Discipline Scope changes available bands
+  useEffect(() => {
+    if (isAdult) return;
+    if (selectedLens.startsWith('discipline:')) {
+      const discId = selectedLens.slice('discipline:'.length);
+      if (!summaryDisciplines.some((d) => d.id === discId)) {
+        if (summaryDisciplines.length > 0) {
+          setSelectedLens(`discipline:${summaryDisciplines[0].id}`);
+        } else if (trainingBands[0]) {
+          setSelectedLens(trainingBands[0].id);
+        }
+      }
+    } else if (trainingBands.length > 0 && !trainingBands.some((b) => b.id === selectedLens)) {
+      if (summaryDisciplines.length > 0) {
+        setSelectedLens(`discipline:${summaryDisciplines[0].id}`);
+      } else {
+        setSelectedLens(trainingBands[0].id);
+      }
+    }
+  }, [isAdult, trainingBands, summaryDisciplines, selectedLens]);
 
   useEffect(() => {
     if (isAdult && athletes.length > 0 && !athletes.some((a) => a.id === selectedAthleteId)) {
@@ -138,6 +208,7 @@ export function MonthlyPlanCalendar({
         trainingBands,
         coachingMode,
         selectedBandId,
+        selectedDisciplineSummary,
         selectedAthleteId,
       }),
     [
@@ -153,6 +224,7 @@ export function MonthlyPlanCalendar({
       trainingBands,
       coachingMode,
       selectedBandId,
+      selectedDisciplineSummary,
       selectedAthleteId,
     ]
   );
@@ -189,6 +261,9 @@ export function MonthlyPlanCalendar({
   }, [workouts, isAdult, selectedAthleteId, season]);
 
   const activeBandPill = getBandPillProps(selectedBandId, trainingBands);
+  const activeSummaryMeta = selectedDisciplineSummary
+    ? summaryDisciplines.find((d) => d.id === selectedDisciplineSummary) ?? null
+    : null;
 
   return (
     <div className="space-y-4">
@@ -257,18 +332,44 @@ export function MonthlyPlanCalendar({
               )
             ) : (
               <div className="flex items-center gap-1.5">
-                <span
-                  style={activeBandPill.style}
-                  className={`px-2 py-0.5 rounded-full border text-[10px] font-extrabold ${activeBandPill.className}`}
-                >
-                  {getBandDisplayName(selectedBandId, trainingBands)}
-                </span>
+                {activeSummaryMeta ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full border border-[var(--brand-accent)]/40 bg-[var(--gold-soft)] text-[10px] font-extrabold text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">
+                    <span className="inline-flex items-center -space-x-0.5">
+                      {activeSummaryMeta.bands.map((b) => (
+                        <span
+                          key={b.id}
+                          className="w-2 h-2 rounded-full ring-1 ring-white/80 dark:ring-black/40"
+                          style={{ backgroundColor: normalizeHexColor(b.color, '#2563EB') }}
+                        />
+                      ))}
+                    </span>
+                    <span>
+                      {activeSummaryMeta.label} ({activeSummaryMeta.bands.length})
+                    </span>
+                  </span>
+                ) : (
+                  <span
+                    style={activeBandPill.style}
+                    className={`px-2 py-0.5 rounded-full border text-[10px] font-extrabold ${activeBandPill.className}`}
+                  >
+                    {getBandDisplayName(selectedBandId, trainingBands)}
+                  </span>
+                )}
                 <select
-                  aria-label="Select training group for monthly calendar"
-                  value={selectedBandId}
-                  onChange={(e) => setSelectedBandId(e.target.value as AnyTrainingGroup)}
+                  aria-label="Select discipline summary or training group for monthly calendar"
+                  value={selectedDisciplineSummary ? `discipline:${selectedDisciplineSummary}` : selectedBandId}
+                  onChange={(e) => setSelectedLens(e.target.value)}
                   className="px-2.5 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-bold"
                 >
+                  {summaryDisciplines.length > 0 && (
+                    <optgroup label="All Groups by Discipline">
+                      {summaryDisciplines.map((disc) => (
+                        <option key={disc.id} value={`discipline:${disc.id}`}>
+                          All {disc.label} Groups ({disc.bands.map((b) => b.name).join(', ')})
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
                   <TrainingBandOptions trainingBands={trainingBands} />
                 </select>
               </div>
@@ -277,7 +378,16 @@ export function MonthlyPlanCalendar({
             {onOpenCalendarSubscribe && (
               <button
                 type="button"
-                onClick={() => onOpenCalendarSubscribe('all')}
+                onClick={() =>
+                  onOpenCalendarSubscribe(
+                    'all',
+                    selectedDisciplineSummary
+                      ? `coach-discipline:${selectedDisciplineSummary}`
+                      : !isAdult
+                        ? `group:${selectedBandId}`
+                        : undefined
+                  )
+                }
                 title="Subscribe in Apple Calendar or Google Calendar"
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-bold"
               >
@@ -381,7 +491,11 @@ export function MonthlyPlanCalendar({
                           type="button"
                           onClick={() => setSelectedDate(cell.date)}
                           onDoubleClick={() => onOpenWeekInPlanner(cell.weekNum, cell.date)}
-                          className={`w-full min-h-[78px] p-1.5 text-left flex flex-col justify-between gap-1 transition ${
+                          className={`w-full ${
+                            cell.bandSummaries && cell.bandSummaries.length > 0
+                              ? 'min-h-[98px]'
+                              : 'min-h-[78px]'
+                          } p-1.5 text-left flex flex-col justify-between gap-1 transition ${
                             !cell.inCurrentMonth ? 'opacity-45' : ''
                           } ${
                             isSelected
@@ -412,7 +526,51 @@ export function MonthlyPlanCalendar({
                             </div>
                           </div>
 
-                          {cell.effectiveCategory ? (
+                          {cell.bandSummaries && cell.bandSummaries.length > 0 ? (
+                            <div className="space-y-0.5 min-w-0 w-full">
+                              {cell.effectiveCategory && (
+                                <span
+                                  className={`inline-block max-w-full truncate px-1.5 py-0.2 rounded border text-[9px] font-bold ${TONE_BADGE_CLASSES[cell.tone]}`}
+                                >
+                                  {shortCategoryLabel(cell.effectiveCategory)}
+                                </span>
+                              )}
+                              {cell.effectiveCategory !== 'Off' && (
+                                <div className="space-y-0.5 pt-0.5">
+                                  {cell.bandSummaries.map((bs) => (
+                                    <div
+                                      key={bs.bandId}
+                                      className="flex items-center gap-1 min-w-0 text-[9px] leading-tight"
+                                    >
+                                      <span
+                                        className="w-1.5 h-1.5 rounded-full shrink-0"
+                                        style={{
+                                          backgroundColor: normalizeHexColor(bs.color, '#2563EB'),
+                                        }}
+                                      />
+                                      <span className="font-bold text-[var(--text-secondary)] shrink-0">
+                                        {bs.bandName}:
+                                      </span>
+                                      <span
+                                        className={`truncate ${
+                                          bs.isOff
+                                            ? 'text-[var(--text-muted)] italic'
+                                            : bs.isOverride
+                                              ? 'font-bold text-[var(--brand-primary)] dark:text-[var(--brand-accent)]'
+                                              : 'font-medium text-[var(--text-primary)]'
+                                        }`}
+                                      >
+                                        {compactBandSummaryLabel(
+                                          bs,
+                                          cell.effectiveCategory ?? ''
+                                        )}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          ) : cell.effectiveCategory ? (
                             <div className="space-y-0.5 min-w-0 w-full">
                               <span
                                 className={`inline-block max-w-full truncate px-1.5 py-0.2 rounded border text-[9px] font-bold ${TONE_BADGE_CLASSES[cell.tone]}`}
@@ -448,7 +606,7 @@ export function MonthlyPlanCalendar({
       {/* Selected Day Quick-Peek Drawer */}
       {selectedCell && (
         <section className="rounded-2xl border border-[var(--brand-accent)]/40 bg-[var(--bg-card)] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
-          <div className="space-y-1.5 min-w-0">
+          <div className="space-y-1.5 min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm font-extrabold">
                 {formatFullWeekdayDate(selectedCell.date)}
@@ -478,40 +636,104 @@ export function MonthlyPlanCalendar({
             </div>
 
             {selectedCell.workout ? (
-              <div className="space-y-1">
-                <p className="text-xs font-bold text-[var(--text-primary)]">
-                  {selectedCell.prescriptionTitle || selectedCell.effectiveCategory}
-                  {model.isSprintFocus
-                    ? selectedCell.estMeters > 0
-                      ? ` (${selectedCell.estMeters.toLocaleString()}m)`
-                      : ''
-                    : selectedCell.estMiles > 0
-                      ? ` (~${selectedCell.estMiles} mi)`
-                      : ''}
-                </p>
-                {selectedCell.prescriptionDetails && (
-                  <p className="text-xs text-[var(--text-secondary)]">
-                    {selectedCell.prescriptionDetails}
-                  </p>
-                )}
-                {(selectedCell.hasStrides || selectedCell.routines.length > 0) && (
-                  <div className="flex flex-wrap gap-1 pt-0.5">
-                    {selectedCell.hasStrides && (
-                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--gold-soft)] text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">
-                        Strides: {selectedCell.stridesRx}
-                      </span>
-                    )}
-                    {selectedCell.routines.map((r) => (
-                      <span
-                        key={r}
-                        className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--bg-surface)] text-[var(--text-secondary)]"
-                      >
-                        {r}
-                      </span>
-                    ))}
+              selectedCell.bandSummaries && selectedCell.bandSummaries.length > 0 ? (
+                <div className="space-y-2 w-full">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    {selectedCell.bandSummaries.map((bs) => {
+                      const pill = getBandPillProps(bs.bandId, trainingBands);
+                      return (
+                        <div
+                          key={bs.bandId}
+                          className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)]/75 p-2.5 space-y-1"
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span
+                              style={pill.style}
+                              className={`px-2 py-0.5 rounded-full border text-[10px] font-extrabold ${pill.className}`}
+                            >
+                              {bs.bandName}
+                            </span>
+                            <span className="text-[10px] font-semibold text-[var(--text-muted)] tabular-nums">
+                              {bs.isOverride ? `${bs.category} • ` : ''}
+                              {bs.isOff
+                                ? 'Off'
+                                : model.isSprintFocus
+                                  ? bs.estMeters > 0
+                                    ? `${bs.estMeters.toLocaleString()}m`
+                                    : ''
+                                  : bs.estMiles > 0
+                                    ? `~${bs.estMiles} mi`
+                                    : bs.estMinutes > 0
+                                      ? `${bs.estMinutes} min`
+                                      : ''}
+                            </span>
+                          </div>
+                          <p className="text-xs font-bold text-[var(--text-primary)] leading-snug">
+                            {bs.title}
+                          </p>
+                          {bs.details && bs.details !== bs.title && (
+                            <p className="text-[11px] text-[var(--text-secondary)] leading-snug">
+                              {bs.details}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
-                )}
-              </div>
+                  {(selectedCell.hasStrides || selectedCell.routines.length > 0) && (
+                    <div className="flex flex-wrap gap-1 pt-0.5">
+                      {selectedCell.hasStrides && (
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--gold-soft)] text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">
+                          Strides: {selectedCell.stridesRx}
+                        </span>
+                      )}
+                      {selectedCell.routines.map((r) => (
+                        <span
+                          key={r}
+                          className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--bg-surface)] text-[var(--text-secondary)]"
+                        >
+                          {r}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  <p className="text-xs font-bold text-[var(--text-primary)]">
+                    {selectedCell.prescriptionTitle || selectedCell.effectiveCategory}
+                    {model.isSprintFocus
+                      ? selectedCell.estMeters > 0
+                        ? ` (${selectedCell.estMeters.toLocaleString()}m)`
+                        : ''
+                      : selectedCell.estMiles > 0
+                        ? ` (~${selectedCell.estMiles} mi)`
+                        : ''}
+                  </p>
+                  {selectedCell.prescriptionDetails && (
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      {selectedCell.prescriptionDetails}
+                    </p>
+                  )}
+                  {(selectedCell.hasStrides || selectedCell.routines.length > 0) && (
+                    <div className="flex flex-wrap gap-1 pt-0.5">
+                      {selectedCell.hasStrides && (
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--gold-soft)] text-[var(--brand-primary)] dark:text-[var(--brand-accent)]">
+                          Strides: {selectedCell.stridesRx}
+                        </span>
+                      )}
+                      {selectedCell.routines.map((r) => (
+                        <span
+                          key={r}
+                          className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--bg-surface)] text-[var(--text-secondary)]"
+                        >
+                          {r}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )
             ) : (
               <p className="text-xs text-[var(--text-muted)]">
                 No workout saved for this day yet.
