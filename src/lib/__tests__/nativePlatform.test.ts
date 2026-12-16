@@ -11,10 +11,10 @@ describe('nativePlatform', () => {
     expect(NATIVE_OAUTH_CALLBACK_URL).toBe('com.tempohq.app://auth-callback');
     expect(
       getGoogleOAuthRedirectUrl(false, {
-        origin: 'https://tempohq.foundrylift.com',
+        origin: 'https://tempohq.run',
         pathname: '/',
       })
-    ).toBe('https://tempohq.foundrylift.com/');
+    ).toBe('https://tempohq.run/');
   });
 
   it('safely ignores malformed callback URLs', async () => {

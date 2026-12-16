@@ -825,6 +825,7 @@ function renderHeader(activePath = '/') {
           <a href="/#pricing">Pricing</a>
           <a href="/privacy.html"${activePath === '/privacy.html' ? ' aria-current="page"' : ''}>Privacy</a>
           <a href="/terms.html"${activePath === '/terms.html' ? ' aria-current="page"' : ''}>Terms</a>
+          <a href="/support.html"${activePath === '/support.html' ? ' aria-current="page"' : ''}>Support</a>
           <a class="btn-launch" href="${APP_ORIGIN}">Launch App &rarr;</a>
         </nav>
       </div>
@@ -842,6 +843,7 @@ function renderFooter() {
         </div>
         <div class="footer-links">
           <a href="${APP_ORIGIN}">Open App</a>
+          <a href="/support.html">Support</a>
           <a href="/privacy.html">Privacy Policy</a>
           <a href="/terms.html">Terms of Service</a>
           <a href="https://foundrylift.com">Foundry Lift</a>
@@ -1384,6 +1386,50 @@ function renderTermsPage() {
   });
 }
 
+function renderSupportPage() {
+  return renderPage({
+    title: 'Support — TempoHQ',
+    description: 'TempoHQ Support & Help Center',
+    activePath: '/support.html',
+    body: `
+      <main class="legal-wrap">
+        <article class="legal-card">
+          <h1>TempoHQ Support</h1>
+          <p class="effective">Bebop Solutions LLC &bull; Distance Running Coaching Platform</p>
+
+          <p>
+            Need help with your team workspace, athlete invite code, calendar subscription, or
+            mobile app? Email us anytime at
+            <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a> and we will respond promptly.
+          </p>
+
+          <h2>Common Questions</h2>
+          <ul>
+            <li>
+              <strong>How do athletes join a team?</strong> Ask your coach for your team invite link
+              or code, then sign in with Google or email on the join screen.
+            </li>
+            <li>
+              <strong>Does TempoHQ work offline at meets and practice?</strong> Yes. Recent training
+              plans, VDOT target paces, and logged runs are cached locally and sync automatically
+              when connectivity returns.
+            </li>
+            <li>
+              <strong>How do I subscribe my Apple or Google Calendar?</strong> Open the Schedule or
+              Meets tab and tap <em>Subscribe</em> to copy your private calendar feed URL.
+            </li>
+            <li>
+              <strong>How do I delete my account or data?</strong> Coaches can remove athlete records
+              from Roster Manager, or you can request full account deletion by emailing
+              <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a>.
+            </li>
+          </ul>
+        </article>
+      </main>
+    `,
+  });
+}
+
 function htmlResponse(html, status = 200, maxAge = 300) {
   return new Response(html, {
     status,
@@ -1400,6 +1446,10 @@ export default {
   async fetch(request) {
     const url = new URL(request.url);
     const path = url.pathname;
+
+    if (url.hostname === 'www.tempohq.run' || url.hostname === 'tempohq.foundrylift.com') {
+      return Response.redirect(`https://tempohq.run${url.pathname}${url.search}`, 301);
+    }
 
     if (path === '/app' || path.startsWith('/app/')) {
       const target = new URL(APP_ORIGIN);
@@ -1427,6 +1477,10 @@ export default {
 
     if (path === '/terms' || path === '/terms.html') {
       return htmlResponse(renderTermsPage(), 200, 300);
+    }
+
+    if (path === '/support' || path === '/support.html') {
+      return htmlResponse(renderSupportPage(), 200, 300);
     }
 
     if (path === '/favicon.svg') {

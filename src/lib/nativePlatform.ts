@@ -30,7 +30,7 @@ export function getGoogleOAuthRedirectUrl(
     loc ??
     (typeof window !== 'undefined'
       ? window.location
-      : { origin: 'https://tempohq.foundrylift.com', pathname: '/' });
+      : { origin: 'https://tempohq.run', pathname: '/' });
   return `${resolved.origin}${resolved.pathname}`;
 }
 
