@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.40.1',
+    date: '2026-12-16',
+    title: 'TempoHQ.run Launch, Search Indexing & Bebop Solutions Link',
+    highlights: [
+      'Switched TempoHQ’s canonical landing page, support, privacy, and terms URLs to `https://tempohq.run` with OpenGraph previews and structured metadata.',
+      'Added `/robots.txt`, `/sitemap.xml`, and mobile platform highlights across the landing site for search engine discovery.',
+      'Connected TempoHQ directly with Bebop Solutions LLC (`https://bebop.solutions/`).',
+    ],
+  },
+  {
     version: '1.40.0',
     date: '2026-12-16',
     title: 'Native iOS & Android App Support',
