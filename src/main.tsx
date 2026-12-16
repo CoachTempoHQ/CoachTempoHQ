@@ -1,6 +1,10 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
+import {
+  handleNativeOAuthCallbackUrl,
+  registerNativeDeepLinkHandler,
+} from './lib/nativePlatform';
 import { initPwaServiceWorker } from './lib/pwa';
 import App from './App.tsx';
 import './index.css';
@@ -16,6 +20,9 @@ window.addEventListener('vite:preloadError', (event) => {
 });
 
 initPwaServiceWorker();
+registerNativeDeepLinkHandler((url) => {
+  void handleNativeOAuthCallbackUrl(url);
+});
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

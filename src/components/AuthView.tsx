@@ -39,6 +39,11 @@ import {
   validateJoinRequestInput,
 } from '../lib/joinRequests';
 import { PLATFORM_NAME, PLATFORM_TAGLINE } from '../lib/platform';
+import {
+  getGoogleOAuthRedirectUrl,
+  isNativePlatform,
+  openExternalAuthUrl,
+} from '../lib/nativePlatform';
 import { getSupabaseClient } from '../lib/supabase';
 import { isSupabaseConfigured } from '../lib/supabaseConfig';
 import {
@@ -283,10 +288,12 @@ export function AuthView({
     if (!sb) return;
     setBusy(true);
     setErrorMsg(null);
-    const { error } = await sb.auth.signInWithOAuth({
+    const native = isNativePlatform();
+    const { data, error } = await sb.auth.signInWithOAuth({
       provider: 'google',
       options: {
-        redirectTo: typeof window !== 'undefined' ? window.location.origin + window.location.pathname : undefined,
+        redirectTo: getGoogleOAuthRedirectUrl(native),
+        skipBrowserRedirect: native,
         queryParams: {
           prompt: 'select_account',
         },
@@ -294,6 +301,11 @@ export function AuthView({
     });
     if (error) {
       setErrorMsg(error.message);
+      setBusy(false);
+      return;
+    }
+    if (native && data?.url) {
+      await openExternalAuthUrl(data.url);
       setBusy(false);
     }
   };

@@ -6,8 +6,10 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', '');
-  const rawBase = env.VITE_APP_BASE_PATH || '/';
-  const normalizedBase = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+  const isCapacitorBuild = process.env.CAPACITOR_BUILD === 'true';
+  const rawBase = isCapacitorBuild ? './' : env.VITE_APP_BASE_PATH || '/';
+  const normalizedBase =
+    rawBase === './' ? './' : rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
 
   return {
     base: normalizedBase,
@@ -15,6 +17,7 @@ export default defineConfig(({ mode }) => {
       react(),
       tailwindcss(),
       VitePWA({
+        disable: isCapacitorBuild,
         registerType: 'autoUpdate',
         includeAssets: ['favicon.svg', 'icon-192.svg', 'icon-512.svg'],
         manifest: {

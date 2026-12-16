@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.40.0',
+    date: '2026-12-16',
+    title: 'Native iOS & Android App Support',
+    highlights: [
+      'Added native Capacitor shells for iOS and Android (`com.tempohq.app`) with custom Navy & Gold app icons and splash screens.',
+      'Enabled native Google Sign-In deep-link callbacks (`com.tempohq.app://auth-callback`) so athletes and coaches sign in seamlessly from mobile builds.',
+      'Added TempoHQ Support documentation and automated TestFlight / Google Play release packaging.',
+    ],
+  },
+  {
     version: '1.39.1',
     date: '2026-12-14',
     title: 'Unified Strides Authoring, Practice Flow & Timer Guide',
