@@ -6,8 +6,10 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', '');
-  const rawBase = env.VITE_APP_BASE_PATH || '/';
-  const normalizedBase = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+  const isCapacitorBuild = process.env.CAPACITOR_BUILD === 'true';
+  const rawBase = isCapacitorBuild ? './' : env.VITE_APP_BASE_PATH || '/';
+  const normalizedBase =
+    rawBase === './' ? './' : rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
 
   return {
     base: normalizedBase,
@@ -15,6 +17,7 @@ export default defineConfig(({ mode }) => {
       react(),
       tailwindcss(),
       VitePWA({
+        disable: isCapacitorBuild,
         registerType: 'autoUpdate',
         includeAssets: ['favicon.svg', 'icon-192.svg', 'icon-512.svg'],
         manifest: {
@@ -30,13 +33,13 @@ export default defineConfig(({ mode }) => {
           scope: normalizedBase,
           icons: [
             {
-              src: 'https://tempohq.foundrylift.com/icon-192.png',
+              src: 'https://tempohq.run/icon-192.png',
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any maskable',
             },
             {
-              src: 'https://tempohq.foundrylift.com/icon-512.png',
+              src: 'https://tempohq.run/icon-512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any maskable',

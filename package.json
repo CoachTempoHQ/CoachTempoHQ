@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:mobile": "CAPACITOR_BUILD=true tsc -b && CAPACITOR_BUILD=true vite build",
+    "cap:sync": "npm run build:mobile && NODE_OPTIONS=--experimental-strip-types npx cap sync",
     "lint": "tsc -b && node scripts/check-code-health.mjs",
     "preview": "vite preview",
     "test": "vitest run",
@@ -13,6 +15,13 @@
     "migrate:export": "node scripts/migrate-from-sheets.mjs"
   },
   "dependencies": {
+    "@capacitor/android": "^8.7.1",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/browser": "^8.0.5",
+    "@capacitor/core": "^8.7.1",
+    "@capacitor/haptics": "^8.0.2",
+    "@capacitor/ios": "^8.7.1",
+    "@capacitor/share": "^8.0.3",
     "@garmin/fitsdk": "^21.223.0",
     "@supabase/supabase-js": "2.120.0",
     "lucide-react": "1.84.0",
@@ -21,6 +30,8 @@
     "read-excel-file": "^9.3.26"
   },
   "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^8.7.1",
     "@tailwindcss/vite": "4.3.5",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",

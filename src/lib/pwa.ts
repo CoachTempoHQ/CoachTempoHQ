@@ -1,9 +1,10 @@
 import { registerSW } from 'virtual:pwa-register';
+import { isNativePlatform } from './nativePlatform';
 
 let updateSwFn: ((reloadPage?: boolean) => Promise<void>) | null = null;
 
 export function initPwaServiceWorker(): void {
-  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+  if (isNativePlatform() || typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
 
   updateSwFn = registerSW({
     immediate: true,

@@ -16,6 +16,14 @@
   },
   "routes": [
     {
+      "pattern": "tempohq.run",
+      "custom_domain": true
+    },
+    {
+      "pattern": "www.tempohq.run",
+      "custom_domain": true
+    },
+    {
       "pattern": "tempohq.foundrylift.com",
       "custom_domain": true
     }
