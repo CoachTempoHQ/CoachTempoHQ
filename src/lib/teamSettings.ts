@@ -17,6 +17,7 @@ import {
   formatPlatformDocumentTitle,
 } from './platform';
 import { sanitizeCustomRoutines } from './practiceFlow';
+import { isValidEmailDomain, normalizeEmailDomainInput } from './joinRequests';
 
 export const TEAM_LEVEL_OPTIONS: Array<{
   id: TeamLevel;
@@ -133,6 +134,8 @@ export const DEFAULT_TEAM_SETTINGS: TeamSettings = {
   weatherLabel: 'Indianapolis, IN',
   weatherLat: 39.8528,
   weatherLon: -86.0853,
+  allowedJoinDomains: ['gocathedral.com'],
+  requireStudentEmailDomain: true,
   showFoundryLink: true,
   practiceLocations: [...CATHEDRAL_PRACTICE_LOCATIONS],
   practiceTimes: [...DEFAULT_PRACTICE_TIMES],
@@ -479,6 +482,29 @@ export function sanitizeTeamSettings(
       )
     : undefined;
 
+  const allowedJoinDomains: string[] =
+    coachingMode === 'adult'
+      ? []
+      : Array.isArray(raw.allowedJoinDomains)
+        ? Array.from(
+            new Set(
+              raw.allowedJoinDomains
+                .map((d) => (typeof d === 'string' ? normalizeEmailDomainInput(d) : ''))
+                .filter((d) => d && isValidEmailDomain(d))
+            )
+          )
+        : programId === 'cathedral'
+          ? ['gocathedral.com']
+          : [];
+
+  const requireStudentEmailDomain =
+    coachingMode !== 'adult' &&
+    allowedJoinDomains.length > 0 &&
+    Boolean(
+      raw.requireStudentEmailDomain ??
+        (programId === 'cathedral' && raw.allowedJoinDomains === undefined)
+    );
+
   return {
     programId,
     coachingMode,
@@ -505,6 +531,8 @@ export function sanitizeTeamSettings(
     weatherLabel,
     weatherLat,
     weatherLon,
+    allowedJoinDomains,
+    requireStudentEmailDomain,
     showFoundryLink: raw.showFoundryLink !== false,
     messagingEnabled: Boolean(raw.messagingEnabled),
     practiceLocations: cleanList(raw.practiceLocations, defaultLocs),

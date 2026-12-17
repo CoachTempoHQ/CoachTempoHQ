@@ -124,6 +124,7 @@ import {
   type SettingsSubtab,
 } from '../lib/settingsNav';
 import { buildInviteUrl } from '../lib/invites';
+import { parseAllowedDomainsInput } from '../lib/joinRequests';
 import {
   createParentInviteCodeInCloud,
   linkAdditionalChildInCloud,
@@ -233,6 +234,7 @@ function cloneSettings(s: TeamSettings): TeamSettings {
         }
       : {}),
     ...(s.hiddenRoutineIds ? { hiddenRoutineIds: [...s.hiddenRoutineIds] } : {}),
+    ...(s.allowedJoinDomains ? { allowedJoinDomains: [...s.allowedJoinDomains] } : {}),
   };
 }
 
@@ -298,6 +300,9 @@ export function SettingsView({
     }
   }, [initialSubtab, navNonce, canEditTeamSettings]);
   const [draft, setDraft] = useState<TeamSettings>(() => cloneSettings(settings));
+  const [domainsInput, setDomainsInput] = useState(() =>
+    (settings.allowedJoinDomains ?? []).join(', ')
+  );
   const [bandReassignments, setBandReassignments] = useState<Record<string, string>>({});
   const [expandedColorBandId, setExpandedColorBandId] = useState<string | null>(null);
   const [draggingBandId, setDraggingBandId] = useState<string | null>(null);
@@ -366,6 +371,7 @@ export function SettingsView({
 
   useEffect(() => {
     setDraft(cloneSettings(settings));
+    setDomainsInput((settings.allowedJoinDomains ?? []).join(', '));
     setBandReassignments({});
     setExpandedColorBandId(null);
     setEditingCutdown({});
@@ -375,6 +381,11 @@ export function SettingsView({
     setLogoError(null);
     setWeatherError(null);
   }, [settings]);
+
+  const parsedDomains = useMemo(
+    () => parseAllowedDomainsInput(domainsInput),
+    [domainsInput]
+  );
 
   const dirtySections = useMemo(
     () => computeDirtySettingsSections(draft, settings, bandReassignments),
@@ -2252,6 +2263,110 @@ export function SettingsView({
                 className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm"
               />
             </label>
+
+            {draft.coachingMode !== 'adult' && (
+              <div className="sm:col-span-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)]/70 p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-bold text-[var(--text-primary)]">
+                      Student Email Domain Policy
+                    </h4>
+                    <p className="text-[11px] text-[var(--text-muted)]">
+                      Require students joining via team invite links or Request to Join to use your school email domain.
+                    </p>
+                  </div>
+                </div>
+
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                    Standard Student Email Domain(s)
+                  </span>
+                  <input
+                    type="text"
+                    value={domainsInput}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setDomainsInput(val);
+                      const nextParsed = parseAllowedDomainsInput(val);
+                      setDraft((prev) => {
+                        const hadDomains = (prev.allowedJoinDomains ?? []).length > 0;
+                        const nextDomains = nextParsed.domains;
+                        return {
+                          ...prev,
+                          allowedJoinDomains: nextDomains,
+                          requireStudentEmailDomain:
+                            nextDomains.length === 0
+                              ? false
+                              : !hadDomains
+                                ? true
+                                : Boolean(prev.requireStudentEmailDomain),
+                        };
+                      });
+                    }}
+                    placeholder="e.g. @gocathedral.com (separate multiple with commas)"
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-sm"
+                  />
+                </label>
+
+                {parsedDomains.domains.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {parsedDomains.domains.map((dom) => (
+                      <span
+                        key={dom}
+                        className="inline-flex items-center px-2 py-0.5 rounded-full bg-[var(--emerald-soft)] text-[var(--emerald)] text-[11px] font-bold"
+                      >
+                        @{dom}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {parsedDomains.invalidTokens.length > 0 && (
+                  <p className="text-[11px] text-[var(--amber)] font-medium">
+                    Include the full domain ending, like gocathedral.com (needs ending:{' '}
+                    <span className="font-mono">{parsedDomains.invalidTokens.join(', ')}</span>).
+                  </p>
+                )}
+
+                {parsedDomains.consumerWarnings.length > 0 && (
+                  <p className="text-[11px] text-[var(--amber)] font-medium">
+                    Heads up: {parsedDomains.consumerWarnings.map((d) => `@${d}`).join(', ')} is a public consumer email provider—most schools use a dedicated school domain instead.
+                  </p>
+                )}
+
+                <label
+                  className={`inline-flex items-center gap-2 text-xs font-semibold ${
+                    parsedDomains.domains.length === 0
+                      ? 'text-[var(--text-muted)] opacity-60 cursor-not-allowed'
+                      : 'text-[var(--text-primary)] cursor-pointer'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    disabled={parsedDomains.domains.length === 0}
+                    checked={
+                      parsedDomains.domains.length > 0 && Boolean(draft.requireStudentEmailDomain)
+                    }
+                    onChange={(e) =>
+                      setDraft((p) => ({
+                        ...p,
+                        requireStudentEmailDomain: e.target.checked,
+                      }))
+                    }
+                    className="rounded"
+                  />
+                  <span>Require this email domain for student accounts</span>
+                </label>
+
+                <p className="text-[11px] text-[var(--text-muted)] leading-snug">
+                  When enabled, students joining with your team invite link or Request to Join must sign in with an{' '}
+                  {parsedDomains.domains.length > 0
+                    ? parsedDomains.domains.map((d) => `@${d}`).join(' or ')
+                    : '@school'}{' '}
+                  email. Parents, coaches, and personal 1-to-1 coach invites are always exempt. Existing student accounts are unaffected.
+                </p>
+              </div>
+            )}
 
             <div className="space-y-1">
               <span className="text-xs font-semibold text-[var(--text-secondary)]">

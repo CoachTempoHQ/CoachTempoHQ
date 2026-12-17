@@ -3,11 +3,92 @@ import { VALID_DISCIPLINE_IDS, getBandDiscipline } from './disciplines';
 
 export const CATHEDRAL_EMAIL_DOMAIN = 'gocathedral.com';
 
+export const COMMON_CONSUMER_EMAIL_DOMAINS = new Set<string>([
+  'gmail.com',
+  'googlemail.com',
+  'yahoo.com',
+  'ymail.com',
+  'outlook.com',
+  'hotmail.com',
+  'live.com',
+  'msn.com',
+  'icloud.com',
+  'me.com',
+  'mac.com',
+  'aol.com',
+  'protonmail.com',
+  'proton.me',
+]);
+
+const EMAIL_DOMAIN_FQDN_RE =
+  /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
+
 export function extractEmailDomain(email: string | null | undefined): string {
   const clean = (email ?? '').trim().toLowerCase();
   const atIdx = clean.lastIndexOf('@');
   if (atIdx < 0) return '';
   return clean.slice(atIdx + 1);
+}
+
+export function normalizeEmailDomainInput(raw: string): string {
+  let clean = (raw ?? '').trim().toLowerCase();
+  if (!clean) return '';
+  if (clean.includes('@')) {
+    clean = clean.slice(clean.lastIndexOf('@') + 1).trim();
+  }
+  return clean.replace(/^@+/, '');
+}
+
+export function isValidEmailDomain(domain: string): boolean {
+  const clean = normalizeEmailDomainInput(domain);
+  return Boolean(clean && EMAIL_DOMAIN_FQDN_RE.test(clean));
+}
+
+export function parseAllowedDomainsInput(raw: string): {
+  domains: string[];
+  invalidTokens: string[];
+  consumerWarnings: string[];
+} {
+  const tokens = (raw ?? '')
+    .split(/[\s,;]+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+
+  const domains: string[] = [];
+  const invalidTokens: string[] = [];
+  const consumerWarnings: string[] = [];
+
+  for (const token of tokens) {
+    const normalized = normalizeEmailDomainInput(token);
+    if (!normalized || !EMAIL_DOMAIN_FQDN_RE.test(normalized)) {
+      if (!invalidTokens.includes(token)) invalidTokens.push(token);
+      continue;
+    }
+    if (!domains.includes(normalized)) {
+      domains.push(normalized);
+      if (COMMON_CONSUMER_EMAIL_DOMAINS.has(normalized)) {
+        consumerWarnings.push(normalized);
+      }
+    }
+  }
+
+  return { domains, invalidTokens, consumerWarnings };
+}
+
+export function doesEmailMatchDomains(
+  email: string | null | undefined,
+  domains: string[] | null | undefined
+): boolean {
+  if (!domains || domains.length === 0) return false;
+  const emailDomain = extractEmailDomain(email);
+  if (!emailDomain) return false;
+  return domains.some((d) => normalizeEmailDomainInput(d) === emailDomain);
+}
+
+export function formatDomainListDisplay(domains: string[]): string {
+  const cleaned = domains.map((d) => normalizeEmailDomainInput(d)).filter(Boolean);
+  if (cleaned.length === 0) return '';
+  return cleaned.map((d) => `@${d}`).join(' or ');
 }
 
 export function isCathedralEmail(email: string | null | undefined): boolean {

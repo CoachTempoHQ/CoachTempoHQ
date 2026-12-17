@@ -25,6 +25,7 @@ import type {
   EventRsvp,
   GroupPrescription,
   InjuryFlag,
+  InviteSignInHint,
   JoinRequestStatus,
   PaceZone,
   PlanTemplate,
@@ -798,6 +799,11 @@ async function applyOpToCloud(op: SyncOp): Promise<void> {
       show_foundry_link: s.showFoundryLink !== false,
       team_level: s.teamLevel ?? null,
       messaging_enabled: Boolean(s.messagingEnabled),
+      allowed_join_domains: s.coachingMode === 'adult' ? [] : (s.allowedJoinDomains ?? []),
+      require_student_email_domain:
+        s.coachingMode !== 'adult' &&
+        Boolean(s.requireStudentEmailDomain) &&
+        (s.allowedJoinDomains?.length ?? 0) > 0,
     };
     const { error } = await sb
       .from('team_settings')
@@ -1537,6 +1543,13 @@ function hydrateDatasetFromCloudRows(bundle: CloudRowsBundle): AppDataset {
         hiddenRoutineIds: Array.isArray(teamSettingsRow.hidden_routine_ids)
           ? teamSettingsRow.hidden_routine_ids
           : undefined,
+        allowedJoinDomains: Array.isArray(teamSettingsRow.allowed_join_domains)
+          ? teamSettingsRow.allowed_join_domains
+          : undefined,
+        requireStudentEmailDomain:
+          typeof teamSettingsRow.require_student_email_domain === 'boolean'
+            ? teamSettingsRow.require_student_email_domain
+            : undefined,
         showFoundryLink: teamSettingsRow.show_foundry_link !== false,
         messagingEnabled: Boolean(teamSettingsRow.messaging_enabled),
         isSuspended: Boolean(teamSettingsRow.is_suspended),
@@ -2048,6 +2061,30 @@ export async function checkDomainJoinEligibilityInCloud(): Promise<
     return { eligible: false };
   }
   return data as DomainJoinEligibility;
+}
+
+export async function fetchInviteSignInHintInCloud(
+  inviteCode: string
+): Promise<InviteSignInHint | null> {
+  const sb = getSupabaseClient();
+  const cleaned = inviteCode.trim();
+  if (!sb || !cleaned) return null;
+
+  try {
+    const { data, error } = await sb.rpc('get_invite_signin_hint', {
+      p_invite_code: cleaned,
+    });
+    if (error) {
+      if (isMissingRpcError(error) || isMissingTableError(error)) {
+        return null;
+      }
+      return null;
+    }
+    if (!data || typeof data !== 'object') return null;
+    return data as InviteSignInHint;
+  } catch {
+    return null;
+  }
 }
 
 export async function submitRosterJoinRequestInCloud(payload: {

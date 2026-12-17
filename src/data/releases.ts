@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.41.0',
+    date: '2026-12-17',
+    title: 'Program Student Email Domain Restrictions',
+    highlights: [
+      'Added an optional Standard Student Email Domain setting during new Team Program setup (via Stripe Checkout or Coach Setup Codes) and in Settings → Team Identity & Brand Colors.',
+      'When enabled for a Team Program, students joining through team invite links or Request to Join must sign in with an approved school email domain (while Parents, Coaches, existing accounts, and coach-issued 1-to-1 personal athlete invites remain exempt).',
+      'Added pre-sign-in domain hints on invite links, instant mismatch guidance with one-click account switching, and unique-school Request to Join domain routing with multi-school district domain support.',
+    ],
+  },
+  {
     version: '1.40.1',
     date: '2026-12-16',
     title: 'TempoHQ.run Launch, Search Indexing & Bebop Solutions Link',

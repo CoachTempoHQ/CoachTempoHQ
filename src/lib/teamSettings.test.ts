@@ -253,4 +253,35 @@ describe('teamSettings & dynamic group colors', () => {
       sanitizeTeamSettings({ teamShortName: '  CHS  ' }).teamShortName
     ).toBe('CHS');
   });
+
+  it('normalizes allowedJoinDomains, enforces requireStudentEmailDomain only when domains exist, and preserves Cathedral defaults', () => {
+    const cathedral = sanitizeTeamSettings({ programId: 'cathedral' });
+    expect(cathedral.allowedJoinDomains).toEqual(['gocathedral.com']);
+    expect(cathedral.requireStudentEmailDomain).toBe(true);
+
+    const custom = sanitizeTeamSettings({
+      programId: 'PRG-1',
+      allowedJoinDomains: [' @Carmel.K12.IN.US ', 'badtoken', 'coach@carmel.k12.in.us'],
+      requireStudentEmailDomain: true,
+    });
+    expect(custom.allowedJoinDomains).toEqual(['carmel.k12.in.us']);
+    expect(custom.requireStudentEmailDomain).toBe(true);
+
+    const empty = sanitizeTeamSettings({
+      programId: 'PRG-1',
+      allowedJoinDomains: [],
+      requireStudentEmailDomain: true,
+    });
+    expect(empty.allowedJoinDomains).toEqual([]);
+    expect(empty.requireStudentEmailDomain).toBe(false);
+
+    const adult = sanitizeTeamSettings({
+      programId: 'PRG-2',
+      coachingMode: 'adult',
+      allowedJoinDomains: ['example.com'],
+      requireStudentEmailDomain: true,
+    });
+    expect(adult.allowedJoinDomains).toEqual([]);
+    expect(adult.requireStudentEmailDomain).toBe(false);
+  });
 });
