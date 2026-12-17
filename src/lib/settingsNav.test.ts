@@ -110,5 +110,19 @@ describe('settingsNav helpers', () => {
     );
     expect(dirtyIntegrations.integrations).toBe(true);
     expect(dirtyIntegrations.bands).toBe(false);
+
+    const dirtyDomainPolicy = computeDirtySettingsSections(
+      { ...DEFAULT_TEAM_SETTINGS, requireStudentEmailDomain: false },
+      DEFAULT_TEAM_SETTINGS,
+      {}
+    );
+    expect(dirtyDomainPolicy.identity).toBe(true);
+
+    const dirtyDomainList = computeDirtySettingsSections(
+      { ...DEFAULT_TEAM_SETTINGS, allowedJoinDomains: ['gocathedral.com', 'irish.edu'] },
+      DEFAULT_TEAM_SETTINGS,
+      {}
+    );
+    expect(dirtyDomainList.identity).toBe(true);
   });
 });

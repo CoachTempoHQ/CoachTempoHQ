@@ -119,6 +119,29 @@ function isBillingInterval(v: string): v is BillingInterval {
   return v === "monthly" || v === "seasonal" || v === "annual";
 }
 
+const DOMAIN_FQDN_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
+
+function normalizeDomains(raw: unknown): string[] {
+  const list = Array.isArray(raw)
+    ? raw.map((item) => String(item ?? ""))
+    : typeof raw === "string"
+      ? raw.split(/[\s,;]+/)
+      : [];
+  const out: string[] = [];
+  for (const token of list) {
+    let clean = token.trim().toLowerCase();
+    if (clean.includes("@")) {
+      clean = clean.slice(clean.lastIndexOf("@") + 1).trim();
+    }
+    clean = clean.replace(/^@+/, "");
+    if (clean && DOMAIN_FQDN_RE.test(clean) && !out.includes(clean)) {
+      out.push(clean);
+      if (out.length >= 5) break;
+    }
+  }
+  return out;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -235,6 +258,8 @@ Deno.serve(async (req: Request) => {
       const cleanProgramName = String(payload?.programName ?? "").trim() || (coachingMode === "adult" ? "My Distance Coaching" : "My XC & Track Program");
       const cleanCoachName = String(payload?.coachName ?? "").trim() || String(callerProfile?.display_name ?? "") || "Head Coach";
       const cleanPromo = String(payload?.promoCode ?? "").trim().toUpperCase();
+      const allowedDomains = coachingMode === "high_school" ? normalizeDomains(payload?.allowedJoinDomains) : [];
+      const requireDomain = allowedDomains.length > 0 && payload?.requireStudentEmailDomain !== false;
 
       const successUrlObj = new URL(successUrl);
       if (!successUrlObj.searchParams.has("session_id")) {
@@ -275,6 +300,14 @@ Deno.serve(async (req: Request) => {
       if (requestedProgramId) {
         form.set("metadata[program_id]", requestedProgramId);
         form.set("subscription_data[metadata][program_id]", requestedProgramId);
+      }
+
+      if (allowedDomains.length > 0) {
+        const joinedDomains = allowedDomains.join(",");
+        form.set("metadata[allowed_join_domains]", joinedDomains);
+        form.set("metadata[require_student_email_domain]", requireDomain ? "true" : "false");
+        form.set("subscription_data[metadata][allowed_join_domains]", joinedDomains);
+        form.set("subscription_data[metadata][require_student_email_domain]", requireDomain ? "true" : "false");
       }
 
       if (existingCustomerId) {
@@ -405,6 +438,10 @@ Deno.serve(async (req: Request) => {
         const endDate = new Date(Date.now() + 365 * 86400 * 1000).toISOString().slice(0, 10);
         const yearStr = startDate.slice(0, 4);
 
+        const allowedDomains = coachingMode === "high_school" ? normalizeDomains(meta.allowed_join_domains) : [];
+        const requireDomain =
+          allowedDomains.length > 0 && meta.require_student_email_domain !== "false";
+
         const { error: settingsErr } = await admin.from("team_settings").insert({
           program_id: programId,
           coaching_mode: coachingMode,
@@ -415,6 +452,8 @@ Deno.serve(async (req: Request) => {
               : "Cross Country & Distance Track",
           training_bands: defaultBandsForMode(coachingMode),
           weather_label: "",
+          allowed_join_domains: allowedDomains,
+          require_student_email_domain: requireDomain,
         });
         if (settingsErr) {
           return jsonResponse({ error: settingsErr.message }, 500);

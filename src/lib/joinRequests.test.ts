@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  doesEmailMatchDomains,
+  formatDomainListDisplay,
   getGradYearOptions,
   guessNameFromEmailOrDisplay,
   isCathedralEmail,
+  isValidEmailDomain,
+  normalizeEmailDomainInput,
+  parseAllowedDomainsInput,
   pickDefaultBandForJoinRequest,
   validateJoinRequestInput,
 } from './joinRequests';
@@ -72,5 +77,23 @@ describe('joinRequests helpers', () => {
         disciplines: ['distance'],
       }).valid
     ).toBe(true);
+  });
+
+  it('normalizes, validates, and parses student email domain rules cleanly', () => {
+    expect(normalizeEmailDomainInput(' @GoCathedral.com ')).toBe('gocathedral.com');
+    expect(normalizeEmailDomainInput('coach@northview.edu')).toBe('northview.edu');
+    expect(isValidEmailDomain('gocathedral.com')).toBe(true);
+    expect(isValidEmailDomain('@gocathedral')).toBe(false);
+
+    const parsed = parseAllowedDomainsInput('@gocathedral.com, coach@carmel.k12.in.us, @gocathedral, gmail.com');
+    expect(parsed.domains).toEqual(['gocathedral.com', 'carmel.k12.in.us', 'gmail.com']);
+    expect(parsed.invalidTokens).toEqual(['@gocathedral']);
+    expect(parsed.consumerWarnings).toEqual(['gmail.com']);
+
+    expect(doesEmailMatchDomains('student28@GoCathedral.com', ['gocathedral.com'])).toBe(true);
+    expect(doesEmailMatchDomains('student28@gmail.com', ['gocathedral.com'])).toBe(false);
+    expect(formatDomainListDisplay(['gocathedral.com', 'students.gocathedral.com'])).toBe(
+      '@gocathedral.com or @students.gocathedral.com'
+    );
   });
 });

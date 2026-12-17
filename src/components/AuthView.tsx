@@ -19,6 +19,7 @@ import type {
   CoachingMode,
   DisciplineId,
   DomainJoinEligibility,
+  InviteSignInHint,
   RosterJoinRequest,
   TeamSettings,
   UserProfile,
@@ -33,9 +34,12 @@ import {
 import { ALL_DISCIPLINES } from '../lib/disciplines';
 import { buildInviteUrl } from '../lib/invites';
 import {
+  doesEmailMatchDomains,
+  formatDomainListDisplay,
   getGradYearOptions,
   guessNameFromEmailOrDisplay,
   isCathedralEmail,
+  parseAllowedDomainsInput,
   validateJoinRequestInput,
 } from '../lib/joinRequests';
 import { PLATFORM_NAME, PLATFORM_TAGLINE } from '../lib/platform';
@@ -48,6 +52,7 @@ import { getSupabaseClient } from '../lib/supabase';
 import { isSupabaseConfigured } from '../lib/supabaseConfig';
 import {
   checkDomainJoinEligibilityInCloud,
+  fetchInviteSignInHintInCloud,
   submitRosterJoinRequestInCloud,
 } from '../lib/sync';
 import { getBandDisplayName, getBandPillProps } from '../lib/groupColors';
@@ -63,6 +68,10 @@ interface InvitePreview {
   coachingMode: CoachingMode;
   rosterPrivate?: boolean;
   autoLinkAthleteId?: string | null;
+  requireStudentEmailDomain?: boolean;
+  allowedJoinDomains?: string[];
+  domainMismatch?: boolean;
+  userEmail?: string;
   athletes: Array<{
     id: string;
     displayName: string;
@@ -144,6 +153,12 @@ export function AuthView({
   const [programName, setProgramName] = useState('');
   const [newCoachingMode, setNewCoachingMode] = useState<CoachingMode>('high_school');
   const [coachName, setCoachName] = useState(userProfile?.displayName ?? '');
+  const [studentDomainInput, setStudentDomainInput] = useState('');
+  const parsedStudentDomains = useMemo(
+    () => parseAllowedDomainsInput(studentDomainInput),
+    [studentDomainInput]
+  );
+  const [inviteSignInHint, setInviteSignInHint] = useState<InviteSignInHint | null>(null);
   const [parentName, setParentName] = useState(userProfile?.displayName ?? '');
   const [showCoachCheckout, setShowCoachCheckout] = useState(initialStartCoach);
   const [billingMode, setBillingMode] = useState<CoachingMode>('high_school');
@@ -193,6 +208,20 @@ export function AuthView({
     setReqFirstName((curr) => curr || guessedNames.firstName);
     setReqLastName((curr) => curr || guessedNames.lastName);
   }, [joinRequestState, guessedNames.firstName, guessedNames.lastName]);
+
+  useEffect(() => {
+    if (mode !== 'sign_in' || !initialInviteCode || !isSupabaseConfigured) {
+      setInviteSignInHint(null);
+      return;
+    }
+    let cancelled = false;
+    void fetchInviteSignInHintInCloud(initialInviteCode).then((hint) => {
+      if (!cancelled) setInviteSignInHint(hint);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, initialInviteCode]);
 
   useEffect(() => {
     if (mode !== 'claim_profile' || !isSupabaseConfigured) return;
@@ -314,6 +343,18 @@ export function AuthView({
     e.preventDefault();
     const sb = getSupabaseClient();
     if (!sb) return;
+    if (
+      inviteSignInHint?.valid &&
+      inviteSignInHint.requireStudentEmailDomain &&
+      inviteSignInHint.allowedJoinDomains &&
+      inviteSignInHint.allowedJoinDomains.length > 0 &&
+      !doesEmailMatchDomains(email, inviteSignInHint.allowedJoinDomains)
+    ) {
+      setErrorMsg(
+        `${inviteSignInHint.teamName || 'This program'} requires students to sign in with an ${formatDomainListDisplay(inviteSignInHint.allowedJoinDomains)} email address (or ask your coach for a personal invite link).`
+      );
+      return;
+    }
     setBusy(true);
     setErrorMsg(null);
     setStatusMsg(null);
@@ -398,6 +439,17 @@ export function AuthView({
     setErrorMsg(null);
     try {
       if (invitePreview?.targetRole === 'program_owner') {
+        if (
+          newCoachingMode === 'high_school' &&
+          studentDomainInput.trim() &&
+          parsedStudentDomains.invalidTokens.length > 0
+        ) {
+          setErrorMsg(
+            `Please enter a full student email domain like gocathedral.com (check: ${parsedStudentDomains.invalidTokens.join(', ')}), or leave blank.`
+          );
+          setBusy(false);
+          return;
+        }
         const { error } = await sb.rpc('claim_athlete_profile', {
           p_invite_code: inviteCode.trim(),
           p_athlete_id: null,
@@ -406,6 +458,13 @@ export function AuthView({
           p_coach_name: coachName.trim() || userProfile?.displayName || 'Coach',
         });
         if (error) throw error;
+        if (newCoachingMode !== 'adult' && parsedStudentDomains.domains.length > 0) {
+          const { error: domErr } = await sb.rpc('set_program_student_email_domain', {
+            p_allowed_join_domains: parsedStudentDomains.domains,
+            p_require_student_email_domain: true,
+          });
+          if (domErr) throw domErr;
+        }
       } else if (invitePreview?.targetRole === 'parent') {
         const { error } = await sb.rpc('claim_athlete_profile', {
           p_invite_code: inviteCode.trim(),
@@ -440,6 +499,7 @@ export function AuthView({
     invitePreview?.valid &&
       invitePreview.targetRole === 'athlete' &&
       !invitePreview.autoLinkAthleteId &&
+      !invitePreview.domainMismatch &&
       invitePreview.coachingMode !== 'adult'
   );
   const canRequestToJoinFromInvite =
@@ -447,6 +507,7 @@ export function AuthView({
     Boolean(
       invitePreview?.targetRole === 'athlete' &&
         !invitePreview.autoLinkAthleteId &&
+        !invitePreview.domainMismatch &&
         domainEligibility?.eligible &&
         (!domainEligibility.programId ||
           !invitePreview.programId ||
@@ -713,6 +774,13 @@ export function AuthView({
                         )}
                       </div>
                     )}
+
+                  {domainEligibility?.multipleProgramsForDomain && !joinRequestState && (
+                    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-3 text-xs text-[var(--text-secondary)]">
+                      Multiple schools share the <strong>@{domainEligibility.domain}</strong> email
+                      domain. Enter your team&apos;s invite code below to pick or join your roster.
+                    </div>
+                  )}
 
                   {canShowJoinRequestCard && (
                     <div className="rounded-2xl border border-[var(--brand-accent)]/50 bg-[var(--gold-soft)]/55 p-4 space-y-3">
@@ -981,6 +1049,13 @@ export function AuthView({
                     </div>
                   )}
 
+                  {domainEligibility?.multipleProgramsForDomain && !joinRequestState && (
+                    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-3 text-xs text-[var(--text-secondary)]">
+                      Multiple schools share the <strong>@{domainEligibility.domain}</strong> email
+                      domain. Enter your team&apos;s invite code below to pick or join your roster.
+                    </div>
+                  )}
+
                   {canShowJoinRequestCard && (
                     <div className="relative flex items-center py-0.5">
                       <div className="flex-grow border-t border-[var(--border-subtle)]" />
@@ -1065,6 +1140,16 @@ export function AuthView({
                             setCheckoutError('Please enter your team or coaching program name.');
                             return;
                           }
+                          if (
+                            billingMode === 'high_school' &&
+                            studentDomainInput.trim() &&
+                            parsedStudentDomains.invalidTokens.length > 0
+                          ) {
+                            setCheckoutError(
+                              `Please enter a full domain like gocathedral.com (check: ${parsedStudentDomains.invalidTokens.join(', ')}), or leave blank.`
+                            );
+                            return;
+                          }
                           setCheckoutBusy(true);
                           try {
                             const originPath = `${window.location.origin}${window.location.pathname}`;
@@ -1077,6 +1162,13 @@ export function AuthView({
                               programName: programName.trim(),
                               coachingMode: billingMode,
                               coachName: coachName.trim() || userProfile?.displayName || 'Head Coach',
+                              ...(billingMode === 'high_school' &&
+                              parsedStudentDomains.domains.length > 0
+                                ? {
+                                    allowedJoinDomains: parsedStudentDomains.domains,
+                                    requireStudentEmailDomain: true,
+                                  }
+                                : {}),
                             });
                             window.location.href = res.url;
                           } catch (err) {
@@ -1207,6 +1299,36 @@ export function AuthView({
                             );
                           })}
                         </div>
+
+                        {billingMode === 'high_school' && (
+                          <div className="space-y-1.5">
+                            <label className="block text-[11px] font-semibold text-[var(--text-secondary)]">
+                              Standard Student Email Domain (optional)
+                            </label>
+                            <input
+                              type="text"
+                              value={studentDomainInput}
+                              onChange={(e) => setStudentDomainInput(e.target.value)}
+                              placeholder="e.g. @gocathedral.com"
+                              className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs"
+                            />
+                            {parsedStudentDomains.domains.length > 0 && (
+                              <p className="text-[10px] text-[var(--emerald)] font-semibold">
+                                Students will need an {formatDomainListDisplay(parsedStudentDomains.domains)} email (parents &amp; 1-to-1 invites exempt).
+                              </p>
+                            )}
+                            {parsedStudentDomains.invalidTokens.length > 0 && (
+                              <p className="text-[10px] text-[var(--amber)] font-medium">
+                                Include the full domain ending, like gocathedral.com.
+                              </p>
+                            )}
+                            {parsedStudentDomains.consumerWarnings.length > 0 && (
+                              <p className="text-[10px] text-[var(--amber)] font-medium">
+                                Heads up: public consumer domains are usually best left blank here.
+                              </p>
+                            )}
+                          </div>
+                        )}
 
                         {billingMode === 'high_school' && (
                           <div className="relative">
@@ -1348,6 +1470,56 @@ export function AuthView({
                           </button>
                         </div>
                       </div>
+                      {newCoachingMode !== 'adult' && (
+                        <div className="space-y-1">
+                          <label className="block text-xs font-semibold text-[var(--text-secondary)]">
+                            Standard Student Email Domain (optional)
+                          </label>
+                          <input
+                            type="text"
+                            value={studentDomainInput}
+                            onChange={(e) => setStudentDomainInput(e.target.value)}
+                            placeholder="e.g. @gocathedral.com"
+                            className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-sm"
+                          />
+                          {parsedStudentDomains.domains.length > 0 && (
+                            <p className="text-[11px] text-[var(--emerald)] font-semibold">
+                              Students will need an {formatDomainListDisplay(parsedStudentDomains.domains)} email (parents &amp; 1-to-1 invites exempt).
+                            </p>
+                          )}
+                          {parsedStudentDomains.invalidTokens.length > 0 && (
+                            <p className="text-[11px] text-[var(--amber)] font-medium">
+                              Include the full domain ending, like gocathedral.com.
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ) : invitePreview?.domainMismatch ? (
+                    <div className="rounded-xl border border-[var(--amber)]/50 bg-[var(--amber-soft)] p-3.5 text-xs space-y-2 text-[var(--text-primary)]">
+                      <p className="font-bold">School Email Required</p>
+                      <p>
+                        <strong>{invitePreview.teamName || 'This program'}</strong> requires student
+                        accounts to use an{' '}
+                        <strong>
+                          {formatDomainListDisplay(invitePreview.allowedJoinDomains ?? [])}
+                        </strong>{' '}
+                        email. You&apos;re currently signed in as{' '}
+                        <strong>{userProfile?.email}</strong>.
+                      </p>
+                      <p className="text-[11px] text-[var(--text-secondary)]">
+                        Sign out and sign in with your school email, or ask your coach to send you a
+                        personal 1-to-1 invite link if you don&apos;t have one yet.
+                      </p>
+                      {onSignOut && (
+                        <button
+                          type="button"
+                          onClick={onSignOut}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold"
+                        >
+                          Sign Out &amp; Switch to School Email
+                        </button>
+                      )}
                     </div>
                   ) : invitePreview?.targetRole === 'coach' ? (
                     <div className="rounded-xl bg-[var(--emerald-soft)] p-3 text-xs text-[var(--text-primary)]">
@@ -1449,6 +1621,7 @@ export function AuthView({
                     type="submit"
                     disabled={
                       busy ||
+                      Boolean(invitePreview?.domainMismatch) ||
                       (!previewLegacyMode &&
                         invitePreview?.targetRole === 'athlete' &&
                         !invitePreview.autoLinkAthleteId &&
@@ -1474,8 +1647,9 @@ export function AuthView({
                       <p className="text-[11px] text-[var(--text-secondary)]">
                         {domainEligibility?.eligible ? (
                           <>
-                            Your verified <strong>@gocathedral.com</strong> email lets you request
-                            to join without needing to find your name above.
+                            Your verified{' '}
+                            <strong>@{domainEligibility.domain || 'school'}</strong> email lets you
+                            request to join without needing to find your name above.
                           </>
                         ) : (
                           <>
@@ -1529,12 +1703,27 @@ export function AuthView({
           ) : (
             <div className="space-y-4">
               {initialInviteCode && (
-                <div className="rounded-xl bg-[var(--gold-soft)] border border-[var(--brand-accent)]/40 p-3 text-xs flex items-center gap-2 text-[var(--text-primary)]">
-                  <KeyRound className="w-4 h-4 shrink-0 text-[var(--brand-accent)]" />
-                  <span>
-                    Invite code <strong className="font-mono">{initialInviteCode}</strong> ready
-                    &mdash; sign in below to join automatically.
-                  </span>
+                <div className="rounded-xl bg-[var(--gold-soft)] border border-[var(--brand-accent)]/40 p-3 text-xs space-y-1 text-[var(--text-primary)]">
+                  <div className="flex items-center gap-2">
+                    <KeyRound className="w-4 h-4 shrink-0 text-[var(--brand-accent)]" />
+                    <span>
+                      Invite code <strong className="font-mono">{initialInviteCode}</strong> ready
+                      &mdash; sign in below to join automatically.
+                    </span>
+                  </div>
+                  {inviteSignInHint?.valid &&
+                    inviteSignInHint.requireStudentEmailDomain &&
+                    inviteSignInHint.allowedJoinDomains &&
+                    inviteSignInHint.allowedJoinDomains.length > 0 && (
+                      <p className="text-[11px] font-semibold text-[var(--text-secondary)] pl-6">
+                        {inviteSignInHint.teamName || 'This program'} requires students to sign in
+                        with an{' '}
+                        <strong className="text-[var(--text-primary)]">
+                          {formatDomainListDisplay(inviteSignInHint.allowedJoinDomains)}
+                        </strong>{' '}
+                        email address.
+                      </p>
+                    )}
                 </div>
               )}
 

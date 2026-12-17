@@ -270,6 +270,8 @@ export interface StartCoachCheckoutParams {
   programName?: string;
   coachingMode?: CoachingMode;
   coachName?: string;
+  allowedJoinDomains?: string[];
+  requireStudentEmailDomain?: boolean;
 }
 
 export async function startCoachCheckout(

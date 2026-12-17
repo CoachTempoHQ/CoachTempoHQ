@@ -87,7 +87,10 @@ export function computeDirtySettingsSections(
       cleanDraft.accentColor !== cleanSaved.accentColor ||
       cleanDraft.logoType !== cleanSaved.logoType ||
       cleanDraft.logoIcon !== cleanSaved.logoIcon ||
-      (cleanDraft.logoDataUrl ?? null) !== (cleanSaved.logoDataUrl ?? null),
+      (cleanDraft.logoDataUrl ?? null) !== (cleanSaved.logoDataUrl ?? null) ||
+      !stableEqual(cleanDraft.allowedJoinDomains ?? [], cleanSaved.allowedJoinDomains ?? []) ||
+      Boolean(cleanDraft.requireStudentEmailDomain) !==
+        Boolean(cleanSaved.requireStudentEmailDomain),
     logistics:
       (cleanDraft.weatherLabel ?? '') !== (cleanSaved.weatherLabel ?? '') ||
       (cleanDraft.weatherLat ?? null) !== (cleanSaved.weatherLat ?? null) ||

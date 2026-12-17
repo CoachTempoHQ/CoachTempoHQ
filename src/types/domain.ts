@@ -74,6 +74,7 @@ export interface TeamSettings {
   practiceLocations?: string[];
   practiceTimes?: string[];
   allowedJoinDomains?: string[];
+  requireStudentEmailDomain?: boolean;
   showFoundryLink?: boolean;
   messagingEnabled?: boolean;
   isSuspended?: boolean;
@@ -776,6 +777,7 @@ export interface RosterJoinRequest {
 
 export interface DomainJoinEligibility {
   eligible: boolean;
+  multipleProgramsForDomain?: boolean;
   domain?: string;
   programId?: string;
   teamName?: string;
@@ -783,6 +785,15 @@ export interface DomainJoinEligibility {
   coachingMode?: CoachingMode;
   enabledDisciplines?: DisciplineId[];
   existingRequest?: RosterJoinRequest | null;
+}
+
+export interface InviteSignInHint {
+  valid: boolean;
+  targetRole?: 'athlete' | 'parent' | 'coach' | 'program_owner';
+  teamName?: string | null;
+  isPersonalInvite?: boolean;
+  requireStudentEmailDomain?: boolean;
+  allowedJoinDomains?: string[];
 }
 
 export interface AppDataset {
