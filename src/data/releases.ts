@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.40.2',
+    date: '2026-12-17',
+    title: 'Mobile Mileage Chart Layout Fix',
+    highlights: [
+      'Fixed horizontal overflow on the 12-Week Mileage Volume chart on narrow phone viewports by constraining flex columns, displaying compact rounded totals, and showing every other x-axis week label on mobile.',
+      'Added card overflow protection and extra horizontal padding on the Race VDOT Curve chart so edge labels stay cleanly inside card bounds.',
+      'Expanded Maya Brennan’s Demo Mode 12-week mileage history to showcase a realistic progressive build with cutback weeks.',
+    ],
+  },
+  {
     version: '1.40.1',
     date: '2026-12-16',
     title: 'TempoHQ.run Launch, Search Indexing & Bebop Solutions Link',
