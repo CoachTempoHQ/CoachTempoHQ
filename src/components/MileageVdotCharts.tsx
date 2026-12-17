@@ -16,7 +16,7 @@ export function MileageVdotCharts({ weeklySeries, vdotPoints }: MileageVdotChart
 
   const svgWidth = 340;
   const svgHeight = 135;
-  const padX = 24;
+  const padX = 28;
   const padY = 18;
   const plotW = svgWidth - padX * 2;
   const plotH = svgHeight - padY * 2;
@@ -34,7 +34,7 @@ export function MileageVdotCharts({ weeklySeries, vdotPoints }: MileageVdotChart
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* Weekly Mileage / Sprint Volume Bar Chart */}
-      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 lg:p-6 space-y-3">
+      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 lg:p-6 space-y-3 overflow-hidden">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-bold flex items-center gap-1.5">
             <BarChart3 className="w-4 h-4 text-[var(--brand-accent)]" />
@@ -45,17 +45,23 @@ export function MileageVdotCharts({ weeklySeries, vdotPoints }: MileageVdotChart
           </span>
         </div>
 
-        <div className="h-36 lg:h-52 flex items-end gap-1.5 pt-4">
-          {weeklySeries.map((wk) => {
+        <div className="h-36 lg:h-52 flex items-end gap-1 sm:gap-1.5 pt-4">
+          {weeklySeries.map((wk, idx) => {
             const pct = Math.max(4, Math.round((wk.miles / maxMiles) * 100));
+            const roundedMiles = Math.round(wk.miles);
             return (
               <div
                 key={wk.weekStart}
-                className="flex-1 flex flex-col items-center gap-1 h-full justify-end"
+                className="flex-1 min-w-0 flex flex-col items-center gap-1 h-full justify-end"
                 title={`Week of ${wk.weekStart}: ${wk.miles} mi (${wk.runs} runs)`}
               >
-                <span className="text-[9px] font-bold tabular-nums text-[var(--text-secondary)]">
-                  {wk.miles > 0 ? wk.miles : ''}
+                <span className="h-3 leading-3 text-[8px] sm:text-[9px] font-bold tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
+                  {wk.miles > 0 ? (
+                    <>
+                      <span className="sm:hidden">{roundedMiles}</span>
+                      <span className="hidden sm:inline">{wk.miles}</span>
+                    </>
+                  ) : null}
                 </span>
                 <div
                   style={{ height: `${wk.miles > 0 ? pct : 3}%` }}
@@ -63,7 +69,9 @@ export function MileageVdotCharts({ weeklySeries, vdotPoints }: MileageVdotChart
                     wk.miles > 0 ? 'bg-[var(--brand-primary)] dark:bg-[var(--brand-accent)]' : 'bg-[var(--bg-surface)]'
                   }`}
                 />
-                <span className="text-[9px] tabular-nums text-[var(--text-muted)]">{wk.label}</span>
+                <span className="h-3 leading-3 text-[9px] tabular-nums text-[var(--text-muted)] whitespace-nowrap">
+                  <span className={idx % 2 === 0 ? 'hidden sm:inline' : ''}>{wk.label}</span>
+                </span>
               </div>
             );
           })}
@@ -71,7 +79,7 @@ export function MileageVdotCharts({ weeklySeries, vdotPoints }: MileageVdotChart
       </section>
 
       {/* VDOT Race Progression Line Chart */}
-      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 lg:p-6 space-y-3">
+      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 lg:p-6 space-y-3 overflow-hidden">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-bold flex items-center gap-1.5">
             <TrendingUp className="w-4 h-4 text-[var(--emerald)]" />
