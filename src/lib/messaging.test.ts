@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   canUserReplyToThread,
   countUnreadThreads,
   generateMessagesComplianceCsv,
   isHeadCoachOrOwner,
+  loadBlockedMessageSenders,
+  saveBlockedMessageSenders,
 } from './messaging';
 import type { Athlete, Coach, MessageRead, MessageThread, TeamMessage } from '../types/domain';
 
@@ -275,5 +277,37 @@ describe('generateMessagesComplianceCsv', () => {
     expect(csv).toContain('2026-12-13T13:00:00.000Z');
     expect(csv).toContain('Tone review');
     expect(csv).toContain('Jordan Runner');
+  });
+});
+
+describe('blocked message senders persistence', () => {
+  const store = new Map<string, string>();
+
+  beforeEach(() => {
+    store.clear();
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => {
+          store.set(key, value);
+        },
+        clear: () => {
+          store.clear();
+        },
+      },
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('persists unique blocked sender IDs isolated per user ID', () => {
+    expect(loadBlockedMessageSenders('user-a')).toEqual([]);
+    saveBlockedMessageSenders('user-a', ['sender-1', 'sender-1', 'sender-2', '']);
+    saveBlockedMessageSenders('user-b', ['sender-9']);
+
+    expect(loadBlockedMessageSenders('user-a')).toEqual(['sender-1', 'sender-2']);
+    expect(loadBlockedMessageSenders('user-b')).toEqual(['sender-9']);
   });
 });

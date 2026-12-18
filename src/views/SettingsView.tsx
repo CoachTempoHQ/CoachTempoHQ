@@ -125,6 +125,7 @@ import {
 } from '../lib/settingsNav';
 import { buildInviteUrl } from '../lib/invites';
 import { parseAllowedDomainsInput } from '../lib/joinRequests';
+import { isIosNative } from '../lib/nativePlatform';
 import {
   createParentInviteCodeInCloud,
   linkAdditionalChildInCloud,
@@ -189,6 +190,7 @@ interface SettingsViewProps {
   onOpenWhatsNew?: () => void;
   onOpenCalendarSubscribe?: (initialOnly?: 'all' | 'events') => void;
   onSignOut?: () => void;
+  onDeleteAccount?: () => Promise<void>;
   isSignedIn?: boolean;
   userEmail?: string;
 }
@@ -280,6 +282,7 @@ export function SettingsView({
   onOpenWhatsNew,
   onOpenCalendarSubscribe,
   onSignOut,
+  onDeleteAccount,
   isSignedIn = false,
   userEmail = '',
 }: SettingsViewProps) {
@@ -353,7 +356,12 @@ export function SettingsView({
   const [parentError, setParentError] = useState<string | null>(null);
   const [extraChildCode, setExtraChildCode] = useState('');
   const [copiedParentCode, setCopiedParentCode] = useState<string | null>(null);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const hideExternalPromos = isIosNative();
 
   useEffect(() => {
     if (!isSignedIn) {
@@ -1143,7 +1151,7 @@ export function SettingsView({
       ]
     : [];
 
-  const foundryConnectCard = (settings.showFoundryLink !== false || canEditTeamSettings) && (
+  const foundryConnectCard = !hideExternalPromos && (settings.showFoundryLink !== false || canEditTeamSettings) && (
     <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 lg:p-6 space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-2 lg:pb-3.5 lg:border-b lg:border-[var(--border-subtle)]">
         <div className="flex items-start gap-2.5">
@@ -2040,40 +2048,117 @@ export function SettingsView({
       )}
 
       {/* App Version, What's New & Account */}
-      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 lg:p-6 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className="text-sm lg:text-base font-bold">
-            {PLATFORM_NAME} &bull; v{LATEST_RELEASE.version}
-          </h3>
-          <p className="text-xs text-[var(--text-muted)]">
-            {isSignedIn && userEmail
-              ? `Signed in as ${userEmail}`
-              : 'Release history and account controls on this device.'}
-          </p>
+      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 lg:p-6 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm lg:text-base font-bold">
+              {PLATFORM_NAME} &bull; v{LATEST_RELEASE.version}
+            </h3>
+            <p className="text-xs text-[var(--text-muted)]">
+              {isSignedIn && userEmail
+                ? `Signed in as ${userEmail}`
+                : 'Release history and account controls on this device.'}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenWhatsNew && (
+              <button
+                type="button"
+                onClick={onOpenWhatsNew}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-semibold"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                What&apos;s New
+              </button>
+            )}
+            {isSignedIn && onSignOut && (
+              <button
+                type="button"
+                onClick={onSignOut}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--rose)]/35 bg-[var(--rose-soft)] text-[var(--rose)] text-xs font-bold"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                Sign Out
+              </button>
+            )}
+            {isSignedIn && onDeleteAccount && (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowDeleteConfirm((v) => !v);
+                  setDeleteConfirmText('');
+                  setDeleteError(null);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--rose)] text-xs font-semibold text-[var(--rose)]"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Delete Account
+              </button>
+            )}
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {onOpenWhatsNew && (
-            <button
-              type="button"
-              onClick={onOpenWhatsNew}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-semibold"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
-              What&apos;s New
-            </button>
-          )}
-          {isSignedIn && onSignOut && (
-            <button
-              type="button"
-              onClick={onSignOut}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--rose)]/35 bg-[var(--rose-soft)] text-[var(--rose)] text-xs font-bold"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              Sign Out
-            </button>
-          )}
-        </div>
+        {isSignedIn && onDeleteAccount && showDeleteConfirm && (
+          <div className="rounded-xl border border-[var(--rose)]/45 bg-[var(--rose-soft)]/50 p-3.5 space-y-2.5 text-xs">
+            <p className="font-bold text-[var(--rose)]">Permanently Delete Your Account?</p>
+            <p className="text-[var(--text-secondary)] leading-relaxed">
+              This permanently deletes your TempoHQ login account, personal feed tokens, parent
+              links, and messages. This action cannot be undone.
+              {canEditTeamSettings
+                ? ' If your program has an active web subscription, remember to manage or cancel it outside the app.'
+                : ''}
+            </p>
+            <label className="block space-y-1">
+              <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                Type <strong className="font-mono">DELETE</strong> to confirm
+              </span>
+              <input
+                type="text"
+                value={deleteConfirmText}
+                onChange={(e) => setDeleteConfirmText(e.target.value)}
+                placeholder="DELETE"
+                className="w-full max-w-xs px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs font-mono uppercase"
+              />
+            </label>
+            {deleteError && (
+              <p className="text-xs text-[var(--rose)] font-semibold">{deleteError}</p>
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={deleteBusy || deleteConfirmText.trim().toUpperCase() !== 'DELETE'}
+                onClick={async () => {
+                  setDeleteBusy(true);
+                  setDeleteError(null);
+                  try {
+                    await onDeleteAccount();
+                  } catch (err) {
+                    setDeleteError(
+                      err instanceof Error ? err.message : 'Unable to delete account right now.'
+                    );
+                    setDeleteBusy(false);
+                  }
+                }}
+                className="px-3.5 py-2 rounded-xl bg-[var(--rose)] text-white text-xs font-bold disabled:opacity-50"
+              >
+                {deleteBusy ? 'Deleting Account...' : 'Confirm Permanent Deletion'}
+              </button>
+              <button
+                type="button"
+                disabled={deleteBusy}
+                onClick={() => {
+                  setShowDeleteConfirm(false);
+                  setDeleteConfirmText('');
+                  setDeleteError(null);
+                }}
+                className="px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs font-semibold"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
       </section>
       </div>
       </div>
@@ -2658,6 +2743,7 @@ export function SettingsView({
           </div>
         </section>
 
+        {!hideExternalPromos && (
         <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 lg:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -2681,6 +2767,7 @@ export function SettingsView({
             </label>
           </div>
         </section>
+        )}
 
         {calendarSyncCard && <div className="hidden lg:block">{calendarSyncCard}</div>}
 

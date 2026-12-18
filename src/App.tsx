@@ -120,6 +120,7 @@ import { getSupabaseClient } from './lib/supabase';
 import { isSupabaseConfigured } from './lib/supabaseConfig';
 import {
   approveRosterJoinRequestInCloud,
+  deleteMyAccountInCloud,
   demoteCoachToAthleteInCloud,
   enqueueSyncOp,
   flushSyncQueue,
@@ -2599,6 +2600,12 @@ export default function App() {
     setActiveTab('schedule');
   };
 
+  const handleDeleteMyAccount = async () => {
+    await deleteMyAccountInCloud();
+    await handleSignOut();
+    showToast('Your account has been permanently deleted.');
+  };
+
   const logModalPrefill = useMemo(() => {
     if (!logModalState.workout) {
       return { minutes: null, miles: null, totalMeters: null, highIntensityMeters: null };
@@ -2895,6 +2902,9 @@ export default function App() {
         }}
         onSelectDemoMode={() => {}}
         onSignOut={handleSignOut}
+        onDeleteAccount={
+          isCloudSession && userProfile?.role !== 'admin' ? handleDeleteMyAccount : undefined
+        }
       />
     );
   }
@@ -4395,6 +4405,11 @@ export default function App() {
                 setCalendarModalState({ open: true, initialOnly, initialChoice: null })
               }
               onSignOut={isCloudSession ? () => void handleSignOut() : undefined}
+              onDeleteAccount={
+                isCloudSession && userProfile?.role !== 'admin'
+                  ? handleDeleteMyAccount
+                  : undefined
+              }
               isSignedIn={Boolean(isCloudSession && session?.user)}
               userEmail={userProfile?.email ?? ''}
             />

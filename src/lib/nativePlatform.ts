@@ -21,7 +21,11 @@ export function getNativePlatform(): 'ios' | 'android' | 'web' {
   }
 }
 
-export function getGoogleOAuthRedirectUrl(
+export function isIosNative(): boolean {
+  return isNativePlatform() && getNativePlatform() === 'ios';
+}
+
+export function getOAuthRedirectUrl(
   native = isNativePlatform(),
   loc?: { origin: string; pathname: string }
 ): string {
@@ -32,6 +36,13 @@ export function getGoogleOAuthRedirectUrl(
       ? window.location
       : { origin: 'https://tempohq.run', pathname: '/' });
   return `${resolved.origin}${resolved.pathname}`;
+}
+
+export function getGoogleOAuthRedirectUrl(
+  native = isNativePlatform(),
+  loc?: { origin: string; pathname: string }
+): string {
+  return getOAuthRedirectUrl(native, loc);
 }
 
 export async function openExternalAuthUrl(url: string): Promise<void> {

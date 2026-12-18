@@ -330,3 +330,45 @@ export async function markThreadReadInCloud(
     console.warn('Unable to mark thread read:', error.message);
   }
 }
+
+const BLOCKED_SENDERS_KEY_PREFIX = 'cdh_blocked_msg_senders_v1:';
+
+function getBlockedSendersKey(userId?: string | null): string {
+  return `${BLOCKED_SENDERS_KEY_PREFIX}${userId?.trim() || 'anon'}`;
+}
+
+/**
+ * Loads locally blocked sender user IDs for UGC moderation (App Store Guideline 1.2).
+ */
+export function loadBlockedMessageSenders(userId?: string | null): string[] {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return [];
+    const raw = window.localStorage.getItem(getBlockedSendersKey(userId));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return Array.from(
+      new Set(parsed.filter((item): item is string => typeof item === 'string' && item.trim().length > 0))
+    );
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Persists blocked sender user IDs scoped to the signed-in user.
+ */
+export function saveBlockedMessageSenders(
+  userId: string | null | undefined,
+  senderIds: string[]
+): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    const cleaned = Array.from(
+      new Set(senderIds.filter((item) => typeof item === 'string' && item.trim().length > 0))
+    );
+    window.localStorage.setItem(getBlockedSendersKey(userId), JSON.stringify(cleaned));
+  } catch {
+    // Non-fatal localStorage persistence error
+  }
+}
