@@ -3,6 +3,7 @@ import { Check, Copy, Download, Dumbbell, ExternalLink, Watch, X } from 'lucide-
 import type { AnyTrainingGroup, TrainingBand, VdotEntry, Workout } from '../types/domain';
 import { PLATFORM_NAME } from '../lib/platform';
 import { mintFoundryConnectUrl } from '../lib/foundryClient';
+import { isIosNative } from '../lib/nativePlatform';
 import {
   buildWatchStepsForCathedralWorkout,
   compileCathedralWorkoutToIntervalsDsl,
@@ -203,7 +204,7 @@ export function WatchExportModal({
             </pre>
           </div>
 
-          {canConnectFoundry && (
+          {canConnectFoundry && !isIosNative() && (
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <Dumbbell className="w-4 h-4 text-[var(--brand-accent)] shrink-0" />

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  Ban,
   CheckCircle2,
   Download,
   Eye,
@@ -30,8 +31,10 @@ import {
   flagTeamMessageInCloud,
   generateMessagesComplianceCsv,
   isThreadUnread,
+  loadBlockedMessageSenders,
   retractTeamMessageInCloud,
   resolveFlaggedMessageInCloud,
+  saveBlockedMessageSenders,
   sendTeamMessageInCloud,
   toggleThreadRepliesInCloud,
 } from '../lib/messaging';
@@ -102,6 +105,14 @@ export function MessagesView({
   const [draftBody, setDraftBody] = useState('');
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [blockedSenderIds, setBlockedSenderIds] = useState<string[]>(() =>
+    loadBlockedMessageSenders(currentUserId)
+  );
+
+  useEffect(() => {
+    setBlockedSenderIds(loadBlockedMessageSenders(currentUserId));
+  }, [currentUserId]);
 
   // Coach new channel / message creator state
   const [showNewModal, setShowNewModal] = useState(false);
@@ -153,12 +164,21 @@ export function MessagesView({
     return map;
   }, [messages]);
 
+  const blockedSet = useMemo(() => new Set(blockedSenderIds), [blockedSenderIds]);
+
   const threadMessages = useMemo(
     () =>
       messages
-        .filter((m) => m.threadId === effectiveThreadId)
+        .filter((m) => m.threadId === effectiveThreadId && !blockedSet.has(m.senderUserId))
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
-    [messages, effectiveThreadId]
+    [messages, effectiveThreadId, blockedSet]
+  );
+
+  const hiddenInThreadCount = useMemo(
+    () =>
+      messages.filter((m) => m.threadId === effectiveThreadId && blockedSet.has(m.senderUserId))
+        .length,
+    [messages, effectiveThreadId, blockedSet]
   );
 
   const unresolvedFlagsCount = useMemo(
@@ -367,11 +387,35 @@ export function MessagesView({
         });
       }
       onNotify('Message flagged for Head Coach review.');
+      setStatusMsg('Message reported to your Head Coach for moderation review.');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to flag message.');
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleBlockSender = (senderUserId: string, senderName: string) => {
+    if (!senderUserId) return;
+    if (
+      !window.confirm(
+        `Hide messages from ${senderName} on your device? You can unblock them at any time.`
+      )
+    ) {
+      return;
+    }
+    const next = Array.from(new Set([...blockedSenderIds, senderUserId]));
+    setBlockedSenderIds(next);
+    saveBlockedMessageSenders(currentUserId, next);
+    setStatusMsg(`Messages from ${senderName} are now hidden.`);
+    onNotify(`Blocked messages from ${senderName}.`);
+  };
+
+  const handleUnblockAllSenders = () => {
+    setBlockedSenderIds([]);
+    saveBlockedMessageSenders(currentUserId, []);
+    setStatusMsg('All previously blocked senders are now unblocked.');
+    onNotify('Unblocked all senders.');
   };
 
   const handleResolveFlag = async (msg: TeamMessage) => {
@@ -540,6 +584,18 @@ export function MessagesView({
         <p className="text-xs text-[var(--rose)] bg-[var(--rose-soft)] px-3 py-2 rounded-xl font-medium">
           {errorMsg}
         </p>
+      )}
+      {statusMsg && (
+        <div className="flex items-center justify-between gap-2 text-xs text-[var(--emerald)] bg-[var(--emerald-soft)] px-3 py-2 rounded-xl font-medium">
+          <span>{statusMsg}</span>
+          <button
+            type="button"
+            onClick={() => setStatusMsg(null)}
+            className="text-[11px] font-bold underline"
+          >
+            Dismiss
+          </button>
+        </div>
       )}
 
       {/* Coach New Channel / Thread Modal Card */}
@@ -879,6 +935,22 @@ export function MessagesView({
                 </div>
 
                 <div className="flex-1 overflow-y-auto p-4 space-y-3 max-h-[55vh]">
+                  {blockedSenderIds.length > 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2 text-[11px] text-[var(--text-secondary)]">
+                      <span>
+                        Hiding messages from {blockedSenderIds.length} blocked{' '}
+                        {blockedSenderIds.length === 1 ? 'user' : 'users'}
+                        {hiddenInThreadCount > 0 ? ` (${hiddenInThreadCount} hidden in this channel)` : ''}.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleUnblockAllSenders}
+                        className="font-bold text-[var(--brand-accent)] hover:underline"
+                      >
+                        Unblock all
+                      </button>
+                    </div>
+                  )}
                   {threadMessages.length === 0 ? (
                     <p className="text-xs text-[var(--text-muted)] text-center py-8">
                       No messages in this thread yet.
@@ -927,11 +999,22 @@ export function MessagesView({
                                 <button
                                   type="button"
                                   onClick={() => void handleFlag(msg)}
-                                  title="Flag for Head Coach review"
+                                  title="Report / Flag for Head Coach review"
                                   aria-label="Flag message"
                                   className="p-1 rounded hover:bg-[var(--bg-card)] text-[var(--text-muted)] hover:text-[var(--rose)]"
                                 >
                                   <Flag className="w-3 h-3" />
+                                </button>
+                              )}
+                              {!isRetracted && !isOwn && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleBlockSender(msg.senderUserId, msg.senderName)}
+                                  title={`Hide messages from ${msg.senderName}`}
+                                  aria-label={`Hide messages from ${msg.senderName}`}
+                                  className="p-1 rounded hover:bg-[var(--bg-card)] text-[var(--text-muted)] hover:text-[var(--rose)]"
+                                >
+                                  <Ban className="w-3 h-3" />
                                 </button>
                               )}
                               {!isRetracted && (isOwn || isHeadCoachOrOwner) && (

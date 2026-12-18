@@ -2,6 +2,17 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.42.0',
+    date: '2026-12-18',
+    title: 'Sign in with Apple, Account Deletion & iOS App Review Readiness',
+    highlights: [
+      'Added Sign in with Apple alongside Google sign-in for seamless authentication across iOS and web.',
+      'Added self-service permanent Account Deletion directly inside Settings (and during account setup) so athletes, parents, and coaches can delete their TempoHQ account and profile associations at any time.',
+      'Added one-tap user blocking alongside message reporting and moderation confirmation banners in Team & Group Messaging.',
+      'Aligned native iOS views with App Store guidelines by removing external billing and promotional links on iOS devices.',
+    ],
+  },
+  {
     version: '1.41.0',
     date: '2026-12-17',
     title: 'Program Student Email Domain Restrictions',

@@ -10,6 +10,7 @@ import {
   ShieldCheck,
   Sparkles,
   Tag,
+  Trash2,
   UserCheck,
   UserPlus,
   Users,
@@ -45,6 +46,8 @@ import {
 import { PLATFORM_NAME, PLATFORM_TAGLINE } from '../lib/platform';
 import {
   getGoogleOAuthRedirectUrl,
+  getOAuthRedirectUrl,
+  isIosNative,
   isNativePlatform,
   openExternalAuthUrl,
 } from '../lib/nativePlatform';
@@ -98,6 +101,7 @@ interface AuthViewProps {
   onClaimSuccess: () => Promise<void>;
   onSelectDemoMode: (role: 'athlete' | 'coach', athleteId: string, programId?: string) => void;
   onSignOut?: () => Promise<void>;
+  onDeleteAccount?: () => Promise<void>;
 }
 
 function isMissingPreviewRpc(err: unknown): boolean {
@@ -140,9 +144,13 @@ export function AuthView({
   onClaimSuccess,
   onSelectDemoMode,
   onSignOut,
+  onDeleteAccount,
 }: AuthViewProps) {
+  const hideExternalBilling = isIosNative();
   const [showEmailForm, setShowEmailForm] = useState(false);
   const [isSignUp, setIsSignUp] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [inviteCode, setInviteCode] = useState(() => initialInviteCode ?? '');
@@ -326,6 +334,30 @@ export function AuthView({
         queryParams: {
           prompt: 'select_account',
         },
+      },
+    });
+    if (error) {
+      setErrorMsg(error.message);
+      setBusy(false);
+      return;
+    }
+    if (native && data?.url) {
+      await openExternalAuthUrl(data.url);
+      setBusy(false);
+    }
+  };
+
+  const handleAppleLogin = async () => {
+    const sb = getSupabaseClient();
+    if (!sb) return;
+    setBusy(true);
+    setErrorMsg(null);
+    const native = isNativePlatform();
+    const { data, error } = await sb.auth.signInWithOAuth({
+      provider: 'apple',
+      options: {
+        redirectTo: getOAuthRedirectUrl(native),
+        skipBrowserRedirect: native,
       },
     });
     if (error) {
@@ -1099,271 +1131,280 @@ export function AuthView({
                     </button>
                   </form>
 
-                  <div className="relative flex items-center py-1">
-                    <div className="flex-grow border-t border-[var(--border-subtle)]" />
-                    <span className="px-2.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
-                      or launch a new program
-                    </span>
-                    <div className="flex-grow border-t border-[var(--border-subtle)]" />
-                  </div>
-
-                  <div className="rounded-xl border border-[var(--brand-accent)]/45 bg-[var(--bg-input)] p-3.5 space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <p className="text-xs font-bold flex items-center gap-1.5 text-[var(--text-primary)]">
-                          <Sparkles className="w-4 h-4 text-[var(--brand-accent)] shrink-0" />
-                          New Head Coach Account
-                        </p>
-                        <p className="text-[11px] text-[var(--text-muted)]">
-                          14-day free trial on Seasonal &amp; Annual plans. Athletes &amp; staff join
-                          free.
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowCoachCheckout((v) => !v);
-                          setCheckoutError(null);
-                        }}
-                        className="px-2.5 py-1 rounded-lg bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-[11px] font-bold shrink-0"
-                      >
-                        {showCoachCheckout ? 'Hide' : 'Start Free Trial'}
-                      </button>
+                  {hideExternalBilling ? (
+                    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-3.5 text-xs text-[var(--text-secondary)]">
+                      New coaching programs are set up outside the iOS app. Already have a team or
+                      coach invite code? Enter it above to join.
                     </div>
+                  ) : (
+                    <>
+                      <div className="relative flex items-center py-1">
+                        <div className="flex-grow border-t border-[var(--border-subtle)]" />
+                        <span className="px-2.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                          or launch a new program
+                        </span>
+                        <div className="flex-grow border-t border-[var(--border-subtle)]" />
+                      </div>
 
-                    {showCoachCheckout && (
-                      <form
-                        onSubmit={async (e) => {
-                          e.preventDefault();
-                          setCheckoutError(null);
-                          if (!programName.trim()) {
-                            setCheckoutError('Please enter your team or coaching program name.');
-                            return;
-                          }
-                          if (
-                            billingMode === 'high_school' &&
-                            studentDomainInput.trim() &&
-                            parsedStudentDomains.invalidTokens.length > 0
-                          ) {
-                            setCheckoutError(
-                              `Please enter a full domain like gocathedral.com (check: ${parsedStudentDomains.invalidTokens.join(', ')}), or leave blank.`
-                            );
-                            return;
-                          }
-                          setCheckoutBusy(true);
-                          try {
-                            const originPath = `${window.location.origin}${window.location.pathname}`;
-                            const res = await startCoachCheckout({
-                              planTier: billingTier,
-                              billingInterval,
-                              successUrl: originPath,
-                              cancelUrl: `${originPath}?start=coach`,
-                              promoCode: billingPromo.trim() || undefined,
-                              programName: programName.trim(),
-                              coachingMode: billingMode,
-                              coachName: coachName.trim() || userProfile?.displayName || 'Head Coach',
-                              ...(billingMode === 'high_school' &&
-                              parsedStudentDomains.domains.length > 0
-                                ? {
-                                    allowedJoinDomains: parsedStudentDomains.domains,
-                                    requireStudentEmailDomain: true,
-                                  }
-                                : {}),
-                            });
-                            window.location.href = res.url;
-                          } catch (err) {
-                            setCheckoutError(
-                              extractAuthError(err, 'Unable to launch Stripe checkout.')
-                            );
-                            setCheckoutBusy(false);
-                          }
-                        }}
-                        className="space-y-3 pt-2 border-t border-[var(--border-subtle)]"
-                      >
-                        <div>
-                          <label className="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">
-                            Team or Coaching Program Name
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            value={programName}
-                            onChange={(e) => setProgramName(e.target.value)}
-                            placeholder="e.g. Northview HS XC or Summit Distance"
-                            className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">
-                            Head Coach Name
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            value={coachName}
-                            onChange={(e) => setCoachName(e.target.value)}
-                            placeholder="Coach Name"
-                            className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs"
-                          />
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-1.5">
+                      <div className="rounded-xl border border-[var(--brand-accent)]/45 bg-[var(--bg-input)] p-3.5 space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <p className="text-xs font-bold flex items-center gap-1.5 text-[var(--text-primary)]">
+                              <Sparkles className="w-4 h-4 text-[var(--brand-accent)] shrink-0" />
+                              New Head Coach Account
+                            </p>
+                            <p className="text-[11px] text-[var(--text-muted)]">
+                              14-day free trial on Seasonal &amp; Annual plans. Athletes &amp; staff
+                              join free.
+                            </p>
+                          </div>
                           <button
                             type="button"
                             onClick={() => {
-                              setBillingMode('high_school');
-                              setBillingTier('hs_standard');
+                              setShowCoachCheckout((v) => !v);
+                              setCheckoutError(null);
                             }}
-                            className={`px-2.5 py-2 rounded-xl border text-[11px] font-bold transition ${
-                              billingMode === 'high_school'
-                                ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-[var(--brand-primary)]'
-                                : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
-                            }`}
+                            className="px-2.5 py-1 rounded-lg bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-[11px] font-bold shrink-0"
                           >
-                            Team Mode (HS / College / Club)
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setBillingMode('adult');
-                              setBillingTier('adult_starter');
-                            }}
-                            className={`px-2.5 py-2 rounded-xl border text-[11px] font-bold transition ${
-                              billingMode === 'adult'
-                                ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-[var(--brand-primary)]'
-                                : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
-                            }`}
-                          >
-                            Adult / Private Coach
+                            {showCoachCheckout ? 'Hide' : 'Start Free Trial'}
                           </button>
                         </div>
 
-                        <div className="grid grid-cols-3 gap-1">
-                          {(
-                            [
-                              { id: 'annual', label: 'Annual (20% off)' },
-                              { id: 'seasonal', label: 'Seasonal 6m (10%)' },
-                              { id: 'monthly', label: 'Monthly' },
-                            ] as const
-                          ).map((opt) => (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              onClick={() => setBillingInterval(opt.id)}
-                              className={`px-2 py-1.5 rounded-lg border text-[10px] font-bold transition ${
-                                billingInterval === opt.id
-                                  ? 'bg-[var(--brand-accent)] text-[var(--brand-on-accent)] border-[var(--brand-accent)]'
-                                  : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
-                              }`}
-                            >
-                              {opt.label}
-                            </button>
-                          ))}
-                        </div>
+                        {showCoachCheckout && (
+                          <form
+                            onSubmit={async (e) => {
+                              e.preventDefault();
+                              setCheckoutError(null);
+                              if (!programName.trim()) {
+                                setCheckoutError('Please enter your team or coaching program name.');
+                                return;
+                              }
+                              if (
+                                billingMode === 'high_school' &&
+                                studentDomainInput.trim() &&
+                                parsedStudentDomains.invalidTokens.length > 0
+                              ) {
+                                setCheckoutError(
+                                  `Please enter a full domain like gocathedral.com (check: ${parsedStudentDomains.invalidTokens.join(', ')}), or leave blank.`
+                                );
+                                return;
+                              }
+                              setCheckoutBusy(true);
+                              try {
+                                const originPath = `${window.location.origin}${window.location.pathname}`;
+                                const res = await startCoachCheckout({
+                                  planTier: billingTier,
+                                  billingInterval,
+                                  successUrl: originPath,
+                                  cancelUrl: `${originPath}?start=coach`,
+                                  promoCode: billingPromo.trim() || undefined,
+                                  programName: programName.trim(),
+                                  coachingMode: billingMode,
+                                  coachName: coachName.trim() || userProfile?.displayName || 'Head Coach',
+                                  ...(billingMode === 'high_school' &&
+                                  parsedStudentDomains.domains.length > 0
+                                    ? {
+                                        allowedJoinDomains: parsedStudentDomains.domains,
+                                        requireStudentEmailDomain: true,
+                                      }
+                                    : {}),
+                                });
+                                window.location.href = res.url;
+                              } catch (err) {
+                                setCheckoutError(
+                                  extractAuthError(err, 'Unable to launch Stripe checkout.')
+                                );
+                                setCheckoutBusy(false);
+                              }
+                            }}
+                            className="space-y-3 pt-2 border-t border-[var(--border-subtle)]"
+                          >
+                            <div>
+                              <label className="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">
+                                Team or Coaching Program Name
+                              </label>
+                              <input
+                                type="text"
+                                required
+                                value={programName}
+                                onChange={(e) => setProgramName(e.target.value)}
+                                placeholder="e.g. Northview HS XC or Summit Distance"
+                                className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs"
+                              />
+                            </div>
 
-                        <div className="grid grid-cols-2 gap-2">
-                          {getPlansForMode(billingMode).map((plan) => {
-                            const pricing = computePlanPricing(
-                              plan.tier,
-                              billingInterval,
-                              billingPromo
-                            );
-                            const selected = billingTier === plan.tier;
-                            return (
+                            <div>
+                              <label className="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">
+                                Head Coach Name
+                              </label>
+                              <input
+                                type="text"
+                                required
+                                value={coachName}
+                                onChange={(e) => setCoachName(e.target.value)}
+                                placeholder="Coach Name"
+                                className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs"
+                              />
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-1.5">
                               <button
-                                key={plan.tier}
                                 type="button"
-                                onClick={() => setBillingTier(plan.tier)}
-                                className={`text-left p-2.5 rounded-xl border-2 transition ${
-                                  selected
-                                    ? 'border-[var(--brand-accent)] bg-[var(--gold-soft)]'
-                                    : 'border-[var(--border-subtle)] bg-[var(--bg-card)]'
+                                onClick={() => {
+                                  setBillingMode('high_school');
+                                  setBillingTier('hs_standard');
+                                }}
+                                className={`px-2.5 py-2 rounded-xl border text-[11px] font-bold transition ${
+                                  billingMode === 'high_school'
+                                    ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-[var(--brand-primary)]'
+                                    : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
                                 }`}
                               >
-                                <div className="text-[11px] font-extrabold">{plan.name}</div>
-                                <div className="text-[10px] text-[var(--text-muted)]">
-                                  {plan.limitLabel}
-                                </div>
-                                <div className="text-sm font-black mt-1">
-                                  {pricing.formattedPrice}
-                                  <span className="text-[10px] font-normal text-[var(--text-muted)]">
-                                    {billingInterval === 'monthly'
-                                      ? '/mo'
-                                      : billingInterval === 'seasonal'
-                                        ? '/6mo'
-                                        : '/yr'}
-                                  </span>
-                                </div>
+                                Team Mode (HS / College / Club)
                               </button>
-                            );
-                          })}
-                        </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBillingMode('adult');
+                                  setBillingTier('adult_starter');
+                                }}
+                                className={`px-2.5 py-2 rounded-xl border text-[11px] font-bold transition ${
+                                  billingMode === 'adult'
+                                    ? 'bg-[var(--brand-primary)] text-[var(--brand-on-primary)] border-[var(--brand-primary)]'
+                                    : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
+                                }`}
+                              >
+                                Adult / Private Coach
+                              </button>
+                            </div>
 
-                        {billingMode === 'high_school' && (
-                          <div className="space-y-1.5">
-                            <label className="block text-[11px] font-semibold text-[var(--text-secondary)]">
-                              Standard Student Email Domain (optional)
-                            </label>
-                            <input
-                              type="text"
-                              value={studentDomainInput}
-                              onChange={(e) => setStudentDomainInput(e.target.value)}
-                              placeholder="e.g. @gocathedral.com"
-                              className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs"
-                            />
-                            {parsedStudentDomains.domains.length > 0 && (
-                              <p className="text-[10px] text-[var(--emerald)] font-semibold">
-                                Students will need an {formatDomainListDisplay(parsedStudentDomains.domains)} email (parents &amp; 1-to-1 invites exempt).
+                            <div className="grid grid-cols-3 gap-1">
+                              {(
+                                [
+                                  { id: 'annual', label: 'Annual (20% off)' },
+                                  { id: 'seasonal', label: 'Seasonal 6m (10%)' },
+                                  { id: 'monthly', label: 'Monthly' },
+                                ] as const
+                              ).map((opt) => (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  onClick={() => setBillingInterval(opt.id)}
+                                  className={`px-2 py-1.5 rounded-lg border text-[10px] font-bold transition ${
+                                    billingInterval === opt.id
+                                      ? 'bg-[var(--brand-accent)] text-[var(--brand-on-accent)] border-[var(--brand-accent)]'
+                                      : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
+                                  }`}
+                                >
+                                  {opt.label}
+                                </button>
+                              ))}
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-2">
+                              {getPlansForMode(billingMode).map((plan) => {
+                                const pricing = computePlanPricing(
+                                  plan.tier,
+                                  billingInterval,
+                                  billingPromo
+                                );
+                                const selected = billingTier === plan.tier;
+                                return (
+                                  <button
+                                    key={plan.tier}
+                                    type="button"
+                                    onClick={() => setBillingTier(plan.tier)}
+                                    className={`text-left p-2.5 rounded-xl border-2 transition ${
+                                      selected
+                                        ? 'border-[var(--brand-accent)] bg-[var(--gold-soft)]'
+                                        : 'border-[var(--border-subtle)] bg-[var(--bg-card)]'
+                                    }`}
+                                  >
+                                    <div className="text-[11px] font-extrabold">{plan.name}</div>
+                                    <div className="text-[10px] text-[var(--text-muted)]">
+                                      {plan.limitLabel}
+                                    </div>
+                                    <div className="text-sm font-black mt-1">
+                                      {pricing.formattedPrice}
+                                      <span className="text-[10px] font-normal text-[var(--text-muted)]">
+                                        {billingInterval === 'monthly'
+                                          ? '/mo'
+                                          : billingInterval === 'seasonal'
+                                            ? '/6mo'
+                                            : '/yr'}
+                                      </span>
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            {billingMode === 'high_school' && (
+                              <div className="space-y-1.5">
+                                <label className="block text-[11px] font-semibold text-[var(--text-secondary)]">
+                                  Standard Student Email Domain (optional)
+                                </label>
+                                <input
+                                  type="text"
+                                  value={studentDomainInput}
+                                  onChange={(e) => setStudentDomainInput(e.target.value)}
+                                  placeholder="e.g. @gocathedral.com"
+                                  className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs"
+                                />
+                                {parsedStudentDomains.domains.length > 0 && (
+                                  <p className="text-[10px] text-[var(--emerald)] font-semibold">
+                                    Students will need an {formatDomainListDisplay(parsedStudentDomains.domains)} email (parents &amp; 1-to-1 invites exempt).
+                                  </p>
+                                )}
+                                {parsedStudentDomains.invalidTokens.length > 0 && (
+                                  <p className="text-[10px] text-[var(--amber)] font-medium">
+                                    Include the full domain ending, like gocathedral.com.
+                                  </p>
+                                )}
+                                {parsedStudentDomains.consumerWarnings.length > 0 && (
+                                  <p className="text-[10px] text-[var(--amber)] font-medium">
+                                    Heads up: public consumer domains are usually best left blank here.
+                                  </p>
+                                )}
+                              </div>
+                            )}
+
+                            {billingMode === 'high_school' && (
+                              <div className="relative">
+                                <Tag className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-2.5" />
+                                <input
+                                  type="text"
+                                  value={billingPromo}
+                                  onChange={(e) => setBillingPromo(e.target.value)}
+                                  placeholder={`Optional promo code (${IHSAA_PROMO_CODE})`}
+                                  className="w-full pl-8 pr-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs uppercase"
+                                />
+                              </div>
+                            )}
+
+                            {checkoutError && (
+                              <p className="text-xs text-[var(--rose)] bg-[var(--rose-soft)] p-2 rounded-lg">
+                                {checkoutError}
                               </p>
                             )}
-                            {parsedStudentDomains.invalidTokens.length > 0 && (
-                              <p className="text-[10px] text-[var(--amber)] font-medium">
-                                Include the full domain ending, like gocathedral.com.
-                              </p>
-                            )}
-                            {parsedStudentDomains.consumerWarnings.length > 0 && (
-                              <p className="text-[10px] text-[var(--amber)] font-medium">
-                                Heads up: public consumer domains are usually best left blank here.
-                              </p>
-                            )}
-                          </div>
-                        )}
 
-                        {billingMode === 'high_school' && (
-                          <div className="relative">
-                            <Tag className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-2.5" />
-                            <input
-                              type="text"
-                              value={billingPromo}
-                              onChange={(e) => setBillingPromo(e.target.value)}
-                              placeholder={`Optional promo code (${IHSAA_PROMO_CODE})`}
-                              className="w-full pl-8 pr-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs uppercase"
-                            />
-                          </div>
+                            <button
+                              type="submit"
+                              disabled={checkoutBusy}
+                              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] font-bold text-xs disabled:opacity-60"
+                            >
+                              <CreditCard className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                              {checkoutBusy
+                                ? 'Opening Stripe Checkout...'
+                                : billingInterval === 'monthly'
+                                  ? 'Continue to Stripe Checkout'
+                                  : 'Start 14-Day Free Trial in Stripe'}
+                            </button>
+                          </form>
                         )}
-
-                        {checkoutError && (
-                          <p className="text-xs text-[var(--rose)] bg-[var(--rose-soft)] p-2 rounded-lg">
-                            {checkoutError}
-                          </p>
-                        )}
-
-                        <button
-                          type="submit"
-                          disabled={checkoutBusy}
-                          className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] font-bold text-xs disabled:opacity-60"
-                        >
-                          <CreditCard className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
-                          {checkoutBusy
-                            ? 'Opening Stripe Checkout...'
-                            : billingInterval === 'monthly'
-                              ? 'Continue to Stripe Checkout'
-                              : 'Start 14-Day Free Trial in Stripe'}
-                        </button>
-                      </form>
-                    )}
-                  </div>
+                      </div>
+                    </>
+                  )}
                 </div>
               ) : (
                 <div className="space-y-4">
@@ -1699,6 +1740,60 @@ export function AuthView({
                   Sign out and switch account
                 </button>
               )}
+
+              {onDeleteAccount && (
+                <div className="pt-1 space-y-2">
+                  {!showDeleteConfirm ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowDeleteConfirm(true)}
+                      className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 text-xs font-semibold text-[var(--rose)] hover:underline"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Delete my account
+                    </button>
+                  ) : (
+                    <div className="rounded-xl border border-[var(--rose)]/45 bg-[var(--rose-soft)]/50 p-3 text-xs space-y-2">
+                      <p className="font-bold text-[var(--rose)]">
+                        Permanently delete {userProfile?.email}?
+                      </p>
+                      <p className="text-[11px] text-[var(--text-secondary)]">
+                        Removes your login account and any pending join requests. This cannot be
+                        undone.
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={deleteBusy}
+                          onClick={async () => {
+                            setDeleteBusy(true);
+                            setErrorMsg(null);
+                            try {
+                              await onDeleteAccount();
+                            } catch (err) {
+                              setErrorMsg(
+                                extractAuthError(err, 'Unable to delete account right now.')
+                              );
+                              setDeleteBusy(false);
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-[var(--rose)] text-white text-xs font-bold disabled:opacity-50"
+                        >
+                          {deleteBusy ? 'Deleting...' : 'Confirm Delete Account'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deleteBusy}
+                          onClick={() => setShowDeleteConfirm(false)}
+                          className="px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs font-semibold"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           ) : (
             <div className="space-y-4">
@@ -1727,25 +1822,43 @@ export function AuthView({
                 </div>
               )}
 
-              {!initialInviteCode && initialStartCoach && (
+              {!initialInviteCode && initialStartCoach && !hideExternalBilling && (
                 <div className="rounded-xl bg-[var(--gold-soft)] border border-[var(--brand-accent)]/40 p-3 text-xs flex items-center gap-2 text-[var(--text-primary)]">
                   <Sparkles className="w-4 h-4 shrink-0 text-[var(--brand-accent)]" />
                   <span>
-                    Sign in with Google or email below to choose your Head Coach plan and start your{' '}
-                    <strong>14-day free trial</strong>.
+                    Sign in with Apple, Google, or email below to choose your Head Coach plan and
+                    start your <strong>14-day free trial</strong>.
                   </span>
                 </div>
               )}
 
-              <button
-                type="button"
-                disabled={busy}
-                onClick={handleGoogleLogin}
-                className="w-full flex items-center justify-center gap-2.5 py-3 px-4 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] font-semibold text-sm hover:opacity-95 disabled:opacity-60 transition shadow-sm"
-              >
-                <LogIn className="w-4 h-4 text-[var(--brand-accent)]" />
-                Continue with Google
-              </button>
+              <div className="space-y-2.5">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleAppleLogin}
+                  className="w-full flex items-center justify-center gap-2.5 py-3 px-4 rounded-xl bg-black text-white dark:bg-white dark:text-black font-semibold text-sm hover:opacity-90 disabled:opacity-60 transition shadow-sm"
+                >
+                  <svg
+                    className="w-4 h-4 fill-current shrink-0"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45z" />
+                  </svg>
+                  Continue with Apple
+                </button>
+
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleGoogleLogin}
+                  className="w-full flex items-center justify-center gap-2.5 py-3 px-4 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] font-semibold text-sm hover:opacity-95 disabled:opacity-60 transition shadow-sm"
+                >
+                  <LogIn className="w-4 h-4 text-[var(--brand-accent)]" />
+                  Continue with Google
+                </button>
+              </div>
 
               <div className="relative flex py-1 items-center">
                 <div className="flex-grow border-t border-[var(--border-subtle)]" />

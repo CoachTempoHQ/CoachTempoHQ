@@ -2148,3 +2148,27 @@ export async function rejectRosterJoinRequestInCloud(requestId: string): Promise
     throw new Error(formatSyncError(error, 'Unable to decline join request'));
   }
 }
+
+export async function deleteMyAccountInCloud(): Promise<void> {
+  const sb = getSupabaseClient();
+  if (!sb) throw new Error('Supabase not configured');
+
+  const { data, error } = await sb.functions.invoke('delete-my-account', {
+    body: { confirm: true },
+  });
+  if (error) {
+    const errWithContext = error as { context?: Response; message?: string };
+    if (errWithContext.context && typeof errWithContext.context.json === 'function') {
+      try {
+        const parsed = (await errWithContext.context.json()) as { error?: string };
+        if (parsed?.error) throw new Error(parsed.error);
+      } catch (inner) {
+        if (inner instanceof Error && inner.message && inner !== error) throw inner;
+      }
+    }
+    throw new Error(formatSyncError(error, 'Unable to delete account'));
+  }
+  if (data && typeof data === 'object' && 'error' in data && (data as { error?: unknown }).error) {
+    throw new Error(String((data as { error: unknown }).error));
+  }
+}

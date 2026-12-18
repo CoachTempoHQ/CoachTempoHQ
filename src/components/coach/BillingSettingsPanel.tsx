@@ -25,6 +25,7 @@ import {
   startCoachCheckout,
   type PaidBillingInterval,
 } from '../../lib/billing';
+import { isIosNative } from '../../lib/nativePlatform';
 
 interface BillingSettingsPanelProps {
   programId: string;
@@ -63,6 +64,7 @@ export function BillingSettingsPanel({
   onBillingUpdated,
   onNotice,
 }: BillingSettingsPanelProps) {
+  const hideExternalBilling = isIosNative();
   const [selectedTier, setSelectedTier] = useState<BillingPlanTier>(
     subscription?.planTier ?? (coachingMode === 'adult' ? 'adult_starter' : 'hs_standard')
   );
@@ -156,11 +158,14 @@ export function BillingSettingsPanel({
             <CreditCard className="w-5 h-5 text-[var(--brand-accent)] shrink-0 mt-0.5" />
             <div>
               <h2 className="text-sm font-bold uppercase tracking-wide">
-                Head Coach Subscription &amp; Off-Season Pause
+                {hideExternalBilling
+                  ? 'Program Plan & Roster Usage'
+                  : 'Head Coach Subscription & Off-Season Pause'}
               </h2>
               <p className="text-xs text-[var(--text-muted)]">
-                Athletes and assistant coaches join free ($0). Only the Head Coach plan bills the
-                program.
+                {hideExternalBilling
+                  ? 'Active program plan and athlete roster capacity.'
+                  : 'Athletes and assistant coaches join free ($0). Only the Head Coach plan bills the program.'}
               </p>
             </div>
           </div>
@@ -193,12 +198,18 @@ export function BillingSettingsPanel({
               {subscription?.status === 'comped'
                 ? 'Grandfathered Partner Workspace'
                 : subscription?.billingInterval === 'seasonal'
-                  ? 'Seasonal (6 mo • 10% off)'
+                  ? hideExternalBilling
+                    ? 'Seasonal (6 mo)'
+                    : 'Seasonal (6 mo • 10% off)'
                   : subscription?.billingInterval === 'annual'
-                    ? 'Annual (20% off)'
+                    ? hideExternalBilling
+                      ? 'Annual'
+                      : 'Annual (20% off)'
                     : subscription
                       ? 'Monthly Billing'
-                      : 'Select a plan below to start a 14-day trial'}
+                      : hideExternalBilling
+                        ? 'No active plan linked'
+                        : 'Select a plan below to start a 14-day trial'}
             </div>
           </div>
 
@@ -218,18 +229,22 @@ export function BillingSettingsPanel({
             </div>
             <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">
               {atRosterCap
-                ? 'Roster limit reached — upgrade to add more athletes'
+                ? hideExternalBilling
+                  ? 'Roster limit reached'
+                  : 'Roster limit reached — upgrade to add more athletes'
                 : 'Assistant coaches & archived athletes excluded'}
             </div>
           </div>
 
           <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-3">
             <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-              Billing Cycle
+              {hideExternalBilling ? 'Plan Cycle' : 'Billing Cycle'}
             </div>
             <div className="text-sm font-extrabold mt-0.5">
               {subscription?.status === 'comped'
-                ? 'Always Active ($0)'
+                ? hideExternalBilling
+                  ? 'Always Active'
+                  : 'Always Active ($0)'
                 : subscription?.status === 'trialing' && trialEndLabel
                   ? `Trial ends ${trialEndLabel}`
                   : periodEndLabel
@@ -237,7 +252,7 @@ export function BillingSettingsPanel({
                     : 'Not scheduled'}
             </div>
             <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">
-              {subscription?.promoCodeUsed
+              {subscription?.promoCodeUsed && !hideExternalBilling
                 ? `Promo applied: ${subscription.promoCodeUsed}`
                 : subscription?.cancelAtPeriodEnd
                   ? 'Cancels at period end'
@@ -267,7 +282,13 @@ export function BillingSettingsPanel({
           </div>
         )}
 
-        {canManageBilling && subscription?.status !== 'comped' && (
+        {hideExternalBilling && (
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-3 text-xs text-[var(--text-secondary)]">
+            Program subscriptions and billing are managed outside the iOS app.
+          </div>
+        )}
+
+        {!hideExternalBilling && canManageBilling && subscription?.status !== 'comped' && (
           <div className="flex flex-wrap items-center gap-2 pt-1">
             {subscription?.status === 'paused' && (
               <button
@@ -346,7 +367,7 @@ export function BillingSettingsPanel({
         )}
       </section>
 
-      {canManageBilling && subscription?.status !== 'comped' && showPlanPicker && (
+      {!hideExternalBilling && canManageBilling && subscription?.status !== 'comped' && showPlanPicker && (
         <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-4 shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
