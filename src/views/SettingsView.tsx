@@ -1317,53 +1317,68 @@ export function SettingsView({
           </div>
         </div>
 
-        {canEditTeamSettings && (
+        {(canEditTeamSettings || (isSignedIn && onSignOut)) && (
           <div className="flex flex-wrap items-center gap-2">
-            {isDirty && (
-              <span className="hidden lg:inline-flex items-center px-2.5 py-1 rounded-full bg-[var(--amber-soft)] text-[var(--amber)] text-[11px] font-bold">
-                Unsaved changes
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={() =>
-                setDesktopSection((cur) =>
-                  cur === 'all'
-                    ? mapSubtabToDesktopSection(activeSettingsTab, canEditTeamSettings)
-                    : 'all'
-                )
-              }
-              className="hidden lg:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[var(--brand-accent)] text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition"
-            >
-              <LayoutGrid className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
-              {effectiveDesktopSection === 'all' ? 'Focused View' : 'Show All Sections'}
-            </button>
-            <button
-              type="button"
-              onClick={handleResetDefaults}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-semibold transition ${
-                activeSettingsTab === 'branding' || activeSettingsTab === 'training'
-                  ? ''
-                  : 'hidden lg:inline-flex'
-              }`}
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              Reset Defaults
-            </button>
+            {canEditTeamSettings && (
+              <>
+                {isDirty && (
+                  <span className="hidden lg:inline-flex items-center px-2.5 py-1 rounded-full bg-[var(--amber-soft)] text-[var(--amber)] text-[11px] font-bold">
+                    Unsaved changes
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDesktopSection((cur) =>
+                      cur === 'all'
+                        ? mapSubtabToDesktopSection(activeSettingsTab, canEditTeamSettings)
+                        : 'all'
+                    )
+                  }
+                  className="hidden lg:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[var(--brand-accent)] text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition"
+                >
+                  <LayoutGrid className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                  {effectiveDesktopSection === 'all' ? 'Focused View' : 'Show All Sections'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetDefaults}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-semibold transition ${
+                    activeSettingsTab === 'branding' || activeSettingsTab === 'training'
+                      ? ''
+                      : 'hidden lg:inline-flex'
+                  }`}
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Reset Defaults
+                </button>
 
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={!isDirty}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold shadow-xs hover:opacity-95 disabled:opacity-45 transition ${
-                activeSettingsTab === 'branding' || activeSettingsTab === 'training'
-                  ? ''
-                  : 'hidden lg:inline-flex'
-              }`}
-            >
-              <Save className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
-              {isDirty ? 'Save Settings' : 'Saved'}
-            </button>
+                <button
+                  type="button"
+                  onClick={handleSave}
+                  disabled={!isDirty}
+                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold shadow-xs hover:opacity-95 disabled:opacity-45 transition ${
+                    activeSettingsTab === 'branding' || activeSettingsTab === 'training'
+                      ? ''
+                      : 'hidden lg:inline-flex'
+                  }`}
+                >
+                  <Save className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                  {isDirty ? 'Save Settings' : 'Saved'}
+                </button>
+              </>
+            )}
+
+            {isSignedIn && onSignOut && (
+              <button
+                type="button"
+                onClick={onSignOut}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--rose)]/35 bg-[var(--rose-soft)] text-[var(--rose)] text-xs font-bold hover:opacity-90 transition"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                Sign Out
+              </button>
+            )}
           </div>
         )}
       </div>
