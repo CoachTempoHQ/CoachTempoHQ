@@ -14,6 +14,7 @@ import {
   Gauge,
   LayoutDashboard,
   Lock,
+  LogOut,
   MessageSquare,
   Moon,
   Plus,
@@ -116,7 +117,7 @@ import {
   mapMessageRow,
   markThreadReadInCloud,
 } from './lib/messaging';
-import { getSupabaseClient } from './lib/supabase';
+import { getSupabaseClient, signOutSupabaseSession } from './lib/supabase';
 import { isSupabaseConfigured } from './lib/supabaseConfig';
 import {
   approveRosterJoinRequestInCloud,
@@ -286,6 +287,7 @@ export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(!isSupabaseConfigured);
   const [profileLoaded, setProfileLoaded] = useState<boolean>(!isSupabaseConfigured);
+  const [signingOut, setSigningOut] = useState<boolean>(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [demoRole, setDemoRole] = useState<'athlete' | 'coach'>(initialDemo.role);
   const [demoAthleteId, setDemoAthleteId] = useState<string>(initialDemo.athleteId);
@@ -2573,31 +2575,42 @@ export default function App() {
   };
 
   const handleSignOut = async () => {
-    const sb = getSupabaseClient();
-    if (sb) {
-      await sb.auth.signOut();
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      liveDemoModeRef.current = false;
+      sandboxModeRef.current = false;
+      realSnapshotRef.current = null;
+      setLiveDemoMode(false);
+      setAdminPreviewTarget(null);
+      await signOutSupabaseSession(getSupabaseClient());
+      clearPendingInviteCode();
+      setPendingInviteCode(null);
+      clearLocalCacheAndQueue();
+      loadedCloudUidRef.current = null;
+      setUserProfile(null);
+      setSession(null);
+      setProfileLoaded(true);
+      setPendingOpsCount(0);
+      setSyncError(null);
+      setUserWeatherOverride(null);
+      setApproxLocation(null);
+      setCoachViewAsAthleteId(null);
+      setParentLinks([]);
+      setParentInvites([]);
+      setParentLinksLoaded(false);
+      setSelectedParentAthleteId(null);
+      setMessageThreads([]);
+      setTeamMessages([]);
+      setMessageReads([]);
+      setDataset(buildDemoDataset());
+      setTeamSettings(sanitizeTeamSettings({ ...DEFAULT_TEAM_SETTINGS }));
+      setHasEnteredDemo(false);
+      appliedCoachDefaultRef.current = false;
+      setActiveTab('schedule');
+    } finally {
+      setSigningOut(false);
     }
-    clearLocalCacheAndQueue();
-    loadedCloudUidRef.current = null;
-    setUserProfile(null);
-    setSession(null);
-    setPendingOpsCount(0);
-    setSyncError(null);
-    setUserWeatherOverride(null);
-    setApproxLocation(null);
-    setCoachViewAsAthleteId(null);
-    setParentLinks([]);
-    setParentInvites([]);
-    setParentLinksLoaded(false);
-    setSelectedParentAthleteId(null);
-    setMessageThreads([]);
-    setTeamMessages([]);
-    setMessageReads([]);
-    setDataset(buildDemoDataset());
-    setTeamSettings(sanitizeTeamSettings({ ...DEFAULT_TEAM_SETTINGS }));
-    setHasEnteredDemo(false);
-    appliedCoachDefaultRef.current = false;
-    setActiveTab('schedule');
   };
 
   const handleDeleteMyAccount = async () => {
@@ -3292,6 +3305,18 @@ export default function App() {
               </button>
             </div>
 
+            {Boolean(session?.user) && (
+              <button
+                type="button"
+                disabled={signingOut}
+                onClick={() => void handleSignOut()}
+                className="w-full h-8 px-3 rounded-lg border border-[var(--rose)]/30 bg-[var(--rose-soft)]/60 hover:bg-[var(--rose-soft)] text-[11px] font-bold text-[var(--rose)] flex items-center justify-center gap-1.5 transition disabled:opacity-50"
+              >
+                <LogOut className="w-3.5 h-3.5 shrink-0" />
+                <span>{signingOut ? 'Signing Out...' : 'Sign Out'}</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setShowWhatsNew(true)}
@@ -3561,6 +3586,18 @@ export default function App() {
               </button>
             </div>
 
+            {Boolean(session?.user) && (
+              <button
+                type="button"
+                disabled={signingOut}
+                onClick={() => void handleSignOut()}
+                className="w-full h-8 px-3 rounded-lg border border-[var(--rose)]/30 bg-[var(--rose-soft)]/60 hover:bg-[var(--rose-soft)] text-[11px] font-bold text-[var(--rose)] flex items-center justify-center gap-1.5 transition disabled:opacity-50"
+              >
+                <LogOut className="w-3.5 h-3.5 shrink-0" />
+                <span>{signingOut ? 'Signing Out...' : 'Sign Out'}</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setShowWhatsNew(true)}
@@ -3683,6 +3720,23 @@ export default function App() {
             >
               <SettingsIcon className="w-4 h-4" />
             </button>
+
+            {Boolean(session?.user) && (
+              <button
+                type="button"
+                disabled={signingOut}
+                onClick={() => {
+                  if (window.confirm('Sign out of TempoHQ?')) {
+                    void handleSignOut();
+                  }
+                }}
+                aria-label="Sign Out"
+                title="Sign Out"
+                className="p-2 rounded-lg hover:bg-white/10 transition disabled:opacity-50"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -4404,13 +4458,13 @@ export default function App() {
               onOpenCalendarSubscribe={(initialOnly = 'all') =>
                 setCalendarModalState({ open: true, initialOnly, initialChoice: null })
               }
-              onSignOut={isCloudSession ? () => void handleSignOut() : undefined}
+              onSignOut={session?.user ? () => void handleSignOut() : undefined}
               onDeleteAccount={
                 isCloudSession && userProfile?.role !== 'admin'
                   ? handleDeleteMyAccount
                   : undefined
               }
-              isSignedIn={Boolean(isCloudSession && session?.user)}
+              isSignedIn={Boolean(session?.user)}
               userEmail={userProfile?.email ?? ''}
             />
           </Suspense>

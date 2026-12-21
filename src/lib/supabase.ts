@@ -20,3 +20,21 @@ export function getSupabaseClient(): SupabaseClient | null {
   }
   return client;
 }
+
+/**
+ * Signs out of Supabase Auth and falls back to local scope if remote revocation
+ * fails (e.g., offline or expired/revoked refresh token) so local state always clears.
+ */
+export async function signOutSupabaseSession(
+  sb: Pick<SupabaseClient, 'auth'> | null
+): Promise<void> {
+  if (!sb) return;
+  try {
+    const { error } = await sb.auth.signOut();
+    if (error) {
+      await sb.auth.signOut({ scope: 'local' }).catch(() => {});
+    }
+  } catch {
+    await sb.auth.signOut({ scope: 'local' }).catch(() => {});
+  }
+}

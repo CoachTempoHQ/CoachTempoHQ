@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.42.1',
+    date: '2026-12-21',
+    title: 'One-Tap Sign Out Across Desktop & Mobile',
+    highlights: [
+      'Added dedicated Sign Out buttons to both the Coach and Athlete/Parent desktop sidebars and the mobile top header.',
+      'Surfaced Sign Out directly in the top bar of Settings so coaches, athletes, and parents can sign out immediately from any Settings tab without scrolling.',
+      'Hardened sign-out to clear local cache and session state reliably even when offline or exiting preview/demo modes.',
+    ],
+  },
+  {
     version: '1.42.0',
     date: '2026-12-18',
     title: 'Sign in with Apple, Account Deletion & iOS App Review Readiness',
