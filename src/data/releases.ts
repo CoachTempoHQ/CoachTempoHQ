@@ -2,6 +2,16 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.42.2',
+    date: '2026-12-21',
+    title: 'Post-Signup Interactive Demo Access',
+    highlights: [
+      'Added direct access to both Interactive Demo workspaces (High School Team & Adult Coaching) on the post-signup onboarding screen so newly registered users can explore the full app without starting a 14-day trial.',
+      'Kept Sign Out and Delete Account accessible in Settings even while previewing an Interactive Demo while signed in.',
+      'Updated email sign-up confirmation feedback to show an immediate signing-in status whenever email confirmation is disabled.',
+    ],
+  },
+  {
     version: '1.42.1',
     date: '2026-12-21',
     title: 'One-Tap Sign Out Across Desktop & Mobile',

@@ -2913,7 +2913,11 @@ export default function App() {
           loadedCloudUidRef.current = null;
           await refreshFromCloud(session.user.id);
         }}
-        onSelectDemoMode={() => {}}
+        onSelectDemoMode={(role, athleteId, programId) => {
+          enterLiveDemo(programId ?? 'cathedral', role);
+          if (athleteId) setDemoAthleteId(athleteId);
+        }}
+        onEnterLiveDemo={enterLiveDemo}
         onSignOut={handleSignOut}
         onDeleteAccount={
           isCloudSession && userProfile?.role !== 'admin' ? handleDeleteMyAccount : undefined
@@ -4460,7 +4464,7 @@ export default function App() {
               }
               onSignOut={session?.user ? () => void handleSignOut() : undefined}
               onDeleteAccount={
-                isCloudSession && userProfile?.role !== 'admin'
+                Boolean(session?.user) && userProfile?.role !== 'admin'
                   ? handleDeleteMyAccount
                   : undefined
               }

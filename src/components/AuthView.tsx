@@ -397,13 +397,17 @@ export function AuthView({
           : typeof window !== 'undefined'
             ? window.location.origin + window.location.pathname
             : undefined;
-        const { error } = await sb.auth.signUp({
+        const { data, error } = await sb.auth.signUp({
           email: email.trim(),
           password,
           options: emailRedirectTo ? { emailRedirectTo } : undefined,
         });
         if (error) throw error;
-        setStatusMsg('Account created! Check your email to confirm, or sign in if confirmation is disabled.');
+        setStatusMsg(
+          data.session
+            ? 'Account created! Signing you in...'
+            : 'Account created! Check your email to confirm, or sign in if confirmation is disabled.'
+        );
       } else {
         const { error } = await sb.auth.signInWithPassword({
           email: email.trim(),
@@ -568,6 +572,58 @@ export function AuthView({
     : showInvitedTeamHeader
       ? invitePreview?.teamSubtitle || `Powered by ${PLATFORM_NAME}`
       : PLATFORM_TAGLINE;
+
+  const renderInteractiveDemosCard = (caption: string, helperText?: string) =>
+    onEnterLiveDemo ? (
+      <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-secondary)]">
+            <Sparkles className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+            Explore Interactive Demos
+          </span>
+          <span className="text-[10px] font-medium text-[var(--text-muted)]">{caption}</span>
+        </div>
+        {helperText && (
+          <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">{helperText}</p>
+        )}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => onEnterLiveDemo('cathedral', 'coach')}
+            className="text-left rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] px-3 py-2.5 transition"
+          >
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-xs font-extrabold text-[var(--text-primary)]">
+                High School Team
+              </span>
+              <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-[var(--gold-soft)] text-[var(--text-primary)]">
+                Team Mode
+              </span>
+            </div>
+            <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+              Northridge Track &amp; XC &bull; Groups, VDOT &amp; Meets
+            </p>
+          </button>
+          <button
+            type="button"
+            onClick={() => onEnterLiveDemo('demo-adult-coach', 'coach')}
+            className="text-left rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] px-3 py-2.5 transition"
+          >
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-xs font-extrabold text-[var(--text-primary)]">
+                Adult Coaching
+              </span>
+              <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-[var(--gold-soft)] text-[var(--text-primary)]">
+                1-on-1
+              </span>
+            </div>
+            <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+              Summit Endurance &bull; Marathon, Custom Paces &amp; Goals
+            </p>
+          </button>
+        </div>
+      </div>
+    ) : null;
 
   return (
     <div className="min-h-screen flex items-center justify-center p-4 bg-[var(--bg-canvas)]">
@@ -1731,6 +1787,11 @@ export function AuthView({
                 </div>
               )}
 
+              {renderInteractiveDemosCard(
+                'No trial required',
+                'Explore both full interactive demo workspaces right away — no invite code, credit card, or 14-day trial required.'
+              )}
+
               {onSignOut && (
                 <button
                   type="button"
@@ -1931,55 +1992,7 @@ export function AuthView({
                 </p>
               )}
 
-              {onEnterLiveDemo && (
-                <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-secondary)]">
-                      <Sparkles className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
-                      Explore Interactive Demos
-                    </span>
-                    <span className="text-[10px] font-medium text-[var(--text-muted)]">
-                      No sign-up needed
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => onEnterLiveDemo('cathedral', 'coach')}
-                      className="text-left rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] px-3 py-2.5 transition"
-                    >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-xs font-extrabold text-[var(--text-primary)]">
-                          High School Team
-                        </span>
-                        <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-[var(--gold-soft)] text-[var(--text-primary)]">
-                          Team Mode
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
-                        Northridge Track &amp; XC &bull; Groups, VDOT &amp; Meets
-                      </p>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onEnterLiveDemo('demo-adult-coach', 'coach')}
-                      className="text-left rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] px-3 py-2.5 transition"
-                    >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-xs font-extrabold text-[var(--text-primary)]">
-                          Adult Coaching
-                        </span>
-                        <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-[var(--gold-soft)] text-[var(--text-primary)]">
-                          1-on-1
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
-                        Summit Endurance &bull; Marathon, Custom Paces &amp; Goals
-                      </p>
-                    </button>
-                  </div>
-                </div>
-              )}
+              {renderInteractiveDemosCard('No sign-up needed')}
             </div>
           )}
         </div>
