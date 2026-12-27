@@ -10,11 +10,19 @@ let client: SupabaseClient | null = null;
 export function getSupabaseClient(): SupabaseClient | null {
   if (!isSupabaseConfigured) return null;
   if (!client) {
+    const stateParam =
+      typeof window !== 'undefined'
+        ? new URLSearchParams(window.location.search).get('state')
+        : null;
+    const isExternalIntegrationCallback = Boolean(
+      stateParam?.startsWith('tempohq_garmin:')
+    );
+
     client = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
       auth: {
         persistSession: true,
         autoRefreshToken: true,
-        detectSessionInUrl: true,
+        detectSessionInUrl: !isExternalIntegrationCallback,
       },
     });
   }
