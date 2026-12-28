@@ -35,6 +35,7 @@ import {
   Upload,
   UserPlus,
   Users,
+  Watch,
 } from 'lucide-react';
 import type {
   Athlete,
@@ -125,7 +126,14 @@ import {
 } from '../lib/settingsNav';
 import { buildInviteUrl } from '../lib/invites';
 import { parseAllowedDomainsInput } from '../lib/joinRequests';
-import { isIosNative } from '../lib/nativePlatform';
+import { isIosNative, openExternalAuthUrl } from '../lib/nativePlatform';
+import {
+  DEFAULT_GARMIN_STATUS,
+  disconnectGarmin,
+  fetchGarminStatus,
+  getGarminAuthorizeUrl,
+  type GarminStatus,
+} from '../lib/garminClient';
 import {
   createParentInviteCodeInCloud,
   linkAdditionalChildInCloud,
@@ -193,6 +201,8 @@ interface SettingsViewProps {
   onDeleteAccount?: () => Promise<void>;
   isSignedIn?: boolean;
   userEmail?: string;
+  garminStatus?: GarminStatus;
+  onGarminStatusChange?: (next: GarminStatus) => void;
 }
 
 export type { SettingsSubtab };
@@ -285,6 +295,8 @@ export function SettingsView({
   onDeleteAccount,
   isSignedIn = false,
   userEmail = '',
+  garminStatus,
+  onGarminStatusChange,
 }: SettingsViewProps) {
   const [settingsTab, setSettingsTab] = useState<SettingsSubtab>(() =>
     initialSubtab ?? (canEditTeamSettings ? 'branding' : 'account')
@@ -352,6 +364,16 @@ export function SettingsView({
   const [foundryStatus, setFoundryStatus] = useState<FoundryLinkStatus>(DEFAULT_FOUNDRY_STATUS);
   const [foundryBusy, setFoundryBusy] = useState(false);
   const [foundryError, setFoundryError] = useState<string | null>(null);
+  const [localGarminStatus, setLocalGarminStatus] = useState<GarminStatus>(
+    garminStatus ?? DEFAULT_GARMIN_STATUS
+  );
+  const [garminBusy, setGarminBusy] = useState(false);
+  const [garminError, setGarminError] = useState<string | null>(null);
+  const effectiveGarminStatus = garminStatus ?? localGarminStatus;
+  const updateGarminStatus = (next: GarminStatus) => {
+    setLocalGarminStatus(next);
+    onGarminStatusChange?.(next);
+  };
   const [parentBusy, setParentBusy] = useState(false);
   const [parentError, setParentError] = useState<string | null>(null);
   const [extraChildCode, setExtraChildCode] = useState('');
@@ -371,6 +393,12 @@ export function SettingsView({
     let cancelled = false;
     void fetchFoundryLinkStatus().then((st) => {
       if (!cancelled) setFoundryStatus(st);
+    });
+    void fetchGarminStatus().then((st) => {
+      if (!cancelled) {
+        setLocalGarminStatus(st);
+        onGarminStatusChange?.(st);
+      }
     });
     return () => {
       cancelled = true;
@@ -1151,6 +1179,119 @@ export function SettingsView({
       ]
     : [];
 
+  const garminConnectCard = (effectiveGarminStatus.configured ||
+    effectiveGarminStatus.connected ||
+    canEditTeamSettings ||
+    isAdmin) && (
+    <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 lg:p-6 space-y-3">
+      <div className="flex flex-wrap items-start justify-between gap-2 lg:pb-3.5 lg:border-b lg:border-[var(--border-subtle)]">
+        <div className="flex items-start gap-2.5">
+          <div className="w-8 h-8 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-accent)] flex items-center justify-center shrink-0">
+            <Watch className="w-4 h-4" />
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm lg:text-base font-bold">
+                Garmin Connect Direct Watch Sync
+              </h3>
+              {isSignedIn && !effectiveGarminStatus.configured && !effectiveGarminStatus.connected && (
+                <span className="px-2 py-0.5 rounded-full bg-[var(--gold-soft)] text-[var(--brand-primary)] dark:text-[var(--brand-accent)] text-[10px] font-bold">
+                  Setup Pending
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-[var(--text-muted)] mt-0.5">
+              Link your Garmin Connect account via OAuth 2.0 to push individualized VDOT-paced
+              workouts straight to your Garmin calendar and sync completed runs.
+            </p>
+          </div>
+        </div>
+        {effectiveGarminStatus.connected && (
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--emerald-soft)] text-[var(--emerald)] text-[11px] font-bold">
+            <Check className="w-3 h-3" />
+            Connected
+          </span>
+        )}
+      </div>
+
+      {!isSignedIn ? (
+        <p className="text-xs text-[var(--text-muted)]">
+          Sign in with your TempoHQ account above to connect Garmin Connect.
+        </p>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <span className="text-[11px] text-[var(--text-muted)]">
+            {effectiveGarminStatus.connected && effectiveGarminStatus.connectedAt
+              ? `Connected ${new Date(effectiveGarminStatus.connectedAt).toLocaleDateString()}`
+              : effectiveGarminStatus.connected
+                ? 'Ready — open any workout’s Send to Watch modal to push to Garmin.'
+                : effectiveGarminStatus.configured
+                  ? 'One-click OAuth 2.0 link — disconnect anytime here.'
+                  : 'Garmin Connect cloud credentials are finalizing — .FIT file export remains available on every workout.'}
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={garminBusy || !effectiveGarminStatus.configured}
+              onClick={async () => {
+                setGarminBusy(true);
+                setGarminError(null);
+                try {
+                  const url = await getGarminAuthorizeUrl();
+                  await openExternalAuthUrl(url);
+                } catch (err) {
+                  setGarminError(
+                    err instanceof Error
+                      ? err.message
+                      : 'Unable to start Garmin Connect authorization.'
+                  );
+                } finally {
+                  setGarminBusy(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-xs font-bold disabled:opacity-50"
+            >
+              <Link2 className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+              {garminBusy
+                ? 'Opening Garmin...'
+                : effectiveGarminStatus.connected
+                  ? 'Reconnect Garmin'
+                  : 'Connect Garmin'}
+              <ExternalLink className="w-3 h-3 opacity-80" />
+            </button>
+            {effectiveGarminStatus.connected && (
+              <button
+                type="button"
+                disabled={garminBusy}
+                onClick={async () => {
+                  setGarminBusy(true);
+                  setGarminError(null);
+                  try {
+                    const next = await disconnectGarmin();
+                    updateGarminStatus(next);
+                  } catch (err) {
+                    setGarminError(
+                      err instanceof Error
+                        ? err.message
+                        : 'Failed to disconnect Garmin Connect.'
+                    );
+                  } finally {
+                    setGarminBusy(false);
+                  }
+                }}
+                className="px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold hover:border-[var(--rose)]"
+              >
+                Disconnect
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {garminError && <p className="text-xs text-[var(--rose)]">{garminError}</p>}
+    </section>
+  );
+
   const foundryConnectCard = !hideExternalPromos && (settings.showFoundryLink !== false || canEditTeamSettings) && (
     <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 lg:p-6 space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-2 lg:pb-3.5 lg:border-b lg:border-[var(--border-subtle)]">
@@ -1844,13 +1985,14 @@ export function SettingsView({
         </div>
       )}
 
-      {/* Foundry Lift Interop + 50% Runner Discount (shown in Account when not already visible in Integrations on desktop) */}
+      {/* Garmin Connect Direct Watch Sync & Foundry Lift Interop */}
       {(!canEditTeamSettings || effectiveDesktopSection !== 'all') && !isParent && (
         <div
-          className={
+          className={`${
             !canEditTeamSettings || effectiveDesktopSection === 'account' ? 'block' : 'lg:hidden'
-          }
+          } space-y-4`}
         >
+          {garminConnectCard}
           {foundryConnectCard}
         </div>
       )}
@@ -2785,6 +2927,8 @@ export function SettingsView({
         )}
 
         {calendarSyncCard && <div className="hidden lg:block">{calendarSyncCard}</div>}
+
+        <div className="hidden lg:block">{garminConnectCard}</div>
 
         <div className="hidden lg:block">{foundryConnectCard}</div>
         </div>

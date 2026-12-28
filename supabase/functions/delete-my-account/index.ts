@@ -88,9 +88,68 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: `Unable to remove user messages: ${msgErr.message}` }, 500);
     }
 
+    // Best-effort remote Garmin Connect deregistration before purging user rows
+    try {
+      const { data: garminConn } = await admin
+        .from("garmin_connections")
+        .select("access_token, refresh_token, expires_at")
+        .eq("user_id", user.id)
+        .maybeSingle();
+
+      if (garminConn?.access_token) {
+        let tokenToRevoke = String(garminConn.access_token);
+        const nowSec = Math.floor(Date.now() / 1000);
+        const clientId = Deno.env.get("GARMIN_CLIENT_ID") ?? "";
+        const clientSecret = Deno.env.get("GARMIN_CLIENT_SECRET") ?? "";
+        const tokenUrl =
+          Deno.env.get("GARMIN_TOKEN_URL") ??
+          "https://diauth.garmin.com/di-oauth2-service/oauth/token";
+        const wellnessApiBase = (
+          Deno.env.get("GARMIN_WELLNESS_API_BASE") ??
+          "https://apis.garmin.com/wellness-api/rest"
+        ).replace(/\/+$/, "");
+
+        if (
+          Number(garminConn.expires_at ?? 0) <= nowSec + 60 &&
+          garminConn.refresh_token &&
+          clientId &&
+          clientSecret
+        ) {
+          const form = new URLSearchParams({
+            grant_type: "refresh_token",
+            refresh_token: String(garminConn.refresh_token),
+            client_id: clientId,
+            client_secret: clientSecret,
+          });
+          const refreshRes = await fetch(tokenUrl, {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: form.toString(),
+          });
+          if (refreshRes.ok) {
+            const refreshed = await refreshRes.json();
+            if (refreshed?.access_token) {
+              tokenToRevoke = String(refreshed.access_token);
+            }
+          }
+        }
+
+        await fetch(`${wellnessApiBase}/user/registration`, {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${tokenToRevoke}` },
+        });
+      }
+    } catch {
+      // Non-blocking: always proceed with local account deletion
+    }
+
     await Promise.all([
       admin.from("calendar_feed_tokens").delete().eq("user_id", user.id),
       admin.from("foundry_links").delete().eq("user_id", user.id),
+      admin.from("garmin_pushed_workouts").delete().eq("user_id", user.id),
+      admin.from("garmin_activities").delete().eq("user_id", user.id),
+      admin.from("garmin_oauth_states").delete().eq("user_id", user.id),
+      admin.from("garmin_connections").delete().eq("user_id", user.id),
       admin.from("parent_athlete_links").delete().eq("parent_user_id", user.id),
       admin.from("roster_join_requests").delete().eq("user_id", user.id),
       admin.from("message_reads").delete().eq("user_id", user.id),

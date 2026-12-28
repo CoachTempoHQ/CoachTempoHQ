@@ -3,6 +3,10 @@ import { Check, Copy, Download, Dumbbell, ExternalLink, Watch, X } from 'lucide-
 import type { AnyTrainingGroup, TrainingBand, VdotEntry, Workout } from '../types/domain';
 import { PLATFORM_NAME } from '../lib/platform';
 import { mintFoundryConnectUrl } from '../lib/foundryClient';
+import {
+  pushTempoWorkoutToGarmin,
+  type GarminStatus,
+} from '../lib/garminClient';
 import { isIosNative } from '../lib/nativePlatform';
 import {
   buildWatchStepsForCathedralWorkout,
@@ -18,6 +22,9 @@ interface WatchExportModalProps {
   trainingBands?: TrainingBand[];
   teamName?: string;
   canConnectFoundry?: boolean;
+  isCloudSignedIn?: boolean;
+  garminStatus?: GarminStatus;
+  onOpenGarminSettings?: () => void;
   onClose: () => void;
 }
 
@@ -28,11 +35,17 @@ export function WatchExportModal({
   trainingBands,
   teamName = PLATFORM_NAME,
   canConnectFoundry = false,
+  isCloudSignedIn = false,
+  garminStatus,
+  onOpenGarminSettings,
   onClose,
 }: WatchExportModalProps) {
   const [copied, setCopied] = useState(false);
   const [foundryBusy, setFoundryBusy] = useState(false);
   const [foundryError, setFoundryError] = useState<string | null>(null);
+  const [garminBusy, setGarminBusy] = useState(false);
+  const [garminError, setGarminError] = useState<string | null>(null);
+  const [garminPushedDate, setGarminPushedDate] = useState<string | null>(null);
 
   const steps = useMemo(
     () =>
@@ -203,6 +216,87 @@ export function WatchExportModal({
               {intervalsDsl}
             </pre>
           </div>
+
+          {isCloudSignedIn && garminStatus?.connected && (
+            <div className="rounded-xl border border-[var(--emerald)]/35 bg-[var(--emerald-soft)]/50 p-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Watch className="w-4 h-4 text-[var(--emerald)] shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-xs font-bold">Garmin Connect Wireless Sync</p>
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    {garminPushedDate === workout.workoutDate
+                      ? `Scheduled on Garmin Connect for ${workout.workoutDate}!`
+                      : `Schedule this structured VDOT workout on ${workout.workoutDate}`}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={garminBusy || steps.length === 0}
+                onClick={async () => {
+                  setGarminBusy(true);
+                  setGarminError(null);
+                  try {
+                    await pushTempoWorkoutToGarmin({
+                      workout,
+                      selectedGroup,
+                      vdotEntry,
+                      trainingBands,
+                      teamName,
+                    });
+                    setGarminPushedDate(workout.workoutDate);
+                  } catch (err) {
+                    setGarminError(
+                      err instanceof Error
+                        ? err.message
+                        : 'Unable to push workout to Garmin Connect.'
+                    );
+                  } finally {
+                    setGarminBusy(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-[11px] font-bold shrink-0 disabled:opacity-50"
+              >
+                {garminPushedDate === workout.workoutDate ? (
+                  <Check className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                ) : (
+                  <Watch className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                )}
+                {garminBusy
+                  ? 'Pushing to Garmin...'
+                  : garminPushedDate === workout.workoutDate
+                    ? 'Re-push to Garmin Calendar'
+                    : 'Push to Garmin Calendar'}
+              </button>
+              {garminError && (
+                <p className="w-full text-[11px] text-[var(--rose)]">{garminError}</p>
+              )}
+            </div>
+          )}
+
+          {isCloudSignedIn &&
+            garminStatus?.configured &&
+            !garminStatus.connected &&
+            onOpenGarminSettings && (
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Watch className="w-4 h-4 text-[var(--brand-accent)] shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold">Garmin Connect Direct Sync</p>
+                    <p className="text-[11px] text-[var(--text-muted)]">
+                      Link Garmin once for 1-tap wireless workout pushes
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenGarminSettings}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[11px] font-bold shrink-0 hover:border-[var(--brand-accent)]"
+                >
+                  Connect Garmin in Settings
+                </button>
+              </div>
+            )}
 
           {canConnectFoundry && !isIosNative() && (
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 flex flex-wrap items-center justify-between gap-2">

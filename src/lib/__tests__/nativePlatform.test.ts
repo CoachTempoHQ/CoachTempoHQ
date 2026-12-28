@@ -24,4 +24,35 @@ describe('nativePlatform', () => {
   it('safely ignores malformed callback URLs', async () => {
     await expect(handleNativeOAuthCallbackUrl('not-a-valid-url')).resolves.toBe(false);
   });
+
+  it('intercepts Garmin OAuth callback URLs without invoking Supabase Auth code exchange', async () => {
+    const dispatched: Array<CustomEvent<{ code: string | null; state: string | null; error: string | null }>> = [];
+    const originalWindow = (globalThis as { window?: unknown }).window;
+    const fakeWindow = {
+      dispatchEvent: (event: CustomEvent<{ code: string | null; state: string | null; error: string | null }>) => {
+        dispatched.push(event);
+        return true;
+      },
+    };
+    (globalThis as { window?: unknown }).window = fakeWindow;
+    try {
+      const handled = await handleNativeOAuthCallbackUrl(
+        'https://coachtempohq.github.io/CoachTempoHQ/?code=abc123&state=tempohq_garmin:xyz789'
+      );
+      expect(handled).toBe(true);
+      expect(dispatched).toHaveLength(1);
+      expect(dispatched[0].type).toBe('tempohq:garmin-oauth');
+      expect(dispatched[0].detail).toEqual({
+        code: 'abc123',
+        state: 'tempohq_garmin:xyz789',
+        error: null,
+      });
+    } finally {
+      if (originalWindow === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as { window?: unknown }).window = originalWindow;
+      }
+    }
+  });
 });

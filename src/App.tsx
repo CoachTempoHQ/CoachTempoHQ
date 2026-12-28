@@ -120,6 +120,14 @@ import {
 import { getSupabaseClient, signOutSupabaseSession } from './lib/supabase';
 import { isSupabaseConfigured } from './lib/supabaseConfig';
 import {
+  DEFAULT_GARMIN_STATUS,
+  exchangeGarminCode,
+  fetchGarminStatus,
+  isGarminOAuthState,
+  type GarminStatus,
+} from './lib/garminClient';
+import { closeExternalAuthBrowser } from './lib/nativePlatform';
+import {
   approveRosterJoinRequestInCloud,
   deleteMyAccountInCloud,
   demoteCoachToAthleteInCloud,
@@ -341,6 +349,8 @@ export default function App() {
     typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'synced'
   );
   const [pendingOpsCount, setPendingOpsCount] = useState<number>(() => loadSyncQueue().length);
+  const [garminStatus, setGarminStatus] = useState<GarminStatus>(DEFAULT_GARMIN_STATUS);
+  const handledGarminStateRef = useRef<string | null>(null);
   const [userWeatherOverride, setUserWeatherOverride] = useState<WeatherLocationPreference | null>(
     () => initialCache?.userProfile?.weatherOverride ?? loadUserWeatherOverride()
   );
@@ -627,6 +637,89 @@ export default function App() {
         showToast(formatSyncError(err, 'Unable to verify Stripe checkout session'));
       });
   }, [session?.user, refreshFromCloud, showToast]);
+
+  useEffect(() => {
+    if (!isCloudSession || !session?.user?.id) {
+      setGarminStatus(DEFAULT_GARMIN_STATUS);
+      return;
+    }
+    let cancelled = false;
+    void fetchGarminStatus().then((st) => {
+      if (!cancelled) setGarminStatus(st);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isCloudSession, session?.user?.id]);
+
+  const handleGarminOAuthParams = useCallback(
+    (
+      detail: { code: string | null; state: string | null; error: string | null },
+      cleanBrowserHistory: boolean
+    ) => {
+      const { code, state, error: oauthErr } = detail;
+      if (!state || !isGarminOAuthState(state)) return;
+      if (handledGarminStateRef.current === state) return;
+      handledGarminStateRef.current = state;
+
+      if (cleanBrowserHistory && typeof window !== 'undefined') {
+        const cleanUrl = `${window.location.origin}${window.location.pathname}`;
+        window.history.replaceState({}, document.title, cleanUrl);
+      }
+      void closeExternalAuthBrowser();
+      setActiveTab('settings');
+
+      if (oauthErr) {
+        showToast(`Garmin Connect authorization canceled (${oauthErr}).`);
+        return;
+      }
+      if (!code) return;
+
+      void exchangeGarminCode(code, state)
+        .then((next) => {
+          setGarminStatus(next);
+          showToast(
+            'Garmin Connect linked! Push workouts directly to your watch from any Send to Watch modal.'
+          );
+        })
+        .catch((err) => {
+          showToast(formatSyncError(err, 'Unable to finish Garmin Connect link'));
+        });
+    },
+    [showToast]
+  );
+
+  useEffect(() => {
+    if (!isCloudSession || !session?.user || typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const state = params.get('state');
+    if (isGarminOAuthState(state)) {
+      handleGarminOAuthParams(
+        {
+          code: params.get('code'),
+          state,
+          error: params.get('error'),
+        },
+        true
+      );
+    }
+
+    const onNativeGarminOAuth = (event: Event) => {
+      const custom = event as CustomEvent<{
+        code: string | null;
+        state: string | null;
+        error: string | null;
+      }>;
+      if (custom.detail) {
+        handleGarminOAuthParams(custom.detail, false);
+      }
+    };
+
+    window.addEventListener('tempohq:garmin-oauth', onNativeGarminOAuth);
+    return () => {
+      window.removeEventListener('tempohq:garmin-oauth', onNativeGarminOAuth);
+    };
+  }, [isCloudSession, session?.user, handleGarminOAuthParams]);
 
   // Online / offline flush
   useEffect(() => {
@@ -4470,6 +4563,8 @@ export default function App() {
               }
               isSignedIn={Boolean(session?.user)}
               userEmail={userProfile?.email ?? ''}
+              garminStatus={garminStatus}
+              onGarminStatusChange={setGarminStatus}
             />
           </Suspense>
         )}
@@ -4724,6 +4819,12 @@ export default function App() {
                 session?.user &&
                 (teamSettings.showFoundryLink !== false || isCoach)
             )}
+            isCloudSignedIn={Boolean(isCloudSession && session?.user)}
+            garminStatus={garminStatus}
+            onOpenGarminSettings={() => {
+              setWatchExportTarget(null);
+              setActiveTab('settings');
+            }}
             onClose={() => setWatchExportTarget(null)}
           />
         </Suspense>

@@ -2,6 +2,17 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.43.0',
+    date: '2026-12-27',
+    title: 'Direct Garmin Connect Watch Sync',
+    highlights: [
+      'Added optional Garmin Connect OAuth 2.0 PKCE linking in Settings so coaches and athletes can wirelessly sync individualized VDOT-paced workouts directly to their Garmin calendar.',
+      'Added a one-tap Push to Garmin Calendar action inside the Send to Watch modal alongside .FIT file download and Intervals.icu DSL export.',
+      'Added Supabase backend schema and webhook handlers for Garmin Connect workout scheduling, completed run activity summaries, and automatic deregistration on disconnect or account deletion.',
+      'Updated the TempoHQ Privacy Policy with explicit Garmin Connect data usage and revocation disclosures.',
+    ],
+  },
+  {
     version: '1.42.2',
     date: '2026-12-21',
     title: 'Post-Signup Interactive Demo Access',

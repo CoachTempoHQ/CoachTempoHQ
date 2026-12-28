@@ -92,6 +92,23 @@ export async function handleNativeOAuthCallbackUrl(incomingUrl: string): Promise
     return false;
   }
 
+  const state = parsed.searchParams.get('state');
+  if (state?.startsWith('tempohq_garmin:')) {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('tempohq:garmin-oauth', {
+          detail: {
+            code: parsed.searchParams.get('code'),
+            state,
+            error: parsed.searchParams.get('error'),
+          },
+        })
+      );
+    }
+    void closeExternalAuthBrowser();
+    return true;
+  }
+
   const sb = getSupabaseClient();
   if (!sb) return false;
 

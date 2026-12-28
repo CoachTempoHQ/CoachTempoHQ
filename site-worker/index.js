@@ -1327,13 +1327,13 @@ function renderPrivacyPage() {
       <main class="legal-wrap">
         <article class="legal-card">
           <h1>TempoHQ Privacy Policy</h1>
-          <p class="effective">Effective Date: December 11, 2026</p>
+          <p class="effective">Effective Date: December 27, 2026</p>
 
           <p>
-            TempoHQ is a cross country, track &amp; field, and distance running coaching platform
-            built for invited high school teams and private coaches. This Privacy Policy describes
-            what information we collect, how it is used, and how athletes and coaches can manage
-            their data.
+            TempoHQ (operated by Bebop Solutions LLC) is a cross country, track &amp; field, and
+            distance running coaching platform built for invited high school teams and private
+            coaches. This Privacy Policy describes what information we collect, how it is used, and
+            how athletes and coaches can manage their data.
           </p>
 
           <h2>1. Information We Collect</h2>
@@ -1372,7 +1372,19 @@ function renderPrivacyPage() {
             third-party data brokers or marketers.
           </p>
 
-          <h2>4. Student Privacy &amp; Data Isolation</h2>
+          <h2>4. Optional Garmin Connect Integration</h2>
+          <p>
+            If you choose to link your Garmin Connect account via OAuth 2.0 PKCE, TempoHQ (operated
+            by Bebop Solutions LLC) requests permission solely to push user-requested structured
+            VDOT-paced running workouts to your Garmin Connect calendar and receive completed run
+            activity summaries (distance, duration, pace, heart rate, and elevation) to display
+            inside your personal training log. Garmin Connect data is never sold, rented, or used
+            for advertising or marketing. You may revoke access at any time using one-click
+            <strong>Disconnect</strong> in Settings, deleting your TempoHQ account, or removing
+            TempoHQ in your Garmin Connect account settings.
+          </p>
+
+          <h2>5. Student Privacy &amp; Data Isolation</h2>
           <p>
             Application data is stored in Supabase PostgreSQL with Row-Level Security (RLS)
             enforcing strict per-program workspace isolation (<code>program_id</code>). Athletes can
@@ -1380,7 +1392,7 @@ function renderPrivacyPage() {
             students&apos; private workout logs, injury notes, or email addresses.
           </p>
 
-          <h2>5. Data Retention &amp; Deletion Requests</h2>
+          <h2>6. Data Retention &amp; Deletion Requests</h2>
           <p>
             Coaches manage their program&apos;s active roster during the season. Athletes, parents,
             or coaches may request corrections or removal of profile details or workout logs at any
