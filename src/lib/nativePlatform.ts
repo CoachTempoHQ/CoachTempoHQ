@@ -34,7 +34,7 @@ export function getOAuthRedirectUrl(
     loc ??
     (typeof window !== 'undefined'
       ? window.location
-      : { origin: 'https://tempohq.run', pathname: '/' });
+      : { origin: 'https://app.tempohq.run', pathname: '/' });
   return `${resolved.origin}${resolved.pathname}`;
 }
 

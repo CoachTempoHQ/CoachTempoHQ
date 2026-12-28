@@ -104,6 +104,9 @@ describe('garminClient helpers', () => {
 
   it('uses HTTPS web callback on web and falls back to hosted HTTPS PWA on native/non-HTTP origins', () => {
     expect(
+      buildGarminRedirectUri(false, 'https://app.tempohq.run', '/')
+    ).toBe('https://app.tempohq.run/');
+    expect(
       buildGarminRedirectUri(false, 'https://coachtempohq.github.io', '/CoachTempoHQ/')
     ).toBe('https://coachtempohq.github.io/CoachTempoHQ/');
     expect(
