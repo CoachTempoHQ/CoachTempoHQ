@@ -48,18 +48,19 @@ describe('Garmin Training API v2 compiler (TempoHQ <-> Foundry shared contract)'
 
     expect(payload.sport).toBe('RUNNING');
     expect(payload.workoutProvider).toBe('TempoHQ');
+    expect(payload.workoutSourceId).toBe('TempoHQ');
     expect(payload.workoutName).toBe('25 min Tempo');
     expect(payload.segments[0].steps).toHaveLength(3);
 
     const mainStep = payload.segments[0].steps[1];
-    expect(mainStep.type).toBe('ExecutableStepDTO');
-    if (mainStep.type === 'ExecutableStepDTO') {
+    expect(mainStep.type).toBe('WorkoutStep');
+    if (mainStep.type === 'WorkoutStep') {
       expect(mainStep.intensity).toBe('ACTIVE');
-      expect(mainStep.endCondition).toBe('TIME');
-      expect(mainStep.endConditionValue).toBe(1500);
+      expect(mainStep.durationType).toBe('TIME');
+      expect(mainStep.durationValue).toBe(1500);
       expect(mainStep.targetType).toBe('PACE');
-      expect(mainStep.targetValueOne).toBeGreaterThan(2);
-      expect(mainStep.targetValueTwo).toBeGreaterThan(mainStep.targetValueOne!);
+      expect(mainStep.targetValueLow).toBeGreaterThan(2);
+      expect(mainStep.targetValueHigh).toBeGreaterThan(mainStep.targetValueLow!);
     }
   });
 });

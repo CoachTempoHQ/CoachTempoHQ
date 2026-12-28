@@ -121,6 +121,30 @@ export function buildGarminWorkoutPayloadForTempoWorkout(params: {
   );
 }
 
+async function extractEdgeFunctionErrorMessage(error: unknown): Promise<string> {
+  if (error && typeof error === 'object') {
+    const context = (
+      error as {
+        context?: { json?: () => Promise<unknown> };
+      }
+    ).context;
+    if (context && typeof context.json === 'function') {
+      try {
+        const body = await context.json();
+        if (body && typeof body === 'object' && 'error' in body && body.error) {
+          return String((body as { error: unknown }).error);
+        }
+      } catch {
+        // Fall through to generic message
+      }
+    }
+    if ('message' in error && (error as { message?: unknown }).message) {
+      return String((error as { message: unknown }).message);
+    }
+  }
+  return 'Garmin bridge request failed';
+}
+
 async function invokeGarminBridge<T>(body: Record<string, unknown>): Promise<T> {
   const sb = getSupabaseClient();
   if (!sb) throw new Error('Supabase is not configured');
@@ -139,7 +163,7 @@ async function invokeGarminBridge<T>(body: Record<string, unknown>): Promise<T> 
   });
 
   if (error) {
-    throw new Error(error.message || 'Garmin bridge request failed');
+    throw new Error(await extractEdgeFunctionErrorMessage(error));
   }
   if (data && typeof data === 'object' && 'error' in data && data.error) {
     throw new Error(String((data as { error: unknown }).error));

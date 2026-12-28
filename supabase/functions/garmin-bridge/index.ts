@@ -60,6 +60,175 @@ function generateState(): string {
   return `${OAUTH_STATE_PREFIX}${toBase64Url(bytes)}`;
 }
 
+function normalizeWorkoutStepToV2(
+  rawStep: Record<string, unknown>,
+  fallbackOrder: number
+): Record<string, unknown> {
+  const rawType = String(rawStep.type ?? "WorkoutStep");
+  const stepOrder = Number.isFinite(Number(rawStep.stepOrder))
+    ? Math.max(1, Math.round(Number(rawStep.stepOrder)))
+    : fallbackOrder;
+
+  if (rawType === "RepeatGroupDTO" || rawType === "WorkoutRepeatStep") {
+    const childStepsRaw = Array.isArray(rawStep.steps) ? rawStep.steps : [];
+    const repeatValue = Math.max(
+      2,
+      Math.round(Number(rawStep.repeatValue ?? rawStep.numberOfIterations ?? 2))
+    );
+    return {
+      type: "WorkoutRepeatStep",
+      stepOrder,
+      repeatType: String(rawStep.repeatType ?? "REPEAT_UNTIL_STEPS_CMPLT"),
+      repeatValue,
+      steps: childStepsRaw.map((child, idx) =>
+        normalizeWorkoutStepToV2((child ?? {}) as Record<string, unknown>, idx + 1)
+      ),
+    };
+  }
+
+  const rawDurationType = String(
+    rawStep.durationType ?? rawStep.endCondition ?? "OPEN"
+  ).toUpperCase();
+  const durationType =
+    rawDurationType === "DISTANCE"
+      ? "DISTANCE"
+      : rawDurationType === "TIME"
+        ? "TIME"
+        : "OPEN";
+
+  const rawDurationValue = rawStep.durationValue ?? rawStep.endConditionValue;
+  const durationValue =
+    durationType !== "OPEN" &&
+    rawDurationValue != null &&
+    Number.isFinite(Number(rawDurationValue))
+      ? Math.max(1, Math.round(Number(rawDurationValue)))
+      : undefined;
+
+  const rawTargetType = String(rawStep.targetType ?? "OPEN").toUpperCase();
+  let targetType = "OPEN";
+  let targetValue: number | undefined;
+  let targetValueLow: number | undefined;
+  let targetValueHigh: number | undefined;
+
+  if (rawTargetType === "HEART_RATE_ZONE") {
+    targetType = "HEART_RATE";
+    const zone = rawStep.targetValue ?? rawStep.targetValueOne;
+    if (zone != null && Number.isFinite(Number(zone))) {
+      targetValue = Math.max(1, Math.min(5, Math.round(Number(zone))));
+    }
+  } else if (rawTargetType === "POWER_ZONE") {
+    targetType = "POWER";
+    const zone = rawStep.targetValue ?? rawStep.targetValueOne;
+    if (zone != null && Number.isFinite(Number(zone))) {
+      targetValue = Math.max(1, Math.min(7, Math.round(Number(zone))));
+    }
+  } else if (
+    rawTargetType === "PACE" ||
+    rawTargetType === "POWER" ||
+    rawTargetType === "HEART_RATE"
+  ) {
+    targetType = rawTargetType;
+    const low = rawStep.targetValueLow ?? rawStep.targetValueOne;
+    const high = rawStep.targetValueHigh ?? rawStep.targetValueTwo;
+    if (
+      low != null &&
+      high != null &&
+      Number.isFinite(Number(low)) &&
+      Number.isFinite(Number(high))
+    ) {
+      targetValueLow = Number(low);
+      targetValueHigh = Number(high);
+    } else if (rawStep.targetValue != null && Number.isFinite(Number(rawStep.targetValue))) {
+      targetValue = Math.round(Number(rawStep.targetValue));
+    } else if (
+      rawStep.targetValueOne != null &&
+      Number.isFinite(Number(rawStep.targetValueOne))
+    ) {
+      targetValue = Math.round(Number(rawStep.targetValueOne));
+    } else {
+      targetType = "OPEN";
+    }
+  }
+
+  const normalized: Record<string, unknown> = {
+    type: "WorkoutStep",
+    stepOrder,
+    intensity: String(rawStep.intensity ?? "ACTIVE").toUpperCase(),
+    durationType,
+    targetType,
+  };
+  if (typeof rawStep.description === "string" && rawStep.description.trim()) {
+    normalized.description = rawStep.description.trim();
+  }
+  if (durationValue !== undefined) {
+    normalized.durationValue = durationValue;
+  }
+  if (targetValue !== undefined) {
+    normalized.targetValue = targetValue;
+  }
+  if (targetValueLow !== undefined && targetValueHigh !== undefined) {
+    normalized.targetValueLow = targetValueLow;
+    normalized.targetValueHigh = targetValueHigh;
+  }
+  return normalized;
+}
+
+function normalizeGarminTrainingV2Payload(
+  raw: unknown,
+  defaultProvider = "TempoHQ"
+): Record<string, unknown> {
+  const obj = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const sport = String(obj.sport ?? "RUNNING").toUpperCase();
+  const workoutProvider =
+    String(obj.workoutProvider ?? defaultProvider).trim() || defaultProvider;
+  const workoutSourceId =
+    String(obj.workoutSourceId ?? workoutProvider).trim() || workoutProvider;
+  const segmentsRaw = Array.isArray(obj.segments) ? obj.segments : [];
+
+  const segments = segmentsRaw.map((seg, segIdx) => {
+    const segObj = (seg && typeof seg === "object" ? seg : {}) as Record<string, unknown>;
+    const segSport = String(segObj.sport ?? sport).toUpperCase();
+    const stepsRaw = Array.isArray(segObj.steps) ? segObj.steps : [];
+    return {
+      segmentOrder: Number.isFinite(Number(segObj.segmentOrder))
+        ? Math.max(1, Math.round(Number(segObj.segmentOrder)))
+        : segIdx + 1,
+      sport: segSport,
+      steps: stepsRaw.map((step, stepIdx) =>
+        normalizeWorkoutStepToV2((step ?? {}) as Record<string, unknown>, stepIdx + 1)
+      ),
+    };
+  });
+
+  const normalized: Record<string, unknown> = {
+    workoutName: String(obj.workoutName ?? `${defaultProvider} Run`).slice(0, 63),
+    sport,
+    workoutProvider,
+    workoutSourceId,
+    segments,
+  };
+  if (typeof obj.description === "string" && obj.description.trim()) {
+    normalized.description = obj.description.trim();
+  }
+  return normalized;
+}
+
+function parseGarminPermissions(permJson: unknown): string[] {
+  if (Array.isArray(permJson)) {
+    return permJson.map(String);
+  }
+  if (permJson && typeof permJson === "object") {
+    const record = permJson as Record<string, unknown>;
+    if (Array.isArray(record.permissions)) {
+      return record.permissions.map(String);
+    }
+    if (Array.isArray(record.userPermissions)) {
+      return record.userPermissions.map(String);
+    }
+  }
+  return [];
+}
+
 async function ensureFreshGarminToken(
   supabase: ReturnType<typeof createClient>,
   userId: string,
@@ -337,11 +506,7 @@ Deno.serve(async (req: Request) => {
         });
         if (permRes.ok) {
           const permJson = await permRes.json();
-          if (Array.isArray(permJson)) {
-            permissions = permJson.map(String);
-          } else if (Array.isArray(permJson?.permissions)) {
-            permissions = permJson.permissions.map(String);
-          }
+          permissions = parseGarminPermissions(permJson);
         }
       } catch {
         // Non-fatal
@@ -468,6 +633,10 @@ Deno.serve(async (req: Request) => {
         }
       }
 
+      const normalizedPayload = normalizeGarminTrainingV2Payload(
+        workoutPayload,
+        "TempoHQ"
+      );
       const createRes = await fetch(`${trainingApiBase}/workout/v2`, {
         method: "POST",
         headers: {
@@ -475,12 +644,24 @@ Deno.serve(async (req: Request) => {
           "Content-Type": "application/json",
           Accept: "application/json",
         },
-        body: JSON.stringify(workoutPayload),
+        body: JSON.stringify(normalizedPayload),
       });
 
       if (!createRes.ok) {
         const text = await createRes.text();
-        throw new Error(`Garmin workout upload failed (${createRes.status}): ${text}`);
+        console.error(
+          "[garmin-bridge] workout upload failed",
+          createRes.status,
+          text
+        );
+        const hint =
+          createRes.status === 403
+            ? " Confirm Workouts/Training permission is enabled in Garmin Connect (try Disconnect -> Connect Garmin in Settings)."
+            : "";
+        return jsonResponse(
+          { error: `Garmin workout upload failed (${createRes.status}): ${text}${hint}` },
+          createRes.status >= 400 && createRes.status < 500 ? 400 : 502
+        );
       }
 
       const createdWorkout = await createRes.json();
@@ -489,25 +670,58 @@ Deno.serve(async (req: Request) => {
         : null;
 
       if (!garminWorkoutId) {
-        throw new Error("Garmin workout upload succeeded but returned no workoutId");
+        console.error("[garmin-bridge] workout upload missing workoutId", createdWorkout);
+        return jsonResponse(
+          { error: "Garmin workout upload succeeded but returned no workoutId" },
+          502
+        );
       }
 
-      const scheduleRes = await fetch(`${trainingApiBase}/schedule/`, {
+      const scheduleWorkoutId = /^\d+$/.test(garminWorkoutId)
+        ? Number(garminWorkoutId)
+        : garminWorkoutId;
+      const scheduleBody = JSON.stringify({
+        workoutId: scheduleWorkoutId,
+        date: scheduledDate,
+      });
+
+      let scheduleRes = await fetch(`${trainingApiBase}/schedule`, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${freshToken}`,
           "Content-Type": "application/json",
           Accept: "application/json",
         },
-        body: JSON.stringify({
-          workoutId: garminWorkoutId,
-          date: scheduledDate,
-        }),
+        body: scheduleBody,
       });
+
+      if (scheduleRes.status === 404) {
+        scheduleRes = await fetch(`${trainingApiBase}/schedule/`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${freshToken}`,
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: scheduleBody,
+        });
+      }
 
       if (!scheduleRes.ok) {
         const text = await scheduleRes.text();
-        throw new Error(`Garmin calendar schedule failed (${scheduleRes.status}): ${text}`);
+        console.error(
+          "[garmin-bridge] schedule failed",
+          scheduleRes.status,
+          text
+        );
+        const hint =
+          scheduleRes.status === 403
+            ? " Confirm Workouts/Training permission is enabled in Garmin Connect (try Disconnect -> Connect Garmin in Settings)."
+            : "";
+        return jsonResponse(
+          { error: `Garmin calendar schedule failed (${scheduleRes.status}): ${text}${hint}` },
+          scheduleRes.status >= 400 && scheduleRes.status < 500 ? 400 : 502
+        );
       }
 
       const scheduleJson = await scheduleRes.json();
@@ -545,6 +759,7 @@ Deno.serve(async (req: Request) => {
 
     return jsonResponse({ error: `Unsupported action: ${action}` }, 400);
   } catch (err) {
+    console.error("[garmin-bridge] unhandled error", err);
     return jsonResponse(
       { error: err instanceof Error ? err.message : "Garmin bridge error" },
       500

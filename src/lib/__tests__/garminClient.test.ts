@@ -143,6 +143,7 @@ describe('garminClient helpers', () => {
 
     expect(payload.sport).toBe('RUNNING');
     expect(payload.workoutProvider).toBe('TempoHQ');
+    expect(payload.workoutSourceId).toBe('TempoHQ');
     expect(payload.workoutName.length).toBeLessThanOrEqual(63);
     expect(payload.description).toContain('4 x 1600m');
     expect(payload.description).toContain('Stay relaxed through rep 3.');
@@ -150,15 +151,16 @@ describe('garminClient helpers', () => {
     expect(payload.segments[0].steps).toHaveLength(2);
 
     const repeat = payload.segments[0].steps[1];
-    expect(repeat.type).toBe('RepeatGroupDTO');
-    if (repeat.type === 'RepeatGroupDTO') {
-      expect(repeat.numberOfIterations).toBe(4);
+    expect(repeat.type).toBe('WorkoutRepeatStep');
+    if (repeat.type === 'WorkoutRepeatStep') {
+      expect(repeat.repeatType).toBe('REPEAT_UNTIL_STEPS_CMPLT');
+      expect(repeat.repeatValue).toBe(4);
       const activeStep = repeat.steps[0];
-      expect(activeStep.endCondition).toBe('DISTANCE');
-      expect(activeStep.endConditionValue).toBe(1600);
+      expect(activeStep.durationType).toBe('DISTANCE');
+      expect(activeStep.durationValue).toBe(1600);
       expect(activeStep.targetType).toBe('PACE');
-      expect(activeStep.targetValueOne).toBeGreaterThan(3);
-      expect(activeStep.targetValueTwo).toBeGreaterThan(activeStep.targetValueOne ?? 0);
+      expect(activeStep.targetValueLow).toBeGreaterThan(3);
+      expect(activeStep.targetValueHigh).toBeGreaterThan(activeStep.targetValueLow ?? 0);
     }
   });
 });
