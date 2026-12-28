@@ -1,0 +1,21 @@
+{
+  "name": "tempohq-app",
+  "account_id": "62208f58b3fecdfe8856bc787c82c5f8",
+  "compatibility_date": "2026-12-28",
+  "routes": [
+    {
+      "pattern": "app.tempohq.run",
+      "custom_domain": true
+    }
+  ],
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  },
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  }
+}

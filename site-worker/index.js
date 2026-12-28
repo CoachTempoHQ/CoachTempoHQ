@@ -1,6 +1,6 @@
-const APP_ORIGIN = 'https://coachtempohq.github.io/CoachTempoHQ/';
+const APP_ORIGIN = 'https://app.tempohq.run/';
 const SITE_ORIGIN = 'https://tempohq.run';
-const CONTACT_EMAIL = 'tempohq@foundrylift.com';
+const CONTACT_EMAIL = 'support@tempohq.run';
 
 const ROBOTS_TXT = `User-agent: *
 Allow: /
@@ -12,25 +12,25 @@ const SITEMAP_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>${SITE_ORIGIN}/</loc>
-    <lastmod>2026-12-16</lastmod>
+    <lastmod>2026-12-28</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
   </url>
   <url>
     <loc>${SITE_ORIGIN}/support</loc>
-    <lastmod>2026-12-16</lastmod>
+    <lastmod>2026-12-28</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
     <loc>${SITE_ORIGIN}/privacy</loc>
-    <lastmod>2026-12-16</lastmod>
+    <lastmod>2026-12-28</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.6</priority>
   </url>
   <url>
     <loc>${SITE_ORIGIN}/terms</loc>
-    <lastmod>2026-12-16</lastmod>
+    <lastmod>2026-12-28</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.6</priority>
   </url>
@@ -1327,7 +1327,7 @@ function renderPrivacyPage() {
       <main class="legal-wrap">
         <article class="legal-card">
           <h1>TempoHQ Privacy Policy</h1>
-          <p class="effective">Effective Date: December 27, 2026</p>
+          <p class="effective">Effective Date: December 28, 2026</p>
 
           <p>
             TempoHQ (operated by Bebop Solutions LLC) is a cross country, track &amp; field, and
@@ -1372,17 +1372,44 @@ function renderPrivacyPage() {
             third-party data brokers or marketers.
           </p>
 
-          <h2>4. Optional Garmin Connect Integration</h2>
+          <h2>4. Optional Garmin Connect Integration &amp; AI Transparency</h2>
           <p>
             If you choose to link your Garmin Connect account via OAuth 2.0 PKCE, TempoHQ (operated
-            by Bebop Solutions LLC) requests permission solely to push user-requested structured
-            VDOT-paced running workouts to your Garmin Connect calendar and receive completed run
-            activity summaries (distance, duration, pace, heart rate, and elevation) to display
-            inside your personal training log. Garmin Connect data is never sold, rented, or used
-            for advertising or marketing. You may revoke access at any time using one-click
-            <strong>Disconnect</strong> in Settings, deleting your TempoHQ account, or removing
-            TempoHQ in your Garmin Connect account settings.
+            by Bebop Solutions LLC) uses your Garmin data solely to push user-requested structured
+            VDOT-paced running workouts to your Garmin Connect calendar via the Garmin Training API
+            and to receive completed run activity summaries (distance, duration, pace, heart rate, and
+            elevation) via the Garmin Activity API so they appear inside your personal and team
+            training log.
           </p>
+          <ul>
+            <li>
+              <strong>Service Providers &amp; Hosting:</strong> Garmin Connect data is transmitted over
+              encrypted HTTPS/TLS and processed strictly on our behalf by our cloud infrastructure
+              providers: <strong>Supabase</strong> (managed PostgreSQL database and serverless Edge
+              Functions in the United States) and <strong>Cloudflare</strong> (edge network routing and
+              application hosting). No other third parties receive Garmin Connect user data.
+            </li>
+            <li>
+              <strong>No Sale or Advertising Use:</strong> Garmin Connect data is never sold, rented,
+              licensed, shared with data brokers, or used for advertising, profiling, or marketing.
+            </li>
+            <li>
+              <strong>AI Transparency Statement:</strong> TempoHQ does not transmit Garmin Connect user
+              data to external artificial intelligence or large language model (LLM) services and never
+              uses Garmin data to train AI models. If any optional AI-assisted coaching feature is
+              offered in the future, it will require separate, explicit opt-in user consent that may be
+              withdrawn at any time in Settings.
+            </li>
+            <li>
+              <strong>Access, Export, Deletion &amp; Revoking Consent:</strong> You can view and export
+              your logged training data anytime in TempoHQ, withdraw Garmin consent immediately via
+              one-click <strong>Disconnect</strong> in Settings (which revokes TempoHQ&apos;s Garmin
+              registration and deletes stored OAuth tokens), permanently delete your TempoHQ account and
+              associated records via <strong>Settings &rarr; Delete Account</strong>, remove TempoHQ in
+              your Garmin Connect account settings, or request assistance at
+              <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a>.
+            </li>
+          </ul>
 
           <h2>5. Student Privacy &amp; Data Isolation</h2>
           <p>

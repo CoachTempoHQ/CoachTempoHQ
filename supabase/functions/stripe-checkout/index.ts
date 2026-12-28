@@ -60,7 +60,9 @@ function isAllowedRedirectUrl(raw: string): boolean {
     const u = new URL(raw);
     if (
       u.protocol === "https:" &&
-      (u.hostname === "coachtempohq.github.io" ||
+      (u.hostname === "app.tempohq.run" ||
+        u.hostname === "tempohq.run" ||
+        u.hostname === "coachtempohq.github.io" ||
         u.hostname === "tempohq.foundrylift.com" ||
         u.hostname === "foundrylift.com")
     ) {
@@ -292,7 +294,7 @@ Deno.serve(async (req: Request) => {
         "branding_settings[font_family]": "inter",
         "branding_settings[border_style]": "rounded",
         "branding_settings[icon][type]": "url",
-        "branding_settings[icon][url]": "https://tempohq.foundrylift.com/icon-192.png",
+        "branding_settings[icon][url]": "https://tempohq.run/icon-192.png",
         "custom_text[submit][message]":
           "TempoHQ is operated by Bebop Solutions LLC. Manage billing, pause off-season, or download receipts anytime in Settings → Billing & Plan.",
       });

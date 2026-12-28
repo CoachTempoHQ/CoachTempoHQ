@@ -15,7 +15,7 @@ import { getSupabaseClient } from './supabase';
 
 export const GARMIN_OAUTH_STATE_PREFIX = 'tempohq_garmin:';
 export const TEMPOHQ_GARMIN_WEB_REDIRECT_URL =
-  'https://coachtempohq.github.io/CoachTempoHQ/';
+  'https://app.tempohq.run/';
 
 export interface GarminStatus {
   configured: boolean;

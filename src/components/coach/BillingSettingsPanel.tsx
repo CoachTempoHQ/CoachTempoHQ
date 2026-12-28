@@ -91,7 +91,7 @@ export function BillingSettingsPanel({
   const returnBaseUrl =
     typeof window !== 'undefined'
       ? `${window.location.origin}${window.location.pathname}`
-      : 'https://coachtempohq.github.io/CoachTempoHQ/';
+      : 'https://app.tempohq.run/';
 
   const handleCheckout = async () => {
     setErrorMsg(null);
