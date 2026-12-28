@@ -3,13 +3,13 @@ import type { ReleaseEntry } from '../types/domain';
 export const RELEASES: ReleaseEntry[] = [
   {
     version: '1.43.0',
-    date: '2026-12-27',
-    title: 'Direct Garmin Connect Watch Sync',
+    date: '2026-12-28',
+    title: 'TempoHQ App Domain (app.tempohq.run) & Garmin Connect Watch Sync',
     highlights: [
-      'Added optional Garmin Connect OAuth 2.0 PKCE linking in Settings so coaches and athletes can wirelessly sync individualized VDOT-paced workouts directly to their Garmin calendar.',
-      'Added a one-tap Push to Garmin Calendar action inside the Send to Watch modal alongside .FIT file download and Intervals.icu DSL export.',
-      'Added Supabase backend schema and webhook handlers for Garmin Connect workout scheduling, completed run activity summaries, and automatic deregistration on disconnect or account deletion.',
-      'Updated the TempoHQ Privacy Policy with explicit Garmin Connect data usage and revocation disclosures.',
+      'Launched https://app.tempohq.run on Cloudflare Workers alongside dedicated support@tempohq.run support routing.',
+      'Added optional Garmin Connect OAuth 2.0 PKCE linking in Settings and one-tap Push to Garmin Calendar in the Send to Watch modal (Partner Training API v2).',
+      'Added Supabase RLS schema and Edge Functions for Garmin workout scheduling, completed run activity webhook ingestion, and automatic deregistration on disconnect or account deletion.',
+      'Updated the TempoHQ Privacy Policy with Garmin Connect data processing, hosting provider, revocation, and AI transparency disclosures.',
     ],
   },
   {

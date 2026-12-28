@@ -14,10 +14,10 @@ describe('nativePlatform', () => {
     expect(NATIVE_OAUTH_CALLBACK_URL).toBe('com.tempohq.app://auth-callback');
     expect(
       getOAuthRedirectUrl(false, {
-        origin: 'https://tempohq.run',
+        origin: 'https://app.tempohq.run',
         pathname: '/',
       })
-    ).toBe('https://tempohq.run/');
+    ).toBe('https://app.tempohq.run/');
     expect(isIosNative()).toBe(false);
   });
 
@@ -37,7 +37,7 @@ describe('nativePlatform', () => {
     (globalThis as { window?: unknown }).window = fakeWindow;
     try {
       const handled = await handleNativeOAuthCallbackUrl(
-        'https://coachtempohq.github.io/CoachTempoHQ/?code=abc123&state=tempohq_garmin:xyz789'
+        'https://app.tempohq.run/?code=abc123&state=tempohq_garmin:xyz789'
       );
       expect(handled).toBe(true);
       expect(dispatched).toHaveLength(1);

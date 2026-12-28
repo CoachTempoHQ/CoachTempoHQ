@@ -2,7 +2,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "tempohq-site",
   "main": "index.js",
-  "compatibility_date": "2026-12-11",
+  "compatibility_date": "2026-12-28",
   "observability": {
     "enabled": true,
     "head_sampling_rate": 1,
