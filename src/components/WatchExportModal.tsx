@@ -1,10 +1,13 @@
 import { useMemo, useState } from 'react';
-import { Check, Copy, Download, Dumbbell, ExternalLink, Watch, X } from 'lucide-react';
+import { Check, Copy, Download, Dumbbell, ExternalLink, Trash2, Watch, X } from 'lucide-react';
 import type { AnyTrainingGroup, TrainingBand, VdotEntry, Workout } from '../types/domain';
 import { PLATFORM_NAME } from '../lib/platform';
 import { mintFoundryConnectUrl } from '../lib/foundryClient';
 import {
+  computeGarminWorkoutSyncHash,
+  buildGarminWorkoutPayloadForTempoWorkout,
   pushTempoWorkoutToGarmin,
+  unscheduleGarminWorkout,
   type GarminStatus,
 } from '../lib/garminClient';
 import { isIosNative } from '../lib/nativePlatform';
@@ -24,6 +27,7 @@ interface WatchExportModalProps {
   canConnectFoundry?: boolean;
   isCloudSignedIn?: boolean;
   garminStatus?: GarminStatus;
+  onGarminStatusChange?: (next: GarminStatus) => void;
   onOpenGarminSettings?: () => void;
   onClose: () => void;
 }
@@ -37,6 +41,7 @@ export function WatchExportModal({
   canConnectFoundry = false,
   isCloudSignedIn = false,
   garminStatus,
+  onGarminStatusChange,
   onOpenGarminSettings,
   onClose,
 }: WatchExportModalProps) {
@@ -63,7 +68,23 @@ export function WatchExportModal({
     [workout, selectedGroup, vdotEntry, trainingBands]
   );
 
+  const existingPush = useMemo(() => {
+    if (!workout || !garminStatus?.pushedWorkouts) return null;
+    const groupKey = String(selectedGroup);
+    return (
+      garminStatus.pushedWorkouts.find(
+        (p) => p.workoutId === workout.id && p.trainingGroup === groupKey
+      ) ?? null
+    );
+  }, [workout, selectedGroup, garminStatus?.pushedWorkouts]);
+
   if (!workout) return null;
+
+  const isScheduledOnGarmin = Boolean(
+    garminPushedDate === workout.workoutDate ||
+      existingPush?.garminWorkoutId ||
+      existingPush?.garminScheduleId
+  );
 
   const handleDownloadFit = () => {
     const bytes = encodeCathedralWorkoutToFitBytes(
@@ -224,50 +245,133 @@ export function WatchExportModal({
                 <div className="min-w-0">
                   <p className="text-xs font-bold">Garmin Connect Wireless Sync</p>
                   <p className="text-[11px] text-[var(--text-muted)]">
-                    {garminPushedDate === workout.workoutDate
-                      ? `Scheduled on Garmin Connect for ${workout.workoutDate}!`
+                    {isScheduledOnGarmin
+                      ? `Scheduled on Garmin Connect for ${workout.workoutDate}`
                       : `Schedule this structured VDOT workout on ${workout.workoutDate}`}
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                disabled={garminBusy || steps.length === 0}
-                onClick={async () => {
-                  setGarminBusy(true);
-                  setGarminError(null);
-                  try {
-                    await pushTempoWorkoutToGarmin({
-                      workout,
-                      selectedGroup,
-                      vdotEntry,
-                      trainingBands,
-                      teamName,
-                    });
-                    setGarminPushedDate(workout.workoutDate);
-                  } catch (err) {
-                    setGarminError(
-                      err instanceof Error
-                        ? err.message
-                        : 'Unable to push workout to Garmin Connect.'
-                    );
-                  } finally {
-                    setGarminBusy(false);
-                  }
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-[11px] font-bold shrink-0 disabled:opacity-50"
-              >
-                {garminPushedDate === workout.workoutDate ? (
-                  <Check className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
-                ) : (
-                  <Watch className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={garminBusy || steps.length === 0}
+                  onClick={async () => {
+                    setGarminBusy(true);
+                    setGarminError(null);
+                    try {
+                      const groupKey = String(selectedGroup);
+                      const res = await pushTempoWorkoutToGarmin({
+                        workout,
+                        selectedGroup,
+                        vdotEntry,
+                        trainingBands,
+                        teamName,
+                        existingGarminScheduleId: existingPush?.garminScheduleId ?? null,
+                        existingGarminWorkoutId: existingPush?.garminWorkoutId ?? null,
+                      });
+                      setGarminPushedDate(workout.workoutDate);
+                      if (onGarminStatusChange && res.garminWorkoutId) {
+                        const workoutPayload = buildGarminWorkoutPayloadForTempoWorkout({
+                          workout,
+                          selectedGroup,
+                          vdotEntry,
+                          trainingBands,
+                          teamName,
+                        });
+                        const nextHash =
+                          res.garminSyncedHash ??
+                          computeGarminWorkoutSyncHash(
+                            workout.workoutDate,
+                            groupKey,
+                            workoutPayload
+                          );
+                        const others = garminStatus.pushedWorkouts.filter(
+                          (p) =>
+                            !(p.workoutId === workout.id && p.trainingGroup === groupKey)
+                        );
+                        onGarminStatusChange({
+                          ...garminStatus,
+                          pushedWorkouts: [
+                            ...others,
+                            {
+                              workoutId: workout.id,
+                              trainingGroup: groupKey,
+                              scheduledDate: workout.workoutDate,
+                              garminWorkoutId: res.garminWorkoutId,
+                              garminScheduleId: res.garminScheduleId,
+                              garminSyncedHash: nextHash,
+                              updatedAt: new Date().toISOString(),
+                            },
+                          ],
+                        });
+                      }
+                    } catch (err) {
+                      setGarminError(
+                        err instanceof Error
+                          ? err.message
+                          : 'Unable to push workout to Garmin Connect.'
+                      );
+                    } finally {
+                      setGarminBusy(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--brand-primary)] text-[var(--brand-on-primary)] text-[11px] font-bold shrink-0 disabled:opacity-50"
+                >
+                  {isScheduledOnGarmin ? (
+                    <Check className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                  ) : (
+                    <Watch className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                  )}
+                  {garminBusy
+                    ? 'Syncing...'
+                    : isScheduledOnGarmin
+                      ? 'Re-push to Garmin'
+                      : 'Push to Garmin Calendar'}
+                </button>
+                {existingPush && (
+                  <button
+                    type="button"
+                    disabled={garminBusy}
+                    onClick={async () => {
+                      setGarminBusy(true);
+                      setGarminError(null);
+                      try {
+                        await unscheduleGarminWorkout({
+                          workoutId: existingPush.workoutId,
+                          trainingGroup: existingPush.trainingGroup,
+                          garminScheduleId: existingPush.garminScheduleId,
+                          garminWorkoutId: existingPush.garminWorkoutId,
+                        });
+                        setGarminPushedDate(null);
+                        onGarminStatusChange?.({
+                          ...garminStatus,
+                          pushedWorkouts: garminStatus.pushedWorkouts.filter(
+                            (p) =>
+                              !(
+                                p.workoutId === existingPush.workoutId &&
+                                p.trainingGroup === existingPush.trainingGroup
+                              )
+                          ),
+                        });
+                      } catch (err) {
+                        setGarminError(
+                          err instanceof Error
+                            ? err.message
+                            : 'Unable to remove workout from Garmin Connect.'
+                        );
+                      } finally {
+                        setGarminBusy(false);
+                      }
+                    }}
+                    aria-label="Remove from Garmin"
+                    title="Remove from Garmin Calendar"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[11px] font-semibold hover:border-[var(--rose)] hover:text-[var(--rose)] disabled:opacity-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Remove
+                  </button>
                 )}
-                {garminBusy
-                  ? 'Pushing to Garmin...'
-                  : garminPushedDate === workout.workoutDate
-                    ? 'Re-push to Garmin Calendar'
-                    : 'Push to Garmin Calendar'}
-              </button>
+              </div>
               {garminError && (
                 <p className="w-full text-[11px] text-[var(--rose)]">{garminError}</p>
               )}
@@ -284,7 +388,7 @@ export function WatchExportModal({
                   <div className="min-w-0">
                     <p className="text-xs font-bold">Garmin Connect Direct Sync</p>
                     <p className="text-[11px] text-[var(--text-muted)]">
-                      Link Garmin once for 1-tap wireless workout pushes
+                      Link Garmin once for automatic rolling 4-day &amp; 1-tap wireless sync
                     </p>
                   </div>
                 </div>

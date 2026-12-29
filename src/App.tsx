@@ -123,9 +123,14 @@ import {
   DEFAULT_GARMIN_STATUS,
   exchangeGarminCode,
   fetchGarminStatus,
+  fetchRecentGarminRuns,
+  getBrowserTimeZone,
   isGarminOAuthState,
+  syncGarminWindowBatch,
+  type GarminActivitySummary,
   type GarminStatus,
 } from './lib/garminClient';
+import { planTempoGarminWindowSync } from './lib/garminAutoSync';
 import { closeExternalAuthBrowser } from './lib/nativePlatform';
 import {
   approveRosterJoinRequestInCloud,
@@ -350,7 +355,14 @@ export default function App() {
   );
   const [pendingOpsCount, setPendingOpsCount] = useState<number>(() => loadSyncQueue().length);
   const [garminStatus, setGarminStatus] = useState<GarminStatus>(DEFAULT_GARMIN_STATUS);
+  const [recentGarminRuns, setRecentGarminRuns] = useState<GarminActivitySummary[]>([]);
   const handledGarminStateRef = useRef<string | null>(null);
+  const garminAutoSyncGuardRef = useRef<{
+    sig: string;
+    ts: number;
+    inFlight: boolean;
+    rateLimitedUntilMs: number;
+  }>({ sig: '', ts: 0, inFlight: false, rateLimitedUntilMs: 0 });
   const [userWeatherOverride, setUserWeatherOverride] = useState<WeatherLocationPreference | null>(
     () => initialCache?.userProfile?.weatherOverride ?? loadUserWeatherOverride()
   );
@@ -679,7 +691,7 @@ export default function App() {
         .then((next) => {
           setGarminStatus(next);
           showToast(
-            'Garmin Connect linked! Push workouts directly to your watch from any Send to Watch modal.'
+            'Garmin Connect linked! Your next 4 days of workouts auto-sync wirelessly.'
           );
         })
         .catch((err) => {
@@ -1116,6 +1128,160 @@ export default function App() {
   useEffect(() => {
     setAthleteDisciplineFocus('auto');
   }, [currentAthlete.id]);
+
+  useEffect(() => {
+    if (!isCloudSession || !session?.user?.id || !garminStatus.connected) {
+      setRecentGarminRuns([]);
+      return;
+    }
+    let cancelled = false;
+    void fetchRecentGarminRuns(14)
+      .then((runs) => {
+        if (!cancelled) setRecentGarminRuns(runs);
+      })
+      .catch(() => {
+        if (!cancelled) setRecentGarminRuns([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isCloudSession, session?.user?.id, garminStatus.connected]);
+
+  useEffect(() => {
+    if (
+      !isCloudSession ||
+      !session?.user?.id ||
+      !garminStatus.connected ||
+      !garminStatus.autoSync ||
+      isParent ||
+      isBillingReadOnly ||
+      isSandboxedSession ||
+      !profileLoaded ||
+      !userProfile
+    ) {
+      return;
+    }
+    const guard = garminAutoSyncGuardRef.current;
+    if (Date.now() < guard.rateLimitedUntilMs) return;
+
+    // Multi-tenant safety: NEVER read coachViewAsAthleteId or viewAsCandidates[0].
+    const linkedAthlete = userProfile.athleteId
+      ? programAthletes.find((a) => a.id === userProfile.athleteId && a.isActive) ?? null
+      : null;
+    const targetGroup: AnyTrainingGroup | null = linkedAthlete
+      ? (linkedAthlete.postseasonGroup || linkedAthlete.trainingGroup || bandIds[0] || 'Blue')
+      : garminStatus.syncTrainingGroup || null;
+    if (!targetGroup) return;
+
+    const syncVdotNum = linkedAthlete
+      ? resolveAthleteVdot(linkedAthlete, programResults, activeSeason?.id ?? null, {
+          mode: userProfile.preferredVdotMode,
+          customVdot: userProfile.customVdot,
+        }).effectiveVdot
+      : Math.max(30, Math.min(85, Math.round(userProfile.customVdot ?? 45)));
+    const baseSyncVdot = getVdotEntry(syncVdotNum, dataset.vdotTable);
+    const syncVdotEntry =
+      linkedAthlete && userProfile.preferredVdotMode !== 'custom'
+        ? applyAthletePaceOverrides(baseSyncVdot, linkedAthlete.customPaceOverrides)
+        : baseSyncVdot;
+
+    const plan = planTempoGarminWindowSync({
+      workouts: programWorkouts,
+      pushedWorkouts: garminStatus.pushedWorkouts,
+      todayStr: todayIso,
+      selectedGroup: targetGroup,
+      athleteId: linkedAthlete?.id ?? null,
+      vdotEntry: syncVdotEntry,
+      trainingBands: teamSettings.trainingBands,
+      teamName: teamSettings.teamName,
+    });
+    if (!plan.batchSignature) return;
+    if (guard.inFlight) return;
+    if (
+      guard.sig === plan.batchSignature &&
+      Date.now() - guard.ts < 10 * 60_000
+    ) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      if (guard.inFlight || Date.now() < guard.rateLimitedUntilMs) return;
+      guard.inFlight = true;
+      guard.sig = plan.batchSignature;
+      guard.ts = Date.now();
+
+      void syncGarminWindowBatch({
+        items: plan.toPush,
+        unschedules: plan.toUnschedule,
+        timezone: getBrowserTimeZone(),
+      })
+        .then((res) => {
+          if (res.rateLimited) {
+            guard.rateLimitedUntilMs =
+              Date.now() + Math.max(60, res.retryAfterSec ?? 1800) * 1000;
+          }
+          const unschedSet = new Set(res.unscheduledKeys ?? []);
+          const updatedMap = new Map(
+            (res.results ?? [])
+              .filter((r) => Boolean(r.garminWorkoutId))
+              .map((r) => [`${r.workoutId}::${r.trainingGroup}`, r])
+          );
+          if (unschedSet.size === 0 && updatedMap.size === 0) return;
+
+          setGarminStatus((prev) => {
+            const nextPushed = prev.pushedWorkouts.filter((p) => {
+              const key = `${p.workoutId}::${p.trainingGroup}`;
+              return !unschedSet.has(key) && !updatedMap.has(key);
+            });
+            for (const item of updatedMap.values()) {
+              if (!item.garminWorkoutId) continue;
+              nextPushed.push({
+                workoutId: item.workoutId,
+                trainingGroup: item.trainingGroup,
+                scheduledDate: item.scheduledDate,
+                garminWorkoutId: item.garminWorkoutId,
+                garminScheduleId: item.garminScheduleId,
+                garminSyncedHash: item.garminSyncedHash,
+                updatedAt: new Date().toISOString(),
+              });
+            }
+            return { ...prev, pushedWorkouts: nextPushed };
+          });
+        })
+        .catch((err) => {
+          const msg = err instanceof Error ? err.message : String(err ?? '');
+          if (msg.includes('429') || msg.toLowerCase().includes('too many request')) {
+            guard.rateLimitedUntilMs = Date.now() + 30 * 60_000;
+          }
+        })
+        .finally(() => {
+          guard.inFlight = false;
+        });
+    }, 2500);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    isCloudSession,
+    session?.user?.id,
+    garminStatus.connected,
+    garminStatus.autoSync,
+    garminStatus.syncTrainingGroup,
+    garminStatus.pushedWorkouts,
+    isParent,
+    isBillingReadOnly,
+    isSandboxedSession,
+    profileLoaded,
+    userProfile,
+    programAthletes,
+    programResults,
+    programWorkouts,
+    activeSeason?.id,
+    dataset.vdotTable,
+    teamSettings.trainingBands,
+    teamSettings.teamName,
+    bandIds,
+    todayIso,
+  ]);
 
   const handleEnableNotifications = useCallback(async () => {
     const next = await requestNotificationPermission();
@@ -4218,6 +4384,7 @@ export default function App() {
             weatherLocationLabel={resolvedWeather.location?.label ?? ''}
             isCoach={isCoach}
             readOnly={isParent}
+            garminPushedWorkouts={garminStatus.pushedWorkouts}
             onOpenWeekPlanner={(weekNum, openDate) => {
               setActiveCoachSubtab('plan');
               setCoachNavIntent({ subtab: 'plan', weekNum, openDate, nonce: Date.now() });
@@ -4565,6 +4732,7 @@ export default function App() {
               userEmail={userProfile?.email ?? ''}
               garminStatus={garminStatus}
               onGarminStatusChange={setGarminStatus}
+              hasPersonalAthleteProfile={Boolean(userProfile?.athleteId)}
             />
           </Suspense>
         )}
@@ -4821,6 +4989,7 @@ export default function App() {
             )}
             isCloudSignedIn={Boolean(isCloudSession && session?.user)}
             garminStatus={garminStatus}
+            onGarminStatusChange={setGarminStatus}
             onOpenGarminSettings={() => {
               setWatchExportTarget(null);
               setActiveTab('settings');
@@ -4876,6 +5045,7 @@ export default function App() {
         }
         availableRoutines={effectiveRoutines.map((r) => r.name)}
         coachingMode={teamSettings.coachingMode}
+        recentGarminRuns={recentGarminRuns}
         onClose={() => setLogModalState({ open: false, workout: null, existingLog: null })}
         onSave={handleSaveWorkoutLog}
       />

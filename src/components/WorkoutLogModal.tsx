@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { AlertTriangle, Check, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, Check, Upload, Watch, X } from 'lucide-react';
 import type {
   Athlete,
   CoachingMode,
@@ -8,6 +8,11 @@ import type {
   Workout,
   WorkoutLog,
 } from '../types/domain';
+import {
+  decodeGarminRunFit,
+  formatFitLapSplitsForLog,
+} from '../engine/garminFitRunDecode';
+import type { GarminActivitySummary } from '../lib/garminClient';
 import { makeDailyLogId } from '../lib/sync';
 import { isStridesRoutineName } from '../lib/practiceFlow';
 import { formatSeconds } from '../engine/vdot';
@@ -46,6 +51,7 @@ interface WorkoutLogModalProps {
   isSprintAthlete?: boolean;
   availableRoutines: string[];
   coachingMode?: CoachingMode;
+  recentGarminRuns?: GarminActivitySummary[];
   onClose: () => void;
   onSave: (log: WorkoutLog) => void;
 }
@@ -64,6 +70,7 @@ export function WorkoutLogModal({
   isSprintAthlete = false,
   availableRoutines,
   coachingMode = 'high_school',
+  recentGarminRuns = [],
   onClose,
   onSave,
 }: WorkoutLogModalProps) {
@@ -85,6 +92,33 @@ export function WorkoutLogModal({
   const [injuryFlag, setInjuryFlag] = useState<InjuryFlag>('None');
   const [bodyParts, setBodyParts] = useState<string[]>([]);
   const [notes, setNotes] = useState('');
+  const [importedSource, setImportedSource] = useState<WorkoutLog['source'] | null>(null);
+  const [importedExternalId, setImportedExternalId] = useState<string | null>(null);
+  const [fitError, setFitError] = useState<string | null>(null);
+  const [fitNotice, setFitNotice] = useState<string | null>(null);
+  const fitInputRef = useRef<HTMLInputElement | null>(null);
+
+  const matchingGarminRun = useMemo(() => {
+    if (!recentGarminRuns.length) return null;
+    if (existingLog?.externalActivityId) {
+      const exact = recentGarminRuns.find(
+        (r) => r.garmin_activity_id === existingLog.externalActivityId
+      );
+      if (exact) return exact;
+    }
+    return (
+      recentGarminRuns.find((r) => {
+        if (!r.start_time_sec) return false;
+        const iso = new Intl.DateTimeFormat('en-CA', {
+          timeZone: 'America/Indiana/Indianapolis',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+        }).format(new Date(r.start_time_sec * 1000));
+        return iso === logDate;
+      }) ?? null
+    );
+  }, [recentGarminRuns, existingLog?.externalActivityId, logDate]);
 
   useEffect(() => {
     if (!open) return;
@@ -107,6 +141,10 @@ export function WorkoutLogModal({
       setInjuryFlag(existingLog.injuryFlag ?? 'None');
       setBodyParts(existingLog.injuryBodyParts ?? []);
       setNotes(existingLog.notes ?? '');
+      setImportedSource(null);
+      setImportedExternalId(null);
+      setFitError(null);
+      setFitNotice(null);
       return;
     }
 
@@ -135,6 +173,10 @@ export function WorkoutLogModal({
     setInjuryFlag('None');
     setBodyParts([]);
     setNotes('');
+    setImportedSource(null);
+    setImportedExternalId(null);
+    setFitError(null);
+    setFitNotice(null);
   }, [
     open,
     existingLog,
@@ -199,12 +241,78 @@ export function WorkoutLogModal({
       injuryAcknowledgedAt: injuryFlag === 'None' ? null : existingLog?.injuryAcknowledgedAt ?? null,
       injuryAcknowledgedBy: injuryFlag === 'None' ? null : existingLog?.injuryAcknowledgedBy ?? null,
       notes: notes.trim(),
-      source: existingLog?.source ?? 'manual',
-      externalActivityId: existingLog?.externalActivityId ?? null,
+      source: importedSource ?? existingLog?.source ?? 'manual',
+      externalActivityId: importedExternalId ?? existingLog?.externalActivityId ?? null,
       checkInPending: false,
       updatedAt: new Date().toISOString(),
     };
     onSave(saved);
+  };
+
+  const handleImportFitFile = async (file: File) => {
+    setFitError(null);
+    setFitNotice(null);
+    try {
+      const buf = await file.arrayBuffer();
+      const decoded = decodeGarminRunFit(new Uint8Array(buf));
+      if (!decoded) {
+        setFitError('Could not read activity data from that .FIT file.');
+        return;
+      }
+      if (!workout && !existingLog && decoded.localDate) {
+        setLogDate(decoded.localDate);
+      }
+      if (decoded.actualMiles != null) setMilesStr(String(decoded.actualMiles));
+      if (decoded.actualMinutes != null) setMinutesStr(String(decoded.actualMinutes));
+      if (isSprintAthlete && decoded.distanceMeters > 0 && decoded.distanceMeters <= 10000) {
+        setMetersStr(String(Math.round(decoded.distanceMeters)));
+        setShowSprintFields(true);
+      }
+      if (decoded.formattedSplitsHit) {
+        setSplitsHit(decoded.formattedSplitsHit);
+      }
+      const metaParts = ['Imported from .FIT file'];
+      if (decoded.avgHr) metaParts.push(`Avg HR ${decoded.avgHr} bpm`);
+      if (decoded.cadenceSpm) metaParts.push(`${decoded.cadenceSpm} spm`);
+      if (decoded.elevationGainMeters != null && decoded.elevationGainMeters > 0) {
+        metaParts.push(`+${Math.round(decoded.elevationGainMeters)}m elev`);
+      }
+      setNotes((prev) => (prev.trim() ? `${prev.trim()} · ${metaParts.join(' · ')}` : metaParts.join(' · ')));
+      setImportedSource('garmin');
+      setFitNotice(
+        `Loaded ${decoded.actualMiles != null ? `${decoded.actualMiles} mi` : ''}${
+          decoded.actualMinutes != null ? ` · ${decoded.actualMinutes} min` : ''
+        }${decoded.laps.length > 1 ? ` · ${decoded.laps.length} laps` : ''}`
+      );
+    } catch {
+      setFitError('Unable to decode that .FIT file.');
+    }
+  };
+
+  const handleApplyGarminRun = (run: GarminActivitySummary) => {
+    const miles =
+      run.distance_meters > 0
+        ? Math.round((run.distance_meters / 1609.344) * 100) / 100
+        : null;
+    const mins =
+      run.duration_sec > 0 ? Math.round((run.duration_sec / 60) * 10) / 10 : null;
+    if (miles != null) setMilesStr(String(miles));
+    if (mins != null) setMinutesStr(String(mins));
+    const laps = Array.isArray(run.laps_json) ? run.laps_json : [];
+    const formatted =
+      (typeof run.raw_summary?.formattedSplitsHit === 'string' &&
+      run.raw_summary.formattedSplitsHit.trim()
+        ? run.raw_summary.formattedSplitsHit.trim()
+        : formatFitLapSplitsForLog(laps)) || '';
+    if (formatted) setSplitsHit(formatted);
+    setImportedSource('garmin');
+    setImportedExternalId(run.garmin_activity_id);
+    setFitError(null);
+    setFitNotice(
+      `Applied Garmin data${miles != null ? ` (${miles} mi` : ''}${
+        mins != null ? ` · ${mins} min)` : miles != null ? ')' : ''
+      }`
+    );
   };
 
   const routineOptions = Array.from(
@@ -241,6 +349,81 @@ export function WorkoutLogModal({
         </div>
 
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Watch className="w-4 h-4 text-[var(--brand-accent)] shrink-0" />
+              <div className="min-w-0">
+                <p className="text-xs font-bold">
+                  {matchingGarminRun || existingLog?.source === 'garmin'
+                    ? 'Synced from Garmin Watch'
+                    : 'Import Activity .FIT File'}
+                </p>
+                {matchingGarminRun && (
+                  <p className="text-[11px] text-[var(--text-muted)] truncate tabular-nums">
+                    {matchingGarminRun.distance_meters > 0
+                      ? `${Math.round((matchingGarminRun.distance_meters / 1609.344) * 100) / 100} mi`
+                      : ''}
+                    {matchingGarminRun.duration_sec > 0
+                      ? ` · ${Math.round((matchingGarminRun.duration_sec / 60) * 10) / 10} min`
+                      : ''}
+                    {matchingGarminRun.average_hr ? ` · ${matchingGarminRun.average_hr} bpm` : ''}
+                    {matchingGarminRun.cadence_spm ? ` · ${matchingGarminRun.cadence_spm} spm` : ''}
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {matchingGarminRun && (
+                <button
+                  type="button"
+                  onClick={() => handleApplyGarminRun(matchingGarminRun)}
+                  className="px-2.5 py-1 rounded-lg bg-[var(--emerald-soft)] text-[var(--emerald)] border border-[var(--emerald)]/40 text-[11px] font-bold"
+                >
+                  Apply Splits &amp; Mileage
+                </button>
+              )}
+              <input
+                ref={fitInputRef}
+                type="file"
+                accept=".fit,.FIT"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void handleImportFitFile(file);
+                  e.target.value = '';
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => fitInputRef.current?.click()}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[11px] font-semibold hover:border-[var(--brand-accent)]"
+              >
+                <Upload className="w-3 h-3 text-[var(--brand-accent)]" />
+                Import .FIT
+              </button>
+            </div>
+            {matchingGarminRun &&
+              Array.isArray(matchingGarminRun.laps_json) &&
+              matchingGarminRun.laps_json.length > 1 && (
+                <div className="w-full flex flex-wrap gap-1 pt-1">
+                  {matchingGarminRun.laps_json.slice(0, 12).map((lap) => (
+                    <span
+                      key={lap.lapNumber}
+                      className="px-2 py-0.5 rounded-full bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[10px] font-medium tabular-nums text-[var(--text-secondary)]"
+                    >
+                      L{lap.lapNumber}: {lap.paceFormatted || `${Math.round(lap.durationSec)}s`}
+                    </span>
+                  ))}
+                </div>
+              )}
+            {fitNotice && (
+              <p className="w-full text-[11px] font-medium text-[var(--emerald)]">{fitNotice}</p>
+            )}
+            {fitError && (
+              <p className="w-full text-[11px] font-medium text-[var(--rose)]">{fitError}</p>
+            )}
+          </div>
+
           {!workout && (
             <div>
               <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
