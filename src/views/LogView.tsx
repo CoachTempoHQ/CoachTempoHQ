@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, CalendarDays, Clock, Edit3, Flame, Footprints, Plus, Search, Zap } from 'lucide-react';
+import { AlertTriangle, CalendarDays, Clock, Edit3, Flame, Footprints, Plus, Search, Watch, Zap } from 'lucide-react';
 import type { Athlete, CoachingMode, TrainingBand, WorkoutLog } from '../types/domain';
 import { formatSeconds } from '../engine/vdot';
 import { getAthleteDisciplines } from '../lib/disciplines';
@@ -305,6 +305,12 @@ export function LogView({
                           <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--bg-surface)] text-[var(--text-secondary)]">
                             {formatStatus(log.completionStatus)}
                           </span>
+                          {log.source === 'garmin' && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--emerald-soft)] text-[var(--emerald)]">
+                              <Watch className="w-3 h-3" />
+                              Garmin
+                            </span>
+                          )}
                           {log.injuryFlag !== 'None' && (
                             <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--rose-soft)] text-[var(--rose)]">
                               <AlertTriangle className="w-3 h-3" />
@@ -391,6 +397,12 @@ export function LogView({
                       <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--bg-surface)] text-[var(--text-secondary)]">
                         {formatStatus(log.completionStatus)}
                       </span>
+                      {log.source === 'garmin' && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--emerald-soft)] text-[var(--emerald)]">
+                          <Watch className="w-3 h-3" />
+                          Garmin
+                        </span>
+                      )}
                       {log.injuryFlag !== 'None' && (
                         <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--rose-soft)] text-[var(--rose)]">
                           <AlertTriangle className="w-3 h-3" />

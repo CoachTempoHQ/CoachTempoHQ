@@ -126,6 +126,20 @@ describe('garminClient helpers', () => {
         garminUserId: 'g-123',
         permissions: ['ACTIVITY_EXPORT', 'WORKOUT_IMPORT'],
         connectedAt: '2026-12-27T15:00:00Z',
+        autoSync: false,
+        timezone: 'America/Chicago',
+        syncTrainingGroup: 'Varsity',
+        pushedWorkouts: [
+          {
+            workoutId: 'w-1',
+            trainingGroup: 'Varsity',
+            scheduledDate: '2026-12-29',
+            garminWorkoutId: '1808613710',
+            garminScheduleId: null,
+            garminSyncedHash: 'g1_abcd1234',
+            updatedAt: '2026-12-29T09:00:00Z',
+          },
+        ],
       })
     ).toEqual({
       configured: true,
@@ -133,6 +147,20 @@ describe('garminClient helpers', () => {
       garminUserId: 'g-123',
       permissions: ['ACTIVITY_EXPORT', 'WORKOUT_IMPORT'],
       connectedAt: '2026-12-27T15:00:00Z',
+      autoSync: false,
+      timezone: 'America/Chicago',
+      syncTrainingGroup: 'Varsity',
+      pushedWorkouts: [
+        {
+          workoutId: 'w-1',
+          trainingGroup: 'Varsity',
+          scheduledDate: '2026-12-29',
+          garminWorkoutId: '1808613710',
+          garminScheduleId: null,
+          garminSyncedHash: 'g1_abcd1234',
+          updatedAt: '2026-12-29T09:00:00Z',
+        },
+      ],
     });
   });
 

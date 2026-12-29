@@ -132,6 +132,7 @@ import {
   disconnectGarmin,
   fetchGarminStatus,
   getGarminAuthorizeUrl,
+  updateGarminPreferences,
   type GarminStatus,
 } from '../lib/garminClient';
 import {
@@ -203,6 +204,7 @@ interface SettingsViewProps {
   userEmail?: string;
   garminStatus?: GarminStatus;
   onGarminStatusChange?: (next: GarminStatus) => void;
+  hasPersonalAthleteProfile?: boolean;
 }
 
 export type { SettingsSubtab };
@@ -297,6 +299,7 @@ export function SettingsView({
   userEmail = '',
   garminStatus,
   onGarminStatusChange,
+  hasPersonalAthleteProfile = false,
 }: SettingsViewProps) {
   const [settingsTab, setSettingsTab] = useState<SettingsSubtab>(() =>
     initialSubtab ?? (canEditTeamSettings ? 'branding' : 'account')
@@ -1285,6 +1288,90 @@ export function SettingsView({
               </button>
             )}
           </div>
+        </div>
+      )}
+
+      {effectiveGarminStatus.connected && isSignedIn && (
+        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-bold">Rolling 4-Day Auto-Sync</p>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                Automatically keeps today plus the next 3 days scheduled on your Garmin calendar (rolls forward nightly at 4:00 AM ET).
+              </p>
+            </div>
+            <label className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer shrink-0">
+              <span className="px-2 py-0.5 rounded-full bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[10px] font-bold tabular-nums text-[var(--text-secondary)]">
+                {effectiveGarminStatus.pushedWorkouts.length} synced
+              </span>
+              <input
+                type="checkbox"
+                checked={effectiveGarminStatus.autoSync}
+                disabled={garminBusy}
+                onChange={async (e) => {
+                  const nextAutoSync = e.target.checked;
+                  setGarminBusy(true);
+                  setGarminError(null);
+                  try {
+                    const next = await updateGarminPreferences({ autoSync: nextAutoSync });
+                    updateGarminStatus(next);
+                  } catch (err) {
+                    setGarminError(
+                      err instanceof Error
+                        ? err.message
+                        : 'Failed to update Garmin auto-sync preference.'
+                    );
+                  } finally {
+                    setGarminBusy(false);
+                  }
+                }}
+                className="rounded accent-[var(--brand-primary)]"
+              />
+              <span>{effectiveGarminStatus.autoSync ? 'On' : 'Off'}</span>
+            </label>
+          </div>
+
+          {canEditTeamSettings && !hasPersonalAthleteProfile && (
+            <div className="pt-2 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-bold">Watch Training Group (Coach Watch)</p>
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  Optional: pick a training group to mirror on your personal Garmin watch.
+                </p>
+              </div>
+              <select
+                value={effectiveGarminStatus.syncTrainingGroup ?? ''}
+                disabled={garminBusy}
+                onChange={async (e) => {
+                  const nextGroup = e.target.value || null;
+                  setGarminBusy(true);
+                  setGarminError(null);
+                  try {
+                    const next = await updateGarminPreferences({
+                      syncTrainingGroup: nextGroup,
+                    });
+                    updateGarminStatus(next);
+                  } catch (err) {
+                    setGarminError(
+                      err instanceof Error
+                        ? err.message
+                        : 'Failed to update coach watch training group.'
+                    );
+                  } finally {
+                    setGarminBusy(false);
+                  }
+                }}
+                className="px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs font-semibold"
+              >
+                <option value="">Manual 1-tap push only</option>
+                {settings.trainingBands.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
       )}
 

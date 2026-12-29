@@ -76,6 +76,8 @@ import {
   resolvePracticeFlow,
 } from '../lib/practiceFlow';
 
+import { DEFAULT_GARMIN_STATUS, type GarminPushedWorkoutState } from '../lib/garminClient';
+
 interface ScheduleViewProps {
   season: Season | null;
   athlete: Athlete;
@@ -93,6 +95,7 @@ interface ScheduleViewProps {
   weatherLocationLabel?: string;
   isCoach?: boolean;
   readOnly?: boolean;
+  garminPushedWorkouts?: GarminPushedWorkoutState[];
   onOpenWeekPlanner?: (weekNum: number, openDate?: string) => void;
   onOpenRoutine: (routineName: string, stridesOverride?: string) => void;
   onOpenLogModal: (workout: Workout, existingLog: WorkoutLog | null) => void;
@@ -124,6 +127,7 @@ export function ScheduleView({
   weatherLocationLabel = '',
   isCoach = false,
   readOnly = false,
+  garminPushedWorkouts = DEFAULT_GARMIN_STATUS.pushedWorkouts,
   onOpenWeekPlanner,
   onOpenRoutine,
   onOpenLogModal,
@@ -686,17 +690,36 @@ export function ScheduleView({
                 {getBandDisplayName(resolvedSelectedGroup, trainingBands)}
               </span>
             )}
-            {!readOnly && !effective.isOff && !effective.isNonRunningXt && (
-              <button
-                type="button"
-                onClick={() => onOpenWatchExport(w, effectiveGroup)}
-                aria-label={`Export ${w.workoutDate} workout to watch`}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)] text-xs font-semibold"
-              >
-                <Watch className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
-                <span className="hidden sm:inline">Watch</span>
-              </button>
-            )}
+            {!readOnly && !effective.isOff && !effective.isNonRunningXt && (() => {
+              const isGarminSynced = garminPushedWorkouts.some(
+                (p) =>
+                  p.workoutId === w.id &&
+                  p.trainingGroup === String(effectiveGroup) &&
+                  Boolean(p.garminWorkoutId || p.garminScheduleId)
+              );
+              return (
+                <button
+                  type="button"
+                  onClick={() => onOpenWatchExport(w, effectiveGroup)}
+                  aria-label={`Export ${w.workoutDate} workout to watch`}
+                  title={isGarminSynced ? 'Synced to Garmin Connect' : 'Send to Watch'}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-semibold ${
+                    isGarminSynced
+                      ? 'border-[var(--emerald)]/45 bg-[var(--emerald-soft)]/50 text-[var(--emerald)]'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-input)] hover:border-[var(--brand-accent)]'
+                  }`}
+                >
+                  <Watch
+                    className={`w-3.5 h-3.5 ${
+                      isGarminSynced ? 'text-[var(--emerald)]' : 'text-[var(--brand-accent)]'
+                    }`}
+                  />
+                  <span className="hidden sm:inline">
+                    {isGarminSynced ? 'Synced' : 'Watch'}
+                  </span>
+                </button>
+              );
+            })()}
             {isCoach && onOpenWeekPlanner && (
               <button
                 type="button"
@@ -722,16 +745,30 @@ export function ScheduleView({
                 }`}
               >
                 {existingLog ? (
-                  <>
-                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    Logged ({existingLog.actualMiles ?? existingLog.actualMinutes ?? '✓'}
-                    {existingLog.actualMiles != null
-                      ? ' mi'
-                      : existingLog.actualMinutes != null
-                        ? ' min'
-                        : ''}
-                    ) &middot; Edit
-                  </>
+                  existingLog.source === 'garmin' && existingLog.checkInPending ? (
+                    <>
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      Garmin Synced (
+                      {existingLog.actualMiles ?? existingLog.actualMinutes ?? '✓'}
+                      {existingLog.actualMiles != null
+                        ? ' mi'
+                        : existingLog.actualMinutes != null
+                          ? ' min'
+                          : ''}
+                      ) &middot; Check In
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      Logged ({existingLog.actualMiles ?? existingLog.actualMinutes ?? '✓'}
+                      {existingLog.actualMiles != null
+                        ? ' mi'
+                        : existingLog.actualMinutes != null
+                          ? ' min'
+                          : ''}
+                      ) &middot; Edit
+                    </>
+                  )
                 ) : (
                   <>
                     <Plus className="w-3.5 h-3.5 text-[var(--brand-accent)] shrink-0" />

@@ -2,6 +2,17 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.44.0',
+    date: '2026-12-29',
+    title: 'Rolling 4-Day Garmin Auto-Sync & .FIT Activity Importer',
+    highlights: [
+      'Added rolling 4-day Garmin Connect auto-sync with nightly 4:00 AM ET roll-forward, canonical content-hash diffing, and automatic unscheduling for removed, skipped, or rescheduled workouts.',
+      'Hardened Garmin Connect sync with Foundry-proven fixes: scheduleId fallback extraction, 429 rate-limit circuit breaker and backoff, /workout/{id} and /workout/schedule/{id} delete fallbacks, and service-role-only OAuth token lockdown.',
+      'Added inbound Garmin .FIT activity file decoding and auto-matching to athlete training logs (extracting moving time, exact distance, cadence, calories, heart rate, and structured lap splits without overwriting athlete check-in notes).',
+      'Added a local Import .FIT button and synced Garmin lap-split picker in the Workout Log modal, synced status badges in Schedule and Log views, and updated the TempoHQ Privacy Policy.',
+    ],
+  },
+  {
     version: '1.43.0',
     date: '2026-12-28',
     title: 'TempoHQ App Domain (app.tempohq.run) & Garmin Connect Watch Sync',

@@ -1327,7 +1327,7 @@ function renderPrivacyPage() {
       <main class="legal-wrap">
         <article class="legal-card">
           <h1>TempoHQ Privacy Policy</h1>
-          <p class="effective">Effective Date: December 28, 2026</p>
+          <p class="effective">Effective Date: December 29, 2026</p>
 
           <p>
             TempoHQ (operated by Bebop Solutions LLC) is a cross country, track &amp; field, and
@@ -1375,11 +1375,12 @@ function renderPrivacyPage() {
           <h2>4. Optional Garmin Connect Integration &amp; AI Transparency</h2>
           <p>
             If you choose to link your Garmin Connect account via OAuth 2.0 PKCE, TempoHQ (operated
-            by Bebop Solutions LLC) uses your Garmin data solely to push user-requested structured
-            VDOT-paced running workouts to your Garmin Connect calendar via the Garmin Training API
-            and to receive completed run activity summaries (distance, duration, pace, heart rate, and
-            elevation) via the Garmin Activity API so they appear inside your personal and team
-            training log.
+            by Bebop Solutions LLC) uses your Garmin data solely to push user-requested (or opt-in
+            rolling 4-day auto-synced) structured VDOT-paced running workouts to your Garmin Connect
+            calendar via the Garmin Training API and to receive completed run activity summaries and
+            optional <code>.FIT</code> activity files (distance, duration, pace, lap splits, cadence,
+            calories, heart rate, and elevation) via the Garmin Activity API so they appear inside
+            your personal and team training log.
           </p>
           <ul>
             <li>
