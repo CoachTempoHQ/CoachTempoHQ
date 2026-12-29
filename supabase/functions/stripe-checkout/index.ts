@@ -55,6 +55,16 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
+async function sha256Hex(input: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(input)
+  );
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
 function isAllowedRedirectUrl(raw: string): boolean {
   try {
     const u = new URL(raw);
@@ -393,6 +403,9 @@ Deno.serve(async (req: Request) => {
         : typeof sessionObj.subscription === "string"
           ? sessionObj.subscription
           : null;
+      if (sessionObj.status !== "complete" || !subId) {
+        return jsonResponse({ error: "Checkout session is not complete yet." }, 400);
+      }
       const customerId = sessionObj.customer ? String(sessionObj.customer) : null;
 
       const planTier = isPlanTier(String(meta.plan_tier ?? "")) ? (meta.plan_tier as PlanTier) : "hs_standard";
@@ -414,14 +427,28 @@ Deno.serve(async (req: Request) => {
 
       let programId = meta.program_id ? String(meta.program_id).trim() : "";
 
+      if (programId) {
+        const { data: existingProg } = await admin
+          .from("program_subscriptions")
+          .select("billing_status")
+          .eq("program_id", programId)
+          .maybeSingle();
+        if (existingProg?.billing_status === "comped") {
+          return jsonResponse({ ok: true, programId, billingStatus: "comped" });
+        }
+      }
+
       if (!programId && subId) {
         const { data: existingBySub } = await admin
           .from("program_subscriptions")
-          .select("program_id")
+          .select("program_id, billing_status")
           .eq("stripe_subscription_id", subId)
           .maybeSingle();
         if (existingBySub?.program_id) {
           programId = String(existingBySub.program_id);
+          if (existingBySub.billing_status === "comped") {
+            return jsonResponse({ ok: true, programId, billingStatus: "comped" });
+          }
         }
       }
 
@@ -433,9 +460,10 @@ Deno.serve(async (req: Request) => {
         const programName = String(meta.program_name ?? "").trim() || (coachingMode === "adult" ? "My Distance Coaching" : "My XC & Track Program");
         const coachName = String(meta.coach_name ?? "").trim() || String(callerProfile?.display_name ?? "") || "Head Coach";
 
-        programId = `PRG-${crypto.randomUUID().replace(/-/g, "")}`;
-        const coachId = `COACH-${crypto.randomUUID().replace(/-/g, "").slice(0, 12).toUpperCase()}`;
-        const seasonId = `SEA-${crypto.randomUUID().replace(/-/g, "").slice(0, 12).toUpperCase()}`;
+        const seedHash = await sha256Hex(`tempohq:${subId}`);
+        programId = `PRG-${seedHash.slice(0, 32)}`;
+        const coachId = `COACH-${seedHash.slice(0, 12).toUpperCase()}`;
+        const seasonId = `SEA-${seedHash.slice(12, 24).toUpperCase()}`;
         const startDate = new Date().toISOString().slice(0, 10);
         const endDate = new Date(Date.now() + 365 * 86400 * 1000).toISOString().slice(0, 10);
         const yearStr = startDate.slice(0, 4);
@@ -444,32 +472,38 @@ Deno.serve(async (req: Request) => {
         const requireDomain =
           allowedDomains.length > 0 && meta.require_student_email_domain !== "false";
 
-        const { error: settingsErr } = await admin.from("team_settings").insert({
-          program_id: programId,
-          coaching_mode: coachingMode,
-          team_name: programName,
-          team_subtitle:
-            coachingMode === "adult"
-              ? "Private Distance Coaching"
-              : "Cross Country & Distance Track",
-          training_bands: defaultBandsForMode(coachingMode),
-          weather_label: "",
-          allowed_join_domains: allowedDomains,
-          require_student_email_domain: requireDomain,
-        });
+        const { error: settingsErr } = await admin.from("team_settings").upsert(
+          {
+            program_id: programId,
+            coaching_mode: coachingMode,
+            team_name: programName,
+            team_subtitle:
+              coachingMode === "adult"
+                ? "Private Distance Coaching"
+                : "Cross Country & Distance Track",
+            training_bands: defaultBandsForMode(coachingMode),
+            weather_label: "",
+            allowed_join_domains: allowedDomains,
+            require_student_email_domain: requireDomain,
+          },
+          { onConflict: "program_id", ignoreDuplicates: true }
+        );
         if (settingsErr) {
           return jsonResponse({ error: settingsErr.message }, 500);
         }
 
-        await admin.from("seasons").insert({
-          id: seasonId,
-          program_id: programId,
-          name: `${yearStr} Training Year`,
-          sport: "XC",
-          start_date: startDate,
-          end_date: endDate,
-          is_active: true,
-        });
+        await admin.from("seasons").upsert(
+          {
+            id: seasonId,
+            program_id: programId,
+            name: `${yearStr} Training Year`,
+            sport: "XC",
+            start_date: startDate,
+            end_date: endDate,
+            is_active: true,
+          },
+          { onConflict: "id", ignoreDuplicates: true }
+        );
 
         const nameParts = coachName.split(/\s+/).filter(Boolean);
         const firstName = nameParts[0] || "Head";
@@ -503,6 +537,15 @@ Deno.serve(async (req: Request) => {
           },
           { onConflict: "user_id" }
         );
+      }
+
+      const { data: existingBeforeUpsert } = await admin
+        .from("program_subscriptions")
+        .select("billing_status")
+        .eq("program_id", programId)
+        .maybeSingle();
+      if (existingBeforeUpsert?.billing_status === "comped") {
+        return jsonResponse({ ok: true, programId, billingStatus: "comped" });
       }
 
       const { error: subErr } = await admin.from("program_subscriptions").upsert(

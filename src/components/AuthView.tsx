@@ -60,6 +60,7 @@ import {
 } from '../lib/sync';
 import { getBandDisplayName, getBandPillProps } from '../lib/groupColors';
 import { DEFAULT_TEAM_SETTINGS } from '../lib/teamSettings';
+import { LegalDocModal, type LegalDocKind } from './LegalDocModal';
 import { TeamLogo } from './TeamLogo';
 
 interface InvitePreview {
@@ -149,6 +150,8 @@ export function AuthView({
   const hideExternalBilling = isIosNative();
   const [showEmailForm, setShowEmailForm] = useState(false);
   const [isSignUp, setIsSignUp] = useState(false);
+  const [confirmAgeAndTerms, setConfirmAgeAndTerms] = useState(false);
+  const [legalDoc, setLegalDoc] = useState<LegalDocKind | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [email, setEmail] = useState('');
@@ -384,6 +387,12 @@ export function AuthView({
     ) {
       setErrorMsg(
         `${inviteSignInHint.teamName || 'This program'} requires students to sign in with an ${formatDomainListDisplay(inviteSignInHint.allowedJoinDomains)} email address (or ask your coach for a personal invite link).`
+      );
+      return;
+    }
+    if (isSignUp && !confirmAgeAndTerms) {
+      setErrorMsg(
+        'Please confirm that you are at least 13 years old and agree to the Terms of Service and Privacy Policy.'
       );
       return;
     }
@@ -1919,6 +1928,25 @@ export function AuthView({
                   <LogIn className="w-4 h-4 text-[var(--brand-accent)]" />
                   Continue with Google
                 </button>
+                <p className="text-[11px] text-center text-[var(--text-muted)]">
+                  By continuing, you confirm you are 13+ and agree to our{' '}
+                  <button
+                    type="button"
+                    onClick={() => setLegalDoc('terms')}
+                    className="underline hover:text-[var(--text-primary)]"
+                  >
+                    Terms
+                  </button>{' '}
+                  &amp;{' '}
+                  <button
+                    type="button"
+                    onClick={() => setLegalDoc('privacy')}
+                    className="underline hover:text-[var(--text-primary)]"
+                  >
+                    Privacy Policy
+                  </button>
+                  .
+                </p>
               </div>
 
               <div className="relative flex py-1 items-center">
@@ -1964,6 +1992,41 @@ export function AuthView({
                       />
                     </div>
                   </div>
+                  {isSignUp && (
+                    <label className="flex items-start gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] p-2.5 text-[11px] leading-snug text-[var(--text-secondary)] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={confirmAgeAndTerms}
+                        onChange={(e) => setConfirmAgeAndTerms(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--brand-primary)]"
+                      />
+                      <span>
+                        I confirm that I am at least <strong>13 years old</strong> and agree to the{' '}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            setLegalDoc('terms');
+                          }}
+                          className="font-semibold underline text-[var(--text-primary)]"
+                        >
+                          Terms of Service
+                        </button>{' '}
+                        and{' '}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            setLegalDoc('privacy');
+                          }}
+                          className="font-semibold underline text-[var(--text-primary)]"
+                        >
+                          Privacy Policy
+                        </button>
+                        .
+                      </span>
+                    </label>
+                  )}
                   <button
                     type="submit"
                     disabled={busy}
@@ -1973,7 +2036,11 @@ export function AuthView({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setIsSignUp((v) => !v)}
+                    onClick={() => {
+                      setIsSignUp((v) => !v);
+                      setConfirmAgeAndTerms(false);
+                      setErrorMsg(null);
+                    }}
                     className="w-full text-xs text-[var(--text-muted)] hover:underline"
                   >
                     {isSignUp ? 'Already have an account? Sign in' : 'Need an account? Sign up'}
@@ -1999,15 +2066,32 @@ export function AuthView({
         <div className="px-6 py-2.5 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/50 text-center text-[11px] font-medium text-[var(--text-muted)] flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
           <span>Powered by {PLATFORM_NAME}</span>
           <span>&bull;</span>
-          <a href="./privacy.html" className="hover:text-[var(--text-primary)] underline">
+          <button
+            type="button"
+            onClick={() => setLegalDoc('privacy')}
+            className="hover:text-[var(--text-primary)] underline"
+          >
             Privacy Policy
-          </a>
+          </button>
           <span>&bull;</span>
-          <a href="./terms.html" className="hover:text-[var(--text-primary)] underline">
+          <button
+            type="button"
+            onClick={() => setLegalDoc('terms')}
+            className="hover:text-[var(--text-primary)] underline"
+          >
             Terms of Service
-          </a>
+          </button>
+          <span>&bull;</span>
+          <button
+            type="button"
+            onClick={() => setLegalDoc('support')}
+            className="hover:text-[var(--text-primary)] underline"
+          >
+            Support
+          </button>
         </div>
       </div>
+      {legalDoc && <LegalDocModal doc={legalDoc} onClose={() => setLegalDoc(null)} />}
     </div>
   );
 }

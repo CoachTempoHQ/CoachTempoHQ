@@ -117,6 +117,7 @@ import { TeamLogo, renderTeamLogoGlyph } from '../components/TeamLogo';
 import { SeasonManagerPanel } from '../components/coach/SeasonManagerPanel';
 import { AdminProgramsPanel } from '../components/coach/AdminProgramsPanel';
 import { BillingSettingsPanel } from '../components/coach/BillingSettingsPanel';
+import { LegalDocModal, type LegalDocKind } from '../components/LegalDocModal';
 import {
   computeDirtySettingsSections,
   mapSubtabToDesktopSection,
@@ -385,6 +386,7 @@ export function SettingsView({
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [legalDoc, setLegalDoc] = useState<LegalDocKind | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const hideExternalPromos = isIosNative();
 
@@ -2341,6 +2343,31 @@ export function SettingsView({
               </button>
             )}
           </div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-medium text-[var(--text-muted)]">
+            <button
+              type="button"
+              onClick={() => setLegalDoc('privacy')}
+              className="hover:text-[var(--text-primary)] underline"
+            >
+              Privacy Policy
+            </button>
+            <span>&bull;</span>
+            <button
+              type="button"
+              onClick={() => setLegalDoc('terms')}
+              className="hover:text-[var(--text-primary)] underline"
+            >
+              Terms of Service
+            </button>
+            <span>&bull;</span>
+            <button
+              type="button"
+              onClick={() => setLegalDoc('support')}
+              className="hover:text-[var(--text-primary)] underline"
+            >
+              Help &amp; Support
+            </button>
+          </div>
         </div>
 
         {isSignedIn && onDeleteAccount && showDeleteConfirm && (
@@ -2350,7 +2377,7 @@ export function SettingsView({
               This permanently deletes your TempoHQ login account, personal feed tokens, parent
               links, and messages. This action cannot be undone.
               {canEditTeamSettings
-                ? ' If your program has an active web subscription, remember to manage or cancel it outside the app.'
+                ? ' Deleting a Head Coach owner account also automatically cancels any active TempoHQ web subscription owned by your account.'
                 : ''}
             </p>
             <label className="block space-y-1">
@@ -4565,6 +4592,7 @@ export function SettingsView({
           </div>
         </div>
       )}
+      {legalDoc && <LegalDocModal doc={legalDoc} onClose={() => setLegalDoc(null)} />}
     </div>
   );
 }

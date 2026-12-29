@@ -2,10 +2,22 @@ apply plugin: 'com.android.application'
 
 def keystorePropertiesFile = rootProject.file("keystore.properties")
 def keystoreProperties = new Properties()
-def hasReleaseKeystore = keystorePropertiesFile.exists()
-if (hasReleaseKeystore) {
+if (keystorePropertiesFile.exists()) {
     keystorePropertiesFile.withInputStream { keystoreProperties.load(it) }
 }
+def releaseStoreFile = System.getenv("ANDROID_KEYSTORE_PATH") ?: keystoreProperties['storeFile']
+def releaseStorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: keystoreProperties['storePassword']
+def releaseKeyAlias = System.getenv("ANDROID_KEY_ALIAS") ?: keystoreProperties['keyAlias']
+def releaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD") ?: keystoreProperties['keyPassword']
+def hasReleaseSigning = Boolean.valueOf(
+    releaseStoreFile != null && releaseStoreFile.toString().trim() != "" &&
+    releaseStorePassword != null && releaseStorePassword.toString().trim() != "" &&
+    releaseKeyAlias != null && releaseKeyAlias.toString().trim() != "" &&
+    releaseKeyPassword != null && releaseKeyPassword.toString().trim() != ""
+)
+
+def resolvedVersionCode = (project.findProperty('androidVersionCode') ?: '1').toString().toInteger()
+def resolvedVersionName = (project.findProperty('androidVersionName') ?: '1.0').toString()
 
 android {
     namespace = "com.tempohq.app"
@@ -14,8 +26,8 @@ android {
         applicationId "com.tempohq.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode resolvedVersionCode
+        versionName resolvedVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -25,17 +37,17 @@ android {
     }
     signingConfigs {
         release {
-            if (hasReleaseKeystore) {
-                storeFile file(keystoreProperties['storeFile'])
-                storePassword keystoreProperties['storePassword']
-                keyAlias keystoreProperties['keyAlias']
-                keyPassword keystoreProperties['keyPassword']
+            if (hasReleaseSigning) {
+                storeFile file(releaseStoreFile)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
             }
         }
     }
     buildTypes {
         release {
-            if (hasReleaseKeystore) {
+            if (hasReleaseSigning) {
                 signingConfig signingConfigs.release
             }
             minifyEnabled false
