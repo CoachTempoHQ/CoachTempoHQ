@@ -19,7 +19,8 @@ concurrency:
 jobs:
   build-and-upload:
     name: Archive & Upload to TestFlight
-    runs-on: macos-26
+    # Use the x64 Intel pool rather than arm64 (`macos-26` / `macos-15`) to avoid arm64 capacity exhaustion
+    runs-on: macos-26-intel
 
     steps:
       - name: Checkout repository
@@ -47,12 +48,26 @@ jobs:
         run: |
           set -euo pipefail
           LATEST_XCODE=$(ls -d /Applications/Xcode_2[6-9]*.app 2>/dev/null | grep -vi beta | sort -V | tail -n 1 || true)
-          if [ -n "$LATEST_XCODE" ]; then
-            echo "Selecting $LATEST_XCODE..."
-            sudo xcode-select -s "$LATEST_XCODE/Contents/Developer"
+          if [ -z "$LATEST_XCODE" ]; then
+            echo "::error::No stable Xcode 26+ installation found in /Applications"
+            ls -la /Applications
+            exit 1
           fi
+          echo "Selecting $LATEST_XCODE..."
+          sudo xcode-select -s "$LATEST_XCODE/Contents/Developer"
           xcodebuild -version
-          xcodebuild -showsdks
+          XCODE_VERSION=$(xcodebuild -version | awk '/^Xcode / { print $2 }')
+          XCODE_MAJOR="${XCODE_VERSION%%.*}"
+          if [ -z "$XCODE_MAJOR" ] || [ "$XCODE_MAJOR" -lt 26 ]; then
+            echo "::error::Expected Xcode 26+, but active version is '${XCODE_VERSION:-unknown}'"
+            exit 1
+          fi
+          SDK_LIST=$(xcodebuild -showsdks)
+          echo "$SDK_LIST"
+          if ! printf '%s\n' "$SDK_LIST" | grep -Eq 'iphoneos2[6-9]'; then
+            echo "::error::No iOS 26+ SDK (iphoneos26+) found in active Xcode toolchain"
+            exit 1
+          fi
 
       - name: Prepare App Store Connect API key
         env:

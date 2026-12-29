@@ -76,4 +76,10 @@ describe('pre-launch legal, security headers, mobile polish, and store readiness
     expect(manifest).not.toContain('health.READ_');
     expect(manifest).not.toContain('health.WRITE_');
   });
+
+  it('runs iOS TestFlight builds on macos-26-intel to avoid arm64 queue exhaustion', () => {
+    const iosWorkflow = read('.github/workflows/ios-testflight.yml');
+    expect(iosWorkflow).toContain('runs-on: macos-26-intel');
+    expect(iosWorkflow).toContain('iphoneos2[6-9]');
+  });
 });
