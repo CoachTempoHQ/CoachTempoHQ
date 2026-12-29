@@ -2,6 +2,18 @@ import type { ReleaseEntry } from '../types/domain';
 
 export const RELEASES: ReleaseEntry[] = [
   {
+    version: '1.45.0',
+    date: '2026-12-29',
+    title: 'Pre-Launch Security Hardening, iOS Polish & Store Readiness',
+    highlights: [
+      'Fixed iOS Safari/WKWebView auto-zoom and horizontal edge clipping when tapping form fields on phones.',
+      'Added an in-app Privacy Policy, Terms of Service, and Help & Support viewer on the Sign-In screen and in Settings so mobile app users never leave the app.',
+      'Added a 13+ age and Terms/Privacy confirmation step during email sign-up and updated Terms & Support pages with Bebop Solutions LLC and self-service Account Deletion instructions.',
+      'Hardened account deletion to automatically cancel any active TempoHQ web subscription owned by a deleted Head Coach account, and tightened Stripe webhook idempotency, race-safe workspace creation, and comped-plan protection.',
+      'Locked down calendar feed tokens and Foundry link hashes to server-only access, added missing database foreign-key indexes, enabled HSTS/CSP security headers on app.tempohq.run and tempohq.run, and added the Google Play Android release pipeline.',
+    ],
+  },
+  {
     version: '1.44.0',
     date: '2026-12-29',
     title: 'Rolling 4-Day Garmin Auto-Sync & .FIT Activity Importer',

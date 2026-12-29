@@ -88,6 +88,80 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: `Unable to remove user messages: ${msgErr.message}` }, 500);
     }
 
+    // Best-effort Stripe subscription cancellation for any non-comped program owned by this user
+    try {
+      const stripeSecretKey = Deno.env.get("STRIPE_SECRET_KEY") ?? "";
+      const nowIso = new Date().toISOString();
+      const { data: ownedSubs } = await admin
+        .from("program_subscriptions")
+        .select("program_id, billing_status, stripe_subscription_id, stripe_customer_id")
+        .eq("owner_user_id", user.id);
+
+      for (const sub of ownedSubs ?? []) {
+        if (sub.billing_status === "comped") continue;
+
+        const subId = sub.stripe_subscription_id ? String(sub.stripe_subscription_id) : "";
+        const customerId = sub.stripe_customer_id ? String(sub.stripe_customer_id) : "";
+
+        if (stripeSecretKey && subId) {
+          await fetch(
+            `https://api.stripe.com/v1/subscriptions/${encodeURIComponent(subId)}`,
+            {
+              method: "DELETE",
+              headers: { Authorization: `Bearer ${stripeSecretKey}` },
+            }
+          ).catch(() => {});
+        }
+
+        if (stripeSecretKey && customerId) {
+          const listRes = await fetch(
+            `https://api.stripe.com/v1/subscriptions?customer=${encodeURIComponent(customerId)}&status=all&limit=20`,
+            { headers: { Authorization: `Bearer ${stripeSecretKey}` } }
+          ).catch(() => null);
+          if (listRes?.ok) {
+            const listJson = (await listRes.json().catch(() => ({ data: [] }))) as {
+              data?: Array<{
+                id?: string;
+                status?: string;
+                metadata?: Record<string, string | undefined>;
+              }>;
+            };
+            for (const remoteSub of listJson?.data ?? []) {
+              const isCancelable =
+                remoteSub.status === "active" ||
+                remoteSub.status === "trialing" ||
+                remoteSub.status === "past_due" ||
+                remoteSub.status === "unpaid";
+              const belongsToTempo =
+                remoteSub.id === subId || remoteSub.metadata?.app === "tempohq";
+              if (remoteSub.id && isCancelable && belongsToTempo) {
+                await fetch(
+                  `https://api.stripe.com/v1/subscriptions/${encodeURIComponent(remoteSub.id)}`,
+                  {
+                    method: "DELETE",
+                    headers: { Authorization: `Bearer ${stripeSecretKey}` },
+                  }
+                ).catch(() => {});
+              }
+            }
+          }
+        }
+
+        await admin
+          .from("program_subscriptions")
+          .update({
+            billing_status: "expired",
+            cancel_at_period_end: false,
+            paused_at: null,
+            updated_at: nowIso,
+          })
+          .eq("program_id", String(sub.program_id))
+          .neq("billing_status", "comped");
+      }
+    } catch {
+      // Non-blocking: always proceed with local account deletion
+    }
+
     // Best-effort remote Garmin Connect deregistration before purging user rows
     try {
       const { data: garminConn } = await admin

@@ -12,25 +12,25 @@ const SITEMAP_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>${SITE_ORIGIN}/</loc>
-    <lastmod>2026-12-28</lastmod>
+    <lastmod>2026-12-29</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
   </url>
   <url>
     <loc>${SITE_ORIGIN}/support</loc>
-    <lastmod>2026-12-28</lastmod>
+    <lastmod>2026-12-29</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
     <loc>${SITE_ORIGIN}/privacy</loc>
-    <lastmod>2026-12-28</lastmod>
+    <lastmod>2026-12-29</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.6</priority>
   </url>
   <url>
     <loc>${SITE_ORIGIN}/terms</loc>
-    <lastmod>2026-12-28</lastmod>
+    <lastmod>2026-12-29</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.6</priority>
   </url>
@@ -1442,12 +1442,12 @@ function renderTermsPage() {
       <main class="legal-wrap">
         <article class="legal-card">
           <h1>TempoHQ Terms of Service</h1>
-          <p class="effective">Effective Date: December 11, 2026</p>
+          <p class="effective">Effective Date: December 29, 2026 &bull; Operated by Bebop Solutions LLC</p>
 
           <p>
-            By accessing or using TempoHQ, you agree to these Terms of Service. If you are using
-            TempoHQ on behalf of a school team or coaching program, you agree on behalf of that
-            organization.
+            By accessing or using TempoHQ (operated by Bebop Solutions LLC), you agree to these
+            Terms of Service. If you are using TempoHQ on behalf of a school team or coaching
+            program, you agree on behalf of that organization.
           </p>
 
           <h2>1. Service Description</h2>
@@ -1457,8 +1457,12 @@ function renderTermsPage() {
             distance coaches.
           </p>
 
-          <h2>2. Accounts &amp; Acceptable Use</h2>
+          <h2>2. Age Eligibility, Accounts &amp; Acceptable Use</h2>
           <ul>
+            <li>
+              <strong>13+ Age Eligibility:</strong> You must be at least 13 years old to create a
+              TempoHQ account. TempoHQ is not directed to children under 13.
+            </li>
             <li>
               Access to team workspaces is by coach invitation or verified school-domain join
               request.
@@ -1481,11 +1485,11 @@ function renderTermsPage() {
             licensed athletic trainer or physician for pain, illness, or injury.
           </p>
 
-          <h2>4. Availability &amp; Updates</h2>
+          <h2>4. Availability, Updates &amp; Governing Law</h2>
           <p>
             TempoHQ is provided on an &ldquo;as is&rdquo; and &ldquo;as available&rdquo; basis.
             Features may be updated, improved, or modified over time to support seasonal coaching
-            needs.
+            needs. These Terms are governed by the laws of the State of Indiana, USA.
           </p>
 
           <h2>5. Contact</h2>
@@ -1532,9 +1536,27 @@ function renderSupportPage() {
               Meets tab and tap <em>Subscribe</em> to copy your private calendar feed URL.
             </li>
             <li>
-              <strong>How do I delete my account or data?</strong> Coaches can remove athlete records
-              from Roster Manager, or you can request full account deletion by emailing
-              <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a>.
+              <strong>How do I delete my account or data?</strong> See
+              <a href="#account-deletion">Account Deletion</a> below for instant self-service
+              deletion inside the app or on the web.
+            </li>
+          </ul>
+
+          <h2 id="account-deletion">Account &amp; Data Deletion</h2>
+          <ul>
+            <li>
+              <strong>Instant Self-Service (In-App &amp; Web):</strong> Sign in on the TempoHQ
+              iOS/Android app or at <a href="https://app.tempohq.run">https://app.tempohq.run</a>,
+              open <strong>Settings &rarr; Account &rarr; Delete Account</strong>, type
+              <code>DELETE</code>, and confirm permanent deletion of your login, profile links,
+              personal tokens, and messages (plus automatic cancellation of any active web
+              subscription owned by your account).
+            </li>
+            <li>
+              <strong>Email Request (Without Signing In):</strong> Email
+              <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a> from your registered
+              address with subject &ldquo;Account Deletion Request&rdquo; for permanent deletion
+              within 7 business days.
             </li>
           </ul>
         </article>
@@ -1543,14 +1565,25 @@ function renderSupportPage() {
   });
 }
 
+const SITE_SECURITY_HEADERS = {
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains; preload',
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+};
+
+const HTML_CSP =
+  "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'";
+
 function htmlResponse(html, status = 200, maxAge = 300) {
   return new Response(html, {
     status,
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': `public, max-age=${maxAge}`,
-      'X-Content-Type-Options': 'nosniff',
-      'Referrer-Policy': 'strict-origin-when-cross-origin',
+      ...SITE_SECURITY_HEADERS,
+      'Content-Security-Policy': HTML_CSP,
     },
   });
 }
@@ -1590,7 +1623,7 @@ export default {
         headers: {
           'Content-Type': 'text/plain; charset=utf-8',
           'Cache-Control': 'public, max-age=3600',
-          'X-Content-Type-Options': 'nosniff',
+          ...SITE_SECURITY_HEADERS,
         },
       });
     }
@@ -1601,7 +1634,7 @@ export default {
         headers: {
           'Content-Type': 'application/xml; charset=utf-8',
           'Cache-Control': 'public, max-age=3600',
-          'X-Content-Type-Options': 'nosniff',
+          ...SITE_SECURITY_HEADERS,
         },
       });
     }
@@ -1617,7 +1650,7 @@ export default {
         headers: {
           'Content-Type': 'image/png',
           'Cache-Control': 'public, max-age=86400',
-          'X-Content-Type-Options': 'nosniff',
+          ...SITE_SECURITY_HEADERS,
         },
       });
     }
@@ -1640,7 +1673,7 @@ export default {
         headers: {
           'Content-Type': 'image/svg+xml; charset=utf-8',
           'Cache-Control': 'public, max-age=86400',
-          'X-Content-Type-Options': 'nosniff',
+          ...SITE_SECURITY_HEADERS,
         },
       });
     }
@@ -1652,7 +1685,7 @@ export default {
         headers: {
           'Content-Type': 'image/png',
           'Cache-Control': 'public, max-age=86400',
-          'X-Content-Type-Options': 'nosniff',
+          ...SITE_SECURITY_HEADERS,
         },
       });
     }
@@ -1664,7 +1697,7 @@ export default {
         headers: {
           'Content-Type': 'image/png',
           'Cache-Control': 'public, max-age=86400',
-          'X-Content-Type-Options': 'nosniff',
+          ...SITE_SECURITY_HEADERS,
         },
       });
     }

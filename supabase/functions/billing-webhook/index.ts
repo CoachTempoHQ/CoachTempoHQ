@@ -38,6 +38,16 @@ function constantTimeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
+async function sha256Hex(input: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(input)
+  );
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
 async function verifyStripeSignature(
   rawBody: string,
   sigHeader: string,
@@ -143,6 +153,9 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: "Method not allowed" }, 405);
   }
 
+  let recordedEventId: string | null = null;
+  let adminRef: ReturnType<typeof createClient> | null = null;
+
   try {
     const webhookSecret = Deno.env.get("STRIPE_WEBHOOK_SECRET") ?? "";
     const stripeSecretKey = Deno.env.get("STRIPE_SECRET_KEY") ?? "";
@@ -161,6 +174,7 @@ Deno.serve(async (req: Request) => {
     }
 
     const event = JSON.parse(rawBody) as {
+      id?: string;
       type: string;
       data?: { object?: Record<string, unknown> };
     };
@@ -168,7 +182,24 @@ Deno.serve(async (req: Request) => {
     const admin = createClient(supabaseUrl, serviceRoleKey, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
+    adminRef = admin;
     const nowIso = new Date().toISOString();
+
+    if (event.id) {
+      const { error: dedupErr } = await admin
+        .from("stripe_webhook_events")
+        .insert({
+          event_id: String(event.id),
+          event_type: event.type,
+        });
+      if (dedupErr) {
+        if (dedupErr.code === "23505") {
+          return jsonResponse({ received: true, duplicate: true });
+        }
+        return jsonResponse({ error: `Webhook idempotency check failed: ${dedupErr.message}` }, 500);
+      }
+      recordedEventId = String(event.id);
+    }
 
     if (event.type === "checkout.session.completed") {
       const meta = (obj.metadata as Record<string, string | undefined> | undefined) ?? {};
@@ -228,9 +259,12 @@ Deno.serve(async (req: Request) => {
         const programName = String(meta.program_name ?? "").trim() || (coachingMode === "adult" ? "My Distance Coaching" : "My XC & Track Program");
         const coachName = String(meta.coach_name ?? "").trim() || "Head Coach";
 
-        programId = `PRG-${crypto.randomUUID().replace(/-/g, "")}`;
-        const coachId = `COACH-${crypto.randomUUID().replace(/-/g, "").slice(0, 12).toUpperCase()}`;
-        const seasonId = `SEA-${crypto.randomUUID().replace(/-/g, "").slice(0, 12).toUpperCase()}`;
+        const seedHash = await sha256Hex(
+          `tempohq:${subId || String(obj.id ?? ownerUserId)}`
+        );
+        programId = `PRG-${seedHash.slice(0, 32)}`;
+        const coachId = `COACH-${seedHash.slice(0, 12).toUpperCase()}`;
+        const seasonId = `SEA-${seedHash.slice(12, 24).toUpperCase()}`;
         const startDate = new Date().toISOString().slice(0, 10);
         const endDate = new Date(Date.now() + 365 * 86400 * 1000).toISOString().slice(0, 10);
         const yearStr = startDate.slice(0, 4);
@@ -239,29 +273,35 @@ Deno.serve(async (req: Request) => {
         const requireDomain =
           allowedDomains.length > 0 && meta.require_student_email_domain !== "false";
 
-        await admin.from("team_settings").insert({
-          program_id: programId,
-          coaching_mode: coachingMode,
-          team_name: programName,
-          team_subtitle:
-            coachingMode === "adult"
-              ? "Private Distance Coaching"
-              : "Cross Country & Distance Track",
-          training_bands: defaultBandsForMode(coachingMode),
-          weather_label: "",
-          allowed_join_domains: allowedDomains,
-          require_student_email_domain: requireDomain,
-        });
+        await admin.from("team_settings").upsert(
+          {
+            program_id: programId,
+            coaching_mode: coachingMode,
+            team_name: programName,
+            team_subtitle:
+              coachingMode === "adult"
+                ? "Private Distance Coaching"
+                : "Cross Country & Distance Track",
+            training_bands: defaultBandsForMode(coachingMode),
+            weather_label: "",
+            allowed_join_domains: allowedDomains,
+            require_student_email_domain: requireDomain,
+          },
+          { onConflict: "program_id", ignoreDuplicates: true }
+        );
 
-        await admin.from("seasons").insert({
-          id: seasonId,
-          program_id: programId,
-          name: `${yearStr} Training Year`,
-          sport: "XC",
-          start_date: startDate,
-          end_date: endDate,
-          is_active: true,
-        });
+        await admin.from("seasons").upsert(
+          {
+            id: seasonId,
+            program_id: programId,
+            name: `${yearStr} Training Year`,
+            sport: "XC",
+            start_date: startDate,
+            end_date: endDate,
+            is_active: true,
+          },
+          { onConflict: "id", ignoreDuplicates: true }
+        );
 
         const { data: profile } = await admin
           .from("user_profiles")
@@ -302,6 +342,19 @@ Deno.serve(async (req: Request) => {
       }
 
       if (programId) {
+        const { data: existingProg } = await admin
+          .from("program_subscriptions")
+          .select("billing_status")
+          .eq("program_id", programId)
+          .maybeSingle();
+
+        if (existingProg?.billing_status === "comped") {
+          return jsonResponse({ received: true, ignored: "comped_workspace", programId });
+        }
+
+        const subItems = (subObj?.items as { data?: Array<{ price?: { id?: string } }> } | undefined)?.data;
+        const stripePriceId = subItems?.[0]?.price?.id ? String(subItems[0].price.id) : null;
+
         await admin.from("program_subscriptions").upsert(
           {
             program_id: programId,
@@ -313,6 +366,7 @@ Deno.serve(async (req: Request) => {
             promo_code: meta.promo_code ?? null,
             stripe_customer_id: customerId,
             stripe_subscription_id: subId,
+            stripe_price_id: stripePriceId,
             trial_ends_at:
               Number.isFinite(trialEndSec) && trialEndSec > 0
                 ? new Date(trialEndSec * 1000).toISOString()
@@ -322,6 +376,7 @@ Deno.serve(async (req: Request) => {
                 ? new Date(periodEndSec * 1000).toISOString()
                 : null,
             paused_at: billingStatus === "paused" ? nowIso : null,
+            cancel_at_period_end: Boolean(subObj?.cancel_at_period_end),
             updated_at: nowIso,
           },
           { onConflict: "program_id" }
@@ -350,6 +405,10 @@ Deno.serve(async (req: Request) => {
 
       if (meta.app !== "tempohq" && !existingRow) {
         return jsonResponse({ received: true, ignored: "not_tempohq" });
+      }
+
+      if (existingRow?.billing_status === "comped") {
+        return jsonResponse({ received: true, ignored: "comped_workspace" });
       }
 
       const items = (obj.items as { data?: Array<{ price?: { id?: string } }> } | undefined)?.data;
@@ -436,6 +495,13 @@ Deno.serve(async (req: Request) => {
 
     return jsonResponse({ received: true, ignored: event.type });
   } catch (err) {
+    if (recordedEventId && adminRef) {
+      await adminRef
+        .from("stripe_webhook_events")
+        .delete()
+        .eq("event_id", recordedEventId)
+        .catch(() => {});
+    }
     return jsonResponse(
       { error: err instanceof Error ? err.message : "Billing webhook error" },
       500
